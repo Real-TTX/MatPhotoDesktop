@@ -25,14 +25,6 @@ public static class ImageDecoder
         [".iiq"] = MagickFormat.Iiq, [".mef"] = MagickFormat.Mef, [".mos"] = MagickFormat.Mos, [".x3f"] = MagickFormat.X3f, [".raw"] = MagickFormat.Dcraw,
     };
 
-    static ImageDecoder()
-    {
-        // a broken or hostile file must not take the memory of the computer
-        ResourceLimits.Memory = 2048UL * 1024 * 1024;
-        ResourceLimits.Width = 80000;
-        ResourceLimits.Height = 80000;
-    }
-
     /// <summary>
     /// Reads the photo at <paramref name="path"/>, at most <paramref name="maxEdge"/> pixels on its long edge (0: full size). <paramref name="orientation"/>:
     /// the EXIF orientation of the file (a RAW keeps it beside its embedded preview). Throws <see cref="ImageDecodeException"/> when it cannot be read.
@@ -50,6 +42,11 @@ public static class ImageDecoder
             if (format.SkiaDecodes && DecodeWithSkia(path, maxEdge) is { } bitmap)
             {
                 return bitmap;
+            }
+
+            if (!MagickSupport.IsAvailable)
+            {
+                throw new ImageDecodeException($"{Path.GetFileName(path)}: dieses Format liest ThixPhoto nur mit ImageMagick, und das gibt es für diesen Computer nicht (Mac mit Intel-Prozessor).");
             }
 
             MagickGate.Wait();

@@ -14,7 +14,7 @@ public sealed class LibraryTests : IDisposable
 
     public void Dispose() => _data.Dispose();
 
-    [Fact]
+    [MagickFact]
     public async Task A_folder_library_is_read_with_its_albums_marks_and_metadata()
     {
         var folder = _data.Samples();
@@ -36,7 +36,7 @@ public sealed class LibraryTests : IDisposable
         Assert.DoesNotContain(AlbumService.List(), album => album.Path.Contains(LibraryLayout.DataFolder, StringComparison.Ordinal));
     }
 
-    [Fact]
+    [MagickFact]
     public async Task Search_and_filters_find_photos_by_name_album_keyword_camera_and_marks()
     {
         await TestData.OpenFolderAsync(_data.Samples());
@@ -187,7 +187,7 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(2, CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Collection, CollectionId = best.Id }).TotalCount);
     }
 
-    [Fact]
+    [MagickFact]
     public async Task The_import_suggests_albums_by_named_folder_and_by_day_and_skips_what_the_library_has()
     {
         var library = _data.Samples();
@@ -235,7 +235,7 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal([new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 2)], groups.Skip(1).Select(group => group.Date!.Value));
     }
 
-    [Fact]
+    [MagickFact]
     public async Task An_export_is_developed_resized_named_and_keeps_the_date_and_camera()
     {
         await TestData.OpenFolderAsync(_data.Samples(width: 1200));

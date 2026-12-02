@@ -204,6 +204,13 @@ public static class SamplePhotos
 
     private static void WriteJpeg(string path, SKBitmap bitmap, Scene scene)
     {
+        if (!Imaging.MagickSupport.IsAvailable)
+        {
+            // without ImageMagick (Intel Mac) the samples have no EXIF: their date is the time of the file
+            File.WriteAllBytes(path, Imaging.ImageEncoder.Jpeg(bitmap, 88));
+            return;
+        }
+
         using var image = new MagickImage(Imaging.ImageEncoder.Jpeg(bitmap, 88));
         var exif = new ExifProfile();
         var make = scene.Camera.Split(' ')[0] switch { "Pixel" => "Google", var first => first };

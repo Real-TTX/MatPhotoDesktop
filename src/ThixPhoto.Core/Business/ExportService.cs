@@ -90,6 +90,11 @@ public static class ExportService
     /// <summary>The EXIF of the original (date, camera, lens, place) in the exported JPEG; upright, without the camera's small preview.</summary>
     private static byte[] WithMetadata(byte[] jpeg, string original)
     {
+        if (!MagickSupport.IsAvailable)
+        {
+            return jpeg;
+        }
+
         try
         {
             using var source = new MagickImage();
