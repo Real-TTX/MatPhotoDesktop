@@ -49,7 +49,8 @@ internal static class PhotoImages
         {
             bytes = await ThumbnailService.GetThumbnailAsync(photo, cancellationToken);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BusinessException or Core.Platform.StorageException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BusinessException or Core.Platform.StorageException
+                                              or ObjectDisposedException or InvalidOperationException) // the library was closed meanwhile
         {
             Log.Warning($"Thumbnail of {photo.Path}: {exception.Message}");
             return null;
@@ -94,7 +95,8 @@ internal static class PhotoImages
             var bytes = await ThumbnailService.GetPreviewAsync(photo, cancellationToken);
             return bytes is null ? null : await Task.Run(() => Decode(bytes), cancellationToken);
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BusinessException or Core.Platform.StorageException)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BusinessException or Core.Platform.StorageException
+                                              or ObjectDisposedException or InvalidOperationException) // the library was closed meanwhile
         {
             Log.Warning($"Preview of {photo.Path}: {exception.Message}");
             return null;
