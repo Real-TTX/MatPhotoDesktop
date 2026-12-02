@@ -22,7 +22,8 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - **Entwickeln** (nicht-destruktiv): Belichtung, Kontrast, Lichter, Tiefen, Weiß, Schwarz, Temperatur, Tönung, Dynamik, Sättigung,
   Schwarzweiß, Klarheit, Dunst entfernen, Schärfen, Vignette, Drehen, Spiegeln, Ausrichten, Zuschnitt mit Seitenverhältnis;
   Histogramm, Vorher/Nachher (\\), Rückgängig, Filmstreifen, Entwicklung kopieren und einfügen, **Vorgaben**.
-- **RAW** (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 …), HEIC, AVIF, TIFF, JPEG XL, Videos.
+- **RAW** (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 …), HEIC, AVIF, TIFF, JPEG XL, Videos. Auf Macs mit Intel-Prozessor liest ThixPhoto
+  JPEG, PNG, WebP, GIF und BMP; RAW, HEIC und TIFF brauchen dort ImageMagick, das es für Intel-Macs nicht mehr gibt.
 - **Importieren** von Speicherkarte, Telefon oder Ordner: ThixPhoto schlägt die Alben vor (ein benannter Ordner ist ein Album, der
   Rest geht nach Aufnahmetag), erkennt Fotos, die die Bibliothek schon hat, kopiert oder verschiebt.
 - **Exportieren** als JPEG, PNG oder WebP mit Größe, Qualität, Dateinamen aus Platzhaltern und Wasserzeichen – Datum, Kamera und Ort

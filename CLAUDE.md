@@ -15,7 +15,8 @@ every device. UI language German; code, comments and identifiers English.
 
 Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop** (the desktop toolkit of MatDesign), SQLite
 (Microsoft.Data.Sqlite), **SkiaSharp 2.88** (decode, develop, encode – use the 2.88 APIs), **Magick.NET-Q8** (HEIC, TIFF, RAW via
-LibRaw, EXIF writing), **MetadataExtractor** (EXIF, XMP, QuickTime). The scaffolding (setup, updates, autostart, tray, self test,
+LibRaw, EXIF writing; optional at run time: `MagickSupport.IsAvailable` – Magick.NET 15 has no native library for Intel Macs, there
+ThixPhoto reads only what Skia reads, the sample photos have no EXIF and `[MagickFact]` tests are skipped), **MetadataExtractor** (EXIF, XMP, QuickTime). The scaffolding (setup, updates, autostart, tray, self test,
 snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY, SETUP.
 
 ## Build / run / test
