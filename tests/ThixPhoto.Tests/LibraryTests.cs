@@ -109,9 +109,12 @@ public sealed class LibraryTests : IDisposable
         File.Delete(Path.Combine(folder, "2024", "2024.12.24 Weihnachten", "DSC_0815.JPG"));
         XmpSidecar.Write(Path.Combine(folder, "2025", "2025.05.03 Wanderung im Harz", "P1050117.JPG"), new PhotoMarks { Rating = 2 }, DevelopSettings.Default);
 
-        var result = await LibraryService.ScanAsync();
+        // the scan of the watch loop may find the changes first: what counts is what the index knows afterwards
+        await LibraryService.ScanAsync();
 
-        Assert.Equal((1, 1, 1), (result.Added, result.Changed, result.Removed));
+        var photos = CatalogService.Query(new PhotoQuery()).Items;
+        Assert.Contains(photos, photo => photo.Path == "2026/2026.06.01 Neues Album/kopie.jpg");
+        Assert.DoesNotContain(photos, photo => photo.FileName == "DSC_0815.JPG");
         Assert.Equal(17, CatalogService.Count(PhotoScope.All));
         Assert.Equal(2, TestData.Photo("P1050117.JPG").Marks.Rating);
     }

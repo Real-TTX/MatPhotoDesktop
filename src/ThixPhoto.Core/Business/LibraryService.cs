@@ -319,7 +319,13 @@ public static class LibraryService
     }
 
     /// <summary>Checks the whole library now (new, changed and removed files); a scan that runs already is waited for first.</summary>
-    public static async Task<ScanResult> ScanAsync(CancellationToken cancellationToken = default)
+    public static Task<ScanResult> ScanAsync(CancellationToken cancellationToken = default) => ScanAsync(onlyIfNeverScanned: false, cancellationToken);
+
+    /// <summary>
+    /// The scan; <paramref name="onlyIfNeverScanned"/>: the first scan of a library that was never read – skipped when another scan (Neu einlesen, the import)
+    /// read it meanwhile, so the library is not read twice right after it was opened.
+    /// </summary>
+    private static async Task<ScanResult> ScanAsync(bool onlyIfNeverScanned, CancellationToken cancellationToken)
     {
         var session = RequireSession();
         await ScanGate.WaitAsync(cancellationToken);
@@ -328,6 +334,11 @@ public static class LibraryService
             if (!ReferenceEquals(_session, session))
             {
                 return ScanResult.None; // another library was opened meanwhile
+            }
+
+            if (onlyIfNeverScanned && session.Store.GetState("last-scan") is not null)
+            {
+                return ScanResult.None;
             }
 
             if (_status.State == LibraryState.Offline)
@@ -387,7 +398,7 @@ public static class LibraryService
         {
             if (SettingsService.Get().ScanOnStart || session.Store.GetState("last-scan") is null)
             {
-                await TryScanAsync();
+                await TryScanAsync(onlyIfNeverScanned: !SettingsService.Get().ScanOnStart);
             }
 
             lastFullScan = AppClock.UtcNow;
@@ -428,13 +439,13 @@ public static class LibraryService
             // closed while it looked
         }
 
-        async Task TryScanAsync()
+        async Task TryScanAsync(bool onlyIfNeverScanned = false)
         {
             try
             {
                 if (ReferenceEquals(_session, session))
                 {
-                    await ScanAsync(session.Stopping);
+                    await ScanAsync(onlyIfNeverScanned, session.Stopping);
                 }
             }
             catch (BusinessException)
