@@ -250,6 +250,8 @@ public sealed class PhotosPage : UserControl
     private void Show(IReadOnlyList<PhotoRecord> photos)
     {
         ShowHeader();
+        _frame.ShowTools(true);
+        _panelHost.IsVisible = _panelToggle.IsChecked == true;
         if (photos.Count == 0)
         {
             var filtered = !FilterFromToolbar().IsEmpty;
@@ -290,6 +292,10 @@ public sealed class PhotosPage : UserControl
     {
         _frame.TitleText.Text = "Willkommen bei ThixPhoto";
         _frame.Subtitle = "";
+
+        // nothing to search, filter or act on yet: only the way to a library
+        _frame.ShowTools(false);
+        _panelHost.IsVisible = false;
         var create = Ui.Button("plus", "Bibliothek anlegen", "MatButton.Primary");
         create.Click += (_, _) => Ui.MainOf(this)?.ShowLibraryForm(null);
         _gridHost.Content = new EmptyState("image", "Noch keine Bibliothek",

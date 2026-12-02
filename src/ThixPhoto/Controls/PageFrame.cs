@@ -62,6 +62,17 @@ internal sealed class PageFrame : DockPanel
         set => _body.Content = value;
     }
 
+    /// <summary>
+    /// Shows or hides the working parts of the page – the buttons beside the title, the toolbar and the actions – while the title, the sentence and the
+    /// message stay (a page with nothing to work on: no library yet).
+    /// </summary>
+    public void ShowTools(bool visible)
+    {
+        _headerButtons.IsVisible = visible;
+        _toolbar.IsVisible = visible && _toolbar.Content is not null;
+        _footer.IsVisible = visible && _footer.Children.Count > 0;
+    }
+
     /// <summary>Buttons at the right of the title (a page's main action that is not about a chosen entry).</summary>
     public void AddHeaderButton(Control button) => _headerButtons.Children.Add(button);
 
