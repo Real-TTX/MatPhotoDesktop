@@ -236,6 +236,22 @@ public sealed class PhotoSidebar : Border
         BuildAlbums();
     }
 
+    /// <summary>
+    /// Shows the name in the title bar again as the menu wants it. MatTitleBar takes its word mark out and puts it back on every change of the window
+    /// state; after a minimised window it came back without being measured again and stayed invisible until the menu was folded and opened. Hiding it
+    /// and showing it again measures it anew – the same as folding and opening, without the menu moving.
+    /// </summary>
+    public void RefreshTitleBar()
+    {
+        if (TitleBar is null)
+        {
+            return;
+        }
+
+        TitleBar.IsNameVisible = false;
+        TitleBar.IsNameVisible = !_isFolded || OperatingSystem.IsMacOS();
+    }
+
     public void ApplyWindowWidth(double windowWidth)
     {
         _windowWidth = windowWidth;
