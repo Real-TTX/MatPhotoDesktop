@@ -8,6 +8,7 @@ using ThixPhoto.Core.Business;
 using ThixPhoto.Core.Files;
 using ThixPhoto.Core.Models;
 using ThixPhoto.Pages;
+using ThixPhoto.Tests;
 
 namespace ThixPhoto.UiTests;
 
@@ -189,6 +190,55 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task The_ai_tab_finds_the_models_and_the_photos_are_described_and_found_by_meaning()
+    {
+        await _data.OpenSamplesAsync();
+        var ai = new FakeAi();
+        Core.Infrastructure.AiClient.HandlerFactory = () => ai;
+        var window = await TestData.WindowAsync();
+        var photos = window.PhotosPage;
+        await TestData.UntilAsync(() => photos.Grid.Photos.Count == 17, "17 photos in the grid");
+        Assert.False(photos.DescribeButton.IsVisible || photos.AiSearch.IsVisible); // the AI is off
+
+        // Einstellungen › KI: Ollama needs no key; the check suggests the models of the service
+        window.ShowSettings(SettingsPage.AiTab);
+        await TestData.SettleAsync();
+        var page = window.SettingsPage;
+        Assert.False(page.AiKeyField.IsVisible || page.AiPrivacyNote.IsVisible);
+        page.AiEnabledSwitch.IsChecked = true;
+        page.AiCheckButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => page.AiVisionModelChoice.Text == "gemma3:12b", "the vision model suggested");
+        Assert.Equal("embeddinggemma:latest", page.AiEmbeddingModelChoice.Text);
+        page.AiSaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(AiService.CanDescribe && AiService.CanSearch);
+
+        // another service: its address, a key, and the note that the photos leave this computer
+        page.AiProviderChoice.SelectedIndex = 2;
+        Assert.Equal(Core.Models.AiSettings.DefaultEndpoint(Core.Models.AiProvider.OpenAiCompatible), page.AiEndpointBox.Text);
+        Assert.True(page.AiKeyField.IsVisible && page.AiPrivacyNote.IsVisible);
+
+        // the lake described with one click, then found by meaning: no photo has the word "baden"
+        window.ShowPhotos(PhotoScope.Album, "2024/2024.07.14 Sommer am See");
+        var grid = photos.Grid;
+        await TestData.UntilAsync(() => grid.Photos.Count == 4, "the album");
+        grid.SelectAll();
+        await TestData.SettleAsync();
+        Assert.True(photos.DescribeButton.IsVisible && photos.DescribeButton.IsEnabled);
+        photos.DescribeButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => grid.Photos.All(photo => CatalogService.Find(photo.Id)!.Marks.Caption.Length > 0), "the lake described");
+
+        window.ShowPhotos(PhotoScope.All);
+        await TestData.UntilAsync(() => grid.Photos.Count == 17, "all photos");
+        Assert.True(photos.AiSearch.IsVisible);
+        photos.AiSearch.IsChecked = true;
+        photos.Toolbar.SearchBox.Text = "baden";
+        await TestData.UntilAsync(() => grid.Photos.Count == 4, "the lake found by meaning");
+        Assert.All(grid.Photos, photo => Assert.Equal("2024/2024.07.14 Sommer am See", photo.AlbumPath));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Every_page_opens_in_light_and_dark()
     {
         await _data.OpenSamplesAsync();
@@ -204,7 +254,7 @@ public sealed class WindowTests : IDisposable
             window.ShowLibraries();
             window.ShowPresets(PresetsPage.ExportTab);
             window.ShowTrash();
-            foreach (var tab in new[] { SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab })
+            foreach (var tab in new[] { SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.AiTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab })
             {
                 window.ShowSettings(tab);
                 await TestData.SettleAsync(2);

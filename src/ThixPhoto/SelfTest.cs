@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Avalonia.Threading;
 using MatCloud.Contract;
 using ThixPhoto.Core.Business;
@@ -14,7 +16,7 @@ namespace ThixPhoto;
 /// <summary>
 /// "ThixPhoto.exe --self-test &lt;report file&gt;": the published program checks itself – everything trimming or single-file packaging could break silently: JSON of
 /// settings, sync and update manifest, SQLite (presets, the index of a library), the native imaging (Skia, ImageMagick with its EXIF, MetadataExtractor), the XMP
-/// sidecars, a develop and an export, the protected token store, Windows shortcuts (COM) and every window of the app with its bindings (from the sample photos). It
+/// sidecars, a develop and an export, the local AI (against a service in the process), the protected token store, Windows shortcuts (COM) and every window of the app with its bindings (from the sample photos). It
 /// runs in a fresh temporary data folder (Program sets it), never touches the user's data, writes a report and ends with exit code 0 (all passed) or 1. CI runs it
 /// on every Windows build.
 /// </summary>
@@ -105,6 +107,22 @@ internal static class SelfTest
             var export = await ExportService.ExportAsync([photo.Id], PresetService.ListExport()[0], folder);
             Ensure(export.Exported == 1 && Directory.GetFiles(folder).Length == 1, $"export failed: {string.Join(", ", export.Errors)}");
             return $"{thumbnail!.Length} bytes thumbnail, {new FileInfo(Directory.GetFiles(folder)[0]).Length} bytes export";
+        });
+
+        await Check("local AI (OpenAI API, describe, search by meaning)", async () =>
+        {
+            // a service in the process: the self test needs no model, and nothing leaves the computer
+            AiClient.HandlerFactory = () => SelfTestAi.Instance;
+            AiService.Save(new AiSettings { IsEnabled = true, VisionModel = "gemma3", EmbeddingModel = "embeddinggemma" });
+            var check = await AiService.CheckAsync(AiService.Settings);
+            Ensure(check is { HasVisionModel: true, HasEmbeddingModel: true }, "the models of the service were not read");
+            var photo = CatalogService.Query(new PhotoQuery()).Items.First(each => each.FileName == "IMG_2052.JPG");
+            var result = await AiService.DescribeAsync([photo.Id]);
+            Ensure(result.Described == 1, $"not described: {string.Join(", ", result.Errors)}");
+            Ensure(CatalogService.Find(photo.Id)!.Marks.Caption == "Ein See im Sommer.", "the description is not in the marks");
+            var found = await AiService.SearchAsync(new PhotoQuery { Filter = new PhotoFilter { Search = "Wasser" } });
+            Ensure(found.Any(each => each.Id == photo.Id), "the search by meaning did not find the photo");
+            return $"{check.Models.Count} models, {found.Count} found by meaning";
         });
 
         await Check("install options (installer.json, arguments)", () =>
@@ -210,6 +228,45 @@ internal static class SelfTest
         }
 
         return failures == 0 ? 0 : 1;
+    }
+
+    /// <summary>An OpenAI-compatible service in the process: two models, one description, vectors by one concept (water).</summary>
+    private sealed class SelfTestAi : HttpMessageHandler
+    {
+        public static readonly SelfTestAi Instance = new();
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            string json;
+            if (path.EndsWith("/models", StringComparison.Ordinal))
+            {
+                json = """{"data":[{"id":"gemma3:12b"},{"id":"embeddinggemma:latest"}]}""";
+            }
+            else if (path.EndsWith("/chat/completions", StringComparison.Ordinal))
+            {
+                var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!;
+                var picture = body["messages"]![0]!["content"]![1]!["image_url"]!["url"]!.GetValue<string>();
+                Ensure(picture.StartsWith("data:image/jpeg;base64,", StringComparison.Ordinal), "no picture sent");
+                const string answer = """Gern: {"title": "Badesee", "description": "Ein See im Sommer.", "keywords": ["See", "Wasser"]}""";
+                json = new JsonObject { ["choices"] = new JsonArray(new JsonObject { ["message"] = new JsonObject { ["role"] = "assistant", ["content"] = answer } }) }.ToJsonString();
+            }
+            else
+            {
+                var body = JsonNode.Parse(await request.Content!.ReadAsStringAsync(cancellationToken))!;
+                var texts = body["input"]!.AsArray().Select(text => text!.GetValue<string>()).ToList();
+                json = new JsonObject
+                {
+                    ["data"] = new JsonArray([.. texts.Select((text, index) => (JsonNode?)new JsonObject
+                    {
+                        ["index"] = index,
+                        ["embedding"] = new JsonArray(text.Contains("See", StringComparison.OrdinalIgnoreCase) || text.Contains("Wasser", StringComparison.OrdinalIgnoreCase) ? 1f : 0f, 0.1f),
+                    })]),
+                }.ToJsonString();
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
+        }
     }
 
     private static void Ensure(bool condition, string message)

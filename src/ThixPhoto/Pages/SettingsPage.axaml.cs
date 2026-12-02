@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -25,11 +26,13 @@ public partial class SettingsPage : UserControl
     public const string GeneralTab = "general";
     public const string LibraryTab = "library";
     public const string ImportTab = "import";
+    public const string AiTab = "ai";
     public const string CloudTab = "cloud";
     public const string UpdatesTab = "updates";
     public const string AdvancedTab = "advanced";
 
     private bool _isLoading;
+    private bool _isAiEdited;
     private UpdateManifest? _availableUpdate;
     private CancellationTokenSource? _browserSignIn;
     private string? _browserAddress;
@@ -58,6 +61,7 @@ public partial class SettingsPage : UserControl
         CheckUpdatesSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { CheckForUpdates = CheckUpdatesSwitch.IsChecked == true }));
         AutoInstallSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { InstallUpdatesAutomatically = AutoInstallSwitch.IsChecked == true }));
 
+        WireAi();
         UpdateCoordinator.Checked += (_, result) => ShowUpdateResult(result);
         Ui.WhileShown(this, Subscribe, Unsubscribe, Load);
         Load();
@@ -70,6 +74,7 @@ public partial class SettingsPage : UserControl
     {
         LibraryTab => LibraryTabItem,
         ImportTab => ImportTabItem,
+        AiTab => AiTabItem,
         CloudTab => CloudTabItem,
         UpdatesTab => UpdatesTabItem,
         AdvancedTab => AdvancedTabItem,
@@ -104,7 +109,7 @@ public partial class SettingsPage : UserControl
             {
                 PolicyNote.Show("Von deiner Organisation festgelegt: die Einstellungen sind gesperrt (Richtlinie LockConfiguration). Du kannst sie ansehen, aber nicht ändern.", InfoSeverity.Info);
             }
-            else if (AccessPolicy.IsCloudDisabled || AccessPolicy.AreUpdatesDisabled || AccessPolicy.IsDeleteDisabled || AccessPolicy.IsMatPhotoDisabled)
+            else if (AccessPolicy.IsCloudDisabled || AccessPolicy.AreUpdatesDisabled || AccessPolicy.IsDeleteDisabled || AccessPolicy.IsMatPhotoDisabled || AccessPolicy.IsAiDisabled)
             {
                 PolicyNote.Show("Von deiner Organisation festgelegt: was eine Richtlinie bestimmt, ist hier ausgeschaltet.", InfoSeverity.Info);
             }
@@ -145,6 +150,11 @@ public partial class SettingsPage : UserControl
             CheckUpdatesSwitch.IsEnabled = AutoInstallSwitch.IsEnabled = UpdateService.CanUpdate && !locked;
 
             DataFolderRow.Description = AppPaths.DataDirectory;
+            if (!_isAiEdited)
+            {
+                LoadAi();
+            }
+
             LoadCloud();
         }
         finally
@@ -261,6 +271,212 @@ public partial class SettingsPage : UserControl
     {
         Directory.CreateDirectory(AppPaths.LogDirectory);
         Ui.OpenExternal(AppPaths.LogDirectory);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- KI
+
+    private void WireAi()
+    {
+        void Edited()
+        {
+            if (!_isLoading)
+            {
+                _isAiEdited = true;
+                ShowAiHints();
+            }
+        }
+
+        AiEndpointBox.TextChanged += (_, _) => Edited();
+        AiKeyBox.TextChanged += (_, _) => Edited();
+        foreach (var model in new[] { AiVisionModelChoice, AiEmbeddingModelChoice })
+        {
+            model.PropertyChanged += (_, e) =>
+            {
+                if (e.Property == ComboBox.TextProperty || e.Property == SelectingItemsControl.SelectedItemProperty)
+                {
+                    Edited();
+                }
+            };
+        }
+
+        foreach (var choice in new[] { AiLanguageChoice, AiKeywordModeChoice })
+        {
+            choice.SelectionChanged += (_, _) => Edited();
+        }
+
+        foreach (var toggle in new ToggleButton[] { AiEnabledSwitch, AiWritesTitleBox, AiWritesDescriptionBox, AiWritesKeywordsBox, AiOnlyEmptySwitch, AiDescribeImportsSwitch })
+        {
+            toggle.IsCheckedChanged += (_, _) => Edited();
+        }
+
+        AiProviderChoice.SelectionChanged += (_, _) =>
+        {
+            if (_isLoading)
+            {
+                return;
+            }
+
+            // a new service: its usual address, unless the person typed an own one
+            var endpoint = (AiEndpointBox.Text ?? "").Trim().TrimEnd('/');
+            if (endpoint.Length == 0 || Enum.GetValues<AiProvider>().Any(provider => AiSettings.DefaultEndpoint(provider) == endpoint))
+            {
+                AiEndpointBox.Text = AiSettings.DefaultEndpoint(SelectedProvider);
+            }
+
+            Edited();
+        };
+    }
+
+    private AiProvider SelectedProvider => (AiProvider)Math.Max(0, AiProviderChoice.SelectedIndex);
+
+    /// <summary>Shows the stored settings of the AI (not while the person is editing them).</summary>
+    private void LoadAi()
+    {
+        var ai = AiService.Settings;
+        var allowed = !AccessPolicy.IsAiDisabled && !AccessPolicy.IsConfigurationLocked;
+        AiEnabledSwitch.IsChecked = ai.IsEnabled;
+        AiProviderChoice.SelectedIndex = (int)ai.Provider;
+        AiEndpointBox.Text = ai.Endpoint;
+        AiKeyBox.Text = "";
+        AiKeyBox.Watermark = ai.HasApiKey ? "gespeichert – leer lassen, um ihn zu behalten" : "";
+        AiVisionModelChoice.Text = ai.VisionModel;
+        AiEmbeddingModelChoice.Text = ai.EmbeddingModel;
+        AiLanguageChoice.SelectedIndex = ai.Language == "en" ? 1 : 0;
+        AiWritesTitleBox.IsChecked = ai.WritesTitle;
+        AiWritesDescriptionBox.IsChecked = ai.WritesDescription;
+        AiWritesKeywordsBox.IsChecked = ai.WritesKeywords;
+        AiKeywordModeChoice.SelectedIndex = (int)ai.KeywordMode;
+        AiOnlyEmptySwitch.IsChecked = ai.OnlyEmptyFields;
+        AiDescribeImportsSwitch.IsChecked = ai.DescribesImports;
+        foreach (var control in new Control[]
+                 {
+                     AiEnabledSwitch, AiServiceForm, AiLanguageChoice, AiWritesTitleBox, AiWritesDescriptionBox, AiWritesKeywordsBox, AiKeywordModeChoice,
+                     AiOnlyEmptySwitch, AiDescribeImportsSwitch, AiSaveButton,
+                 })
+        {
+            control.IsEnabled = allowed;
+        }
+
+        if (AccessPolicy.IsAiDisabled)
+        {
+            AiMessage.Show("Von deiner Organisation festgelegt: die KI ist ausgeschaltet (Richtlinie DisableAi).", InfoSeverity.Warning);
+        }
+
+        ShowAiHints();
+    }
+
+    /// <summary>The key only for another service; the note when photos would leave this computer.</summary>
+    private void ShowAiHints()
+    {
+        AiKeyField.IsVisible = SelectedProvider == AiProvider.OpenAiCompatible;
+        if (AiService.LeavesComputer(AiEndpointBox.Text ?? ""))
+        {
+            AiPrivacyNote.Show("Die Fotos gehen an diesen Dienst (verkleinert auf 1024 Pixel) – liegt er im Internet, verlassen sie deinen Computer.", InfoSeverity.Warning);
+        }
+        else
+        {
+            AiPrivacyNote.Hide();
+        }
+    }
+
+    private AiSettings AiFromForm() => AiService.Settings with
+    {
+        IsEnabled = AiEnabledSwitch.IsChecked == true,
+        Provider = SelectedProvider,
+        Endpoint = AiEndpointBox.Text ?? "",
+        VisionModel = ModelOf(AiVisionModelChoice),
+        EmbeddingModel = ModelOf(AiEmbeddingModelChoice),
+        Language = AiLanguageChoice.SelectedIndex == 1 ? "en" : "de",
+        WritesTitle = AiWritesTitleBox.IsChecked == true,
+        WritesDescription = AiWritesDescriptionBox.IsChecked == true,
+        WritesKeywords = AiWritesKeywordsBox.IsChecked == true,
+        KeywordMode = (AiKeywordMode)Math.Max(0, AiKeywordModeChoice.SelectedIndex),
+        OnlyEmptyFields = AiOnlyEmptySwitch.IsChecked == true,
+        DescribesImports = AiDescribeImportsSwitch.IsChecked == true,
+    };
+
+    private static string ModelOf(ComboBox choice) => (choice.Text is { Length: > 0 } typed ? typed : choice.SelectedItem as string ?? "").Trim();
+
+    /// <summary>The key typed in (null: keep the saved one; empty: remove it – a local service needs none).</summary>
+    private string? TypedKey(AiProvider provider) => provider == AiProvider.OpenAiCompatible
+        ? AiKeyBox.Text is { Length: > 0 } typed ? typed : null
+        : AiService.Settings.HasApiKey ? "" : null;
+
+    private void ShowAiError(BusinessException exception)
+    {
+        if (!FormErrors.ShowError(this, exception.Field, exception.Message))
+        {
+            AiMessage.Show(exception.Message, InfoSeverity.Error);
+        }
+    }
+
+    private void OnAiSaveClick(object? sender, RoutedEventArgs e)
+    {
+        FormErrors.ShowError(this, null, "");
+        AiMessage.Hide();
+        try
+        {
+            var form = AiFromForm();
+            var saved = AiService.Save(form, TypedKey(form.Provider));
+            _isAiEdited = false;
+            LoadAi();
+            AiMessage.Show(saved.IsEnabled
+                ? "Gespeichert. Wähle Fotos und „Mit KI beschreiben“ – oder suche mit „Nach Bedeutung“."
+                : "Gespeichert. Die KI ist aus.", InfoSeverity.Success);
+        }
+        catch (BusinessException exception)
+        {
+            ShowAiError(exception);
+        }
+    }
+
+    /// <summary>Asks the service for its models: they become the choices of both model fields, empty fields get a suggestion.</summary>
+    private async void OnAiCheckClick(object? sender, RoutedEventArgs e)
+    {
+        FormErrors.ShowError(this, null, "");
+        AiMessage.Hide();
+        AiCheckButton.IsEnabled = false;
+        try
+        {
+            var form = AiFromForm();
+            var check = await AiService.CheckAsync(form, form.Provider == AiProvider.OpenAiCompatible ? TypedKey(form.Provider) : null);
+            var vision = form.VisionModel.Length > 0 ? form.VisionModel : AiService.SuggestVisionModel(check.Models);
+            var embedding = form.EmbeddingModel.Length > 0 ? form.EmbeddingModel : AiService.SuggestEmbeddingModel(check.Models);
+            AiVisionModelChoice.ItemsSource = check.Models;
+            AiEmbeddingModelChoice.ItemsSource = check.Models;
+            AiVisionModelChoice.Text = vision;
+            AiEmbeddingModelChoice.Text = embedding;
+            _isAiEdited = true;
+            if (check.Models.Count == 0)
+            {
+                AiMessage.Show("Der Dienst antwortet, hat aber noch keine Modelle. In Ollama zum Beispiel: ollama pull gemma3 und ollama pull embeddinggemma.", InfoSeverity.Warning);
+                return;
+            }
+
+            var missing = new List<string>();
+            if (vision.Length > 0 && !AiService.Offers(check.Models, vision))
+            {
+                missing.Add($"das Bildmodell „{vision}“");
+            }
+
+            if (embedding.Length > 0 && !AiService.Offers(check.Models, embedding))
+            {
+                missing.Add($"das Textmodell „{embedding}“");
+            }
+
+            var list = string.Join(", ", check.Models.Take(8)) + (check.Models.Count > 8 ? " …" : "");
+            AiMessage.Show(missing.Count == 0
+                ? $"Verbunden – der Dienst hat {check.Models.Count} {(check.Models.Count == 1 ? "Modell" : "Modelle")}: {list}. Speichern nicht vergessen."
+                : $"Verbunden, aber {string.Join(" und ", missing)} fehlt dort. Der Dienst hat: {list}.", missing.Count == 0 ? InfoSeverity.Success : InfoSeverity.Warning);
+        }
+        catch (BusinessException exception)
+        {
+            ShowAiError(exception);
+        }
+        finally
+        {
+            AiCheckButton.IsEnabled = true;
+        }
     }
 
     // ---------------------------------------------------------------------------------------------------------------- Cloud

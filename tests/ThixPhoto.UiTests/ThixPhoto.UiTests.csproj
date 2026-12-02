@@ -26,6 +26,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- the fake AI service of the core tests -->
+    <Compile Include="..\ThixPhoto.Tests\FakeAi.cs" Link="FakeAi.cs" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\ThixPhoto\ThixPhoto.csproj" />
     <ProjectReference Include="..\..\src\ThixPhoto.Core\ThixPhoto.Core.csproj" />
   </ItemGroup>

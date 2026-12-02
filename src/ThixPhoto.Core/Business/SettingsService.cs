@@ -19,7 +19,14 @@ public static class SettingsService
     {
         AccessPolicy.EnsureConfigurationEditable();
         var current = SettingsStore.Read();
-        var next = change(current) with { Cloud = current.Cloud, DeviceId = current.DeviceId, CurrentLibraryId = current.CurrentLibraryId };
+        var changed = change(current);
+        var next = changed with
+        {
+            Cloud = current.Cloud,
+            DeviceId = current.DeviceId,
+            CurrentLibraryId = current.CurrentLibraryId,
+            Ai = changed.Ai with { ProtectedApiKey = current.Ai.ProtectedApiKey },
+        };
         Validate(next);
         return Save(_ => next);
     }
@@ -42,6 +49,10 @@ public static class SettingsService
             ExportPresetId = next.ExportPresetId,
         });
     }
+
+    /// <summary>The protected API key of the AI service (only <see cref="AiService"/>).</summary>
+    internal static AppSettings UpdateAiKey(string protectedKey) =>
+        Save(settings => settings with { Ai = settings.Ai with { ProtectedApiKey = protectedKey } });
 
     /// <summary>The cloud part (only <see cref="CloudSyncService"/>).</summary>
     internal static AppSettings UpdateCloud(Func<CloudSettings, CloudSettings> change) =>
@@ -82,5 +93,7 @@ public static class SettingsService
         {
             throw new BusinessException("Diese Auswahl gibt es nicht.");
         }
+
+        AiService.Validate(settings.Ai);
     }
 }

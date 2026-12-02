@@ -11,7 +11,9 @@ non-destructive development) and `.thixphoto/` (manifest, collections, per-devic
 [docs/FORMAT.md](docs/FORMAT.md). A library lives in a **folder** here, on an **SMB share** (several computers open the same NAS
 library at once) or in **MatPhoto** (its app API: [docs/MATPHOTO-API.md](docs/MATPHOTO-API.md)). **ThixCloud** = MatCloud
 (sibling repository `../MatCloud`, app id `photo`, the general sync) keeps libraries (never passwords or tokens) and presets the same on
-every device. UI language German; code, comments and identifiers English.
+every device. **Local AI** (like IMatch's AutoTagger): a model in Ollama / LM Studio / any OpenAI-compatible service describes photos
+(title, description, keywords into the XMP) and makes the search by meaning possible (text embeddings, cosine). UI language German;
+code, comments and identifiers English.
 
 Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop** (the desktop toolkit of MatDesign), SQLite
 (Microsoft.Data.Sqlite), **SkiaSharp 2.88** (decode, develop, encode – use the 2.88 APIs), **Magick.NET-Q8** (HEIC, TIFF, RAW via
@@ -28,9 +30,10 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     sidecars, journals, media types), folder libraries (`LibraryTests`: read, search, marks into XMP + journal, **two computers on one
     share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, import, export, policies), the develop
     engine (`DevelopTests`), MatPhoto against `FakeMatPhoto` (`MatPhotoTests`), ThixCloud against `FakeCloud` (`CloudSyncTests`),
+    the AI against `FakeAi` (`AiTests`: OpenAI API with a chat that answers per album and concept vectors – the UI tests link it too),
     setup/autostart/updates (`PlatformTests`). No internet, no accounts.
   - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
-    view writing sliders, album form, smart collection, every page light/dark).
+    view writing sliders, album form, smart collection, the KI tab with describing and the search by meaning, every page light/dark).
   Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`). `SamplePhotos` (Core) draws 17 photos in five
   albums with EXIF (dates, cameras, places) and marks/developments: tests, self test and snapshots use it.
 - **Snapshots:** `dotnet run --project src/ThixPhoto -- --snapshot docs/images` draws every window headless (light, dark) from the
@@ -66,13 +69,17 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
   Sources/             IPhotoSource (the contract of a library), FolderSource (folder and SMB share: scan with sidecar stamps,
                        journals, albums, trash, import, collections), MatPhotoClient + MatPhotoSource (the app API)
   Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state), CatalogStore (index.db per library: the index –
-                       a cache, rebuilt from the files), AppPaths, AppInfo, SettingsStore, TokenStore (DPAPI / Keychain), CloudClient, Log
+                       a cache, rebuilt from the files; also the vectors of the search by meaning), AppPaths, AppInfo, SettingsStore,
+                       TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
   Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
   Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min,
                        PollAsync, MatPhoto sign-in), LibrarySession (the open library; ChangeOneByOneAsync serialises marks changes),
                        CatalogService (query, marks) + TrashService, AlbumService, CollectionService, DevelopService, ThumbnailService,
                        PresetService, ImportService, ExportService, SettingsService, AccessPolicy, CloudSyncService + CloudSyncItems,
-                       UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database
+                       UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database,
+                       AiService (settings + API key in the token store, check/suggest models, DescribeAsync: developed preview ≤ 1024 px
+                       → JSON {title, description, keywords} → marks as the settings say; DescribeInBackground after an import;
+                       SearchAsync: filters of the view + cosine, cut relative to the best match, plain matches first; IndexAsync)
 src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (title bar with the library chooser,
                        PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel, DevelopPage, AlbumPages, CollectionPages,
                        LibraryPages, PresetPages, ImportPage, TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
@@ -86,6 +93,8 @@ docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what Mat
 
 - **The files are the truth.** The index (`CatalogStore`) is a cache per computer; never put a database on the share. Every write to a
   library goes through `IPhotoSource` (sidecar atomically, then a journal line of THIS device), then the index.
+- The AI never writes anything of its own into a library: only the normal marks (`dc:title`, `dc:description`, `dc:subject`) through
+  `CatalogService.ChangeMarksAsync`. Photos go only to the service the person chose; `DisableAi` stops everything in the business layer.
 - Business layer: **static classes** only; no SQL / DbContext / file I/O in models or UI; **every permission and policy check in the
   business layer** (`AccessPolicy`, `LibrarySession.EnsureWritable`), the UI only hides what is not allowed.
 - Names say what things are; avoid needless nesting; Microsoft C# conventions; `BusinessException(message, field)` for errors a person

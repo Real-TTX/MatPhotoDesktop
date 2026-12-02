@@ -26,7 +26,11 @@ public sealed class PhotosPage : UserControl
 
     private readonly PageFrame _frame = new("Alle Fotos");
     private readonly PhotoGrid _grid = new();
-    private readonly ListToolbar _toolbar = new("Fotos suchen (Name, Album, Stichwort, Kamera)");
+    private readonly ListToolbar _toolbar = new(SearchWatermark);
+    private const string SearchWatermark = "Fotos suchen (Name, Album, Stichwort, Kamera)";
+    private const string MeaningWatermark = "Nach Bedeutung suchen (z. B. baden, Abendlicht)";
+
+    private readonly ToggleButton _aiSearch = new() { Content = new MatIcon { Icon = "sparkles", Size = 18 }, Padding = new Thickness(8, 4) };
     private readonly ComboBox _ratingFilter;
     private readonly ComboBox _flagFilter;
     private readonly ComboBox _labelFilter;
@@ -40,6 +44,7 @@ public sealed class PhotosPage : UserControl
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
     private readonly Button _develop = Ui.Button("sliders", "Entwickeln", "MatButton.Primary");
     private readonly Button _export = Ui.Button("export", "Exportieren …");
+    private readonly Button _describe = Ui.Button("sparkles", "Mit KI beschreiben");
     private readonly Button _move = Ui.Button("folder", "Verschieben …");
     private readonly Button _addToCollection = Ui.Button("layers", "Zu Sammlung …");
     private readonly Button _removeFromCollection = Ui.Button("minus", "Aus Sammlung entfernen");
@@ -50,10 +55,25 @@ public sealed class PhotosPage : UserControl
     private int _loadVersion;
     private DevelopSettings? _copied;
     private Point? _dragStart;
+    private CancellationTokenSource? _describing;
+    private bool _isAiSearch;
 
     public PhotosPage()
     {
         _panel = new InfoPanel(this);
+        // the search by meaning (KI) right beside the search field: a switch with the sparkles
+        _toolbar.AddItem(_aiSearch);
+        AutomationProperties.SetName(_aiSearch, "Nach Bedeutung suchen (KI)");
+        ToolTip.SetTip(_aiSearch, "Nach Bedeutung suchen (KI): „Wasser“ findet auch den Badesee und das Meer. Die KI kennt Titel, Beschreibung und Stichwörter der Fotos.");
+        _aiSearch.IsCheckedChanged += (_, _) =>
+        {
+            _toolbar.SearchBox.Watermark = _aiSearch.IsChecked == true ? MeaningWatermark : SearchWatermark;
+            if (!_isLoading && _toolbar.SearchText.Length > 0)
+            {
+                _searchTimer.Stop();
+                _searchTimer.Start();
+            }
+        };
         _ratingFilter = _toolbar.AddChoice("Bewertung", ["Alle Bewertungen", "ab ★", "ab ★★", "ab ★★★", "ab ★★★★", "★★★★★"], 150);
         _flagFilter = _toolbar.AddChoice("Markierung", ["Alle Markierungen", "Favoriten", "Abgelehnte", "Ohne Markierung"], 160);
         _labelFilter = _toolbar.AddChoice("Farbe", ["Alle Farben", .. LabelColors.All.Select(LabelColors.Name)], 130);
@@ -123,6 +143,7 @@ public sealed class PhotosPage : UserControl
             }
         };
         _export.Click += async (_, _) => await ExportAsync();
+        _describe.Click += async (_, _) => await DescribeAsync();
         _move.Click += async (_, _) => await MoveAsync();
         _addToCollection.Click += async (_, _) => await AddToCollectionAsync();
         _removeFromCollection.Click += async (_, _) => await RunAsync(() => CollectionService.RemoveAsync(_query.CollectionId, [.. _grid.SelectedIds]), "Aus der Sammlung entfernt.");
@@ -149,6 +170,10 @@ public sealed class PhotosPage : UserControl
     internal InfoPanel Panel => _panel;
 
     internal ListToolbar Toolbar => _toolbar;
+
+    internal Button DescribeButton => _describe;
+
+    internal ToggleButton AiSearch => _aiSearch;
 
     public string TitleText => _frame.TitleText.Text ?? "";
 
@@ -181,14 +206,33 @@ public sealed class PhotosPage : UserControl
 
         var query = _query with { Filter = FilterFromToolbar(), Sort = (PhotoSort)Math.Max(0, _sort.SelectedIndex) };
         var version = ++_loadVersion;
-        _ = Task.Run(() => CatalogService.Query(query)).ContinueWith(task =>
+        _aiSearch.IsVisible = AiService.CanSearch;
+
+        // the search by meaning (KI): the closest first; the plain search finds the words as they are
+        var byMeaning = _aiSearch.IsVisible && _aiSearch.IsChecked == true && query.Filter.Search.Length > 0;
+        var load = byMeaning ? Task.Run(() => AiService.SearchAsync(query)) : Task.Run(() => CatalogService.Query(query).Items);
+        _ = load.ContinueWith(task =>
         {
-            if (version != _loadVersion || task.IsFaulted)
+            if (version != _loadVersion)
             {
                 return;
             }
 
-            Ui.Post(() => Show(task.Result.Items));
+            if (task.IsFaulted)
+            {
+                if (byMeaning && task.Exception?.InnerException is BusinessException failure)
+                {
+                    Ui.Post(() => ShowMessage(failure.Message, InfoSeverity.Error));
+                }
+
+                return;
+            }
+
+            Ui.Post(() =>
+            {
+                _isAiSearch = byMeaning;
+                Show(task.Result);
+            });
         }, TaskScheduler.Default);
         ShowHeader();
     }
@@ -207,12 +251,14 @@ public sealed class PhotosPage : UserControl
     {
         LibraryService.Changed += OnLibraryChanged;
         LibraryService.CurrentChanged += OnLibraryChanged;
+        AiService.DescribedInBackground += OnDescribedInBackground;
     }
 
     private void Unsubscribe()
     {
         LibraryService.Changed -= OnLibraryChanged;
         LibraryService.CurrentChanged -= OnLibraryChanged;
+        AiService.DescribedInBackground -= OnDescribedInBackground;
     }
 
     private void OnLibraryChanged(object? sender, EventArgs e) => Ui.Post(() =>
@@ -263,7 +309,9 @@ public sealed class PhotosPage : UserControl
             }
 
             _gridHost.Content = new EmptyState("image", filtered ? "Keine Treffer" : "Hier sind noch keine Fotos",
-                filtered ? "Kein Foto passt zur Suche und den Filtern." : _query.Scope switch
+                filtered ? _isAiSearch
+                    ? "Kein Foto passt zur Suche nach Bedeutung. Die KI kennt nur Fotos mit Titel, Beschreibung oder Stichwörtern – „Mit KI beschreiben“ schreibt sie."
+                    : "Kein Foto passt zur Suche und den Filtern." : _query.Scope switch
                 {
                     PhotoScope.Favorites => "Markiere Fotos mit dem Herz (Taste P), dann stehen sie hier.",
                     PhotoScope.Edited => "Entwickelte Fotos stehen hier.",
@@ -312,6 +360,8 @@ public sealed class PhotosPage : UserControl
         _selectionText.Text = _grid.Photos.Count == 0 ? "" : count == 0 ? $"{Formats.Count(_grid.Photos.Count)} Fotos" : $"{Formats.Count(count)} von {Formats.Count(_grid.Photos.Count)} ausgewählt";
         _develop.IsEnabled = _grid.Current is { Kind: MediaKind.Photo };
         _export.IsEnabled = count > 0;
+        _describe.IsVisible = AiService.CanDescribe || _describing is not null;
+        _describe.IsEnabled = _describing is not null || (count > 0 && canWrite);
         _move.IsEnabled = _addToCollection.IsEnabled = _removeFromCollection.IsEnabled = count > 0 && canWrite;
         _trash.IsEnabled = count > 0 && canWrite && !AccessPolicy.IsDeleteDisabled;
         _panel.Show(_grid.SelectedPhotos, _grid.Current);
@@ -360,6 +410,79 @@ public sealed class PhotosPage : UserControl
         var ids = _grid.SelectedIds.ToList();
         return ids.Count == 0 ? Task.CompletedTask : RunAsync(() => change(ids));
     }
+
+    /// <summary>
+    /// The AI describes the chosen photos (title, description, keywords into their XMP); the button (in the panel, under the texts it writes, and in the context
+    /// menu) stops it meanwhile.
+    /// </summary>
+    private async Task DescribeAsync()
+    {
+        if (_describing is not null)
+        {
+            await _describing.CancelAsync();
+            return;
+        }
+
+        var ids = _grid.SelectedIds.ToList();
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        _describing = new CancellationTokenSource();
+        _describe.Content = new IconLabel { Icon = "x", Text = "Beschreiben abbrechen" };
+        _frame.Message.Hide();
+        var progress = new Progress<WorkProgress>(step =>
+        {
+            if (_describing is not null && step.Done < step.Total)
+            {
+                ShowMessage($"Die KI beschreibt Foto {step.Done + 1} von {step.Total}: {step.Current} …", InfoSeverity.Info);
+            }
+        });
+        try
+        {
+            var result = await AiService.DescribeAsync(ids, progress, _describing.Token);
+            ShowMessage(DescribedText(result), result.Failed > 0 ? InfoSeverity.Warning : InfoSeverity.Success);
+        }
+        catch (OperationCanceledException)
+        {
+            ShowMessage("Abgebrochen – was die KI schon beschrieben hat, bleibt.", InfoSeverity.Info);
+        }
+        catch (BusinessException exception)
+        {
+            ShowMessage(exception.Message, InfoSeverity.Error);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Core.Platform.StorageException)
+        {
+            ShowMessage($"Das ging nicht: {exception.Message}", InfoSeverity.Error);
+        }
+        finally
+        {
+            _describing.Dispose();
+            _describing = null;
+            _describe.Content = new IconLabel { Icon = "sparkles", Text = "Mit KI beschreiben" };
+            Refresh(ids);
+            OnSelection();
+        }
+    }
+
+    internal static string DescribedText(AiDescribeResult result)
+    {
+        var text = result.Described == 1 ? "Die KI hat 1 Foto beschrieben" : $"Die KI hat {Formats.Count(result.Described)} Fotos beschrieben";
+        if (result.Skipped > 0)
+        {
+            text += result.Skipped == 1 ? ", 1 Video übersprungen" : $", {result.Skipped} Videos übersprungen";
+        }
+
+        return result.Failed > 0 ? $"{text}, {result.Failed} nicht: {string.Join(" · ", result.Errors.Take(2))}" : text + ".";
+    }
+
+    private void OnDescribedInBackground(object? sender, AiDescribeResult result) => Ui.Post(() =>
+    {
+        ShowMessage(DescribedText(result) + " (nach dem Import)", result.Failed > 0 ? InfoSeverity.Warning : InfoSeverity.Success);
+        _reloadTimer.Stop();
+        _reloadTimer.Start();
+    });
 
     private async Task ExportAsync()
     {
@@ -457,6 +580,8 @@ public sealed class PhotosPage : UserControl
         menu.Items.Add(Item("Nach links drehen", "undo", () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, -1)), $"{command}+OemOpenBrackets"));
         menu.Items.Add(Item("Nach rechts drehen", "redo", () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, 1)), $"{command}+OemCloseBrackets"));
         menu.Items.Add(new Separator());
+        var describe = Item("Mit KI beschreiben", "sparkles", () => _ = DescribeAsync());
+        menu.Items.Add(describe);
         menu.Items.Add(Item("Exportieren …", "export", () => _ = ExportAsync(), $"{command}+E"));
         menu.Items.Add(Item("In Album verschieben …", "folder", () => _ = MoveAsync()));
         menu.Items.Add(Item("Zu Sammlung hinzufügen …", "layers", () => _ = AddToCollectionAsync()));
@@ -470,6 +595,9 @@ public sealed class PhotosPage : UserControl
             {
                 item.IsEnabled = _grid.SelectedIds.Count > 0 && (canWrite || item.Header is "Exportieren …" or "Im Ordner zeigen" or "Entwicklung kopieren");
             }
+
+            describe.IsVisible = AiService.CanDescribe;
+            describe.IsEnabled = describe.IsEnabled && _describing is null;
         };
         return menu;
     }
@@ -651,6 +779,7 @@ internal sealed class InfoPanel : StackPanel
         _editors.Children.Add(Section("Titel und Beschreibung"));
         _editors.Children.Add(_title);
         _editors.Children.Add(_caption);
+        _editors.Children.Add(new WrapPanel { Children = { Spaced(_page.DescribeButton) } });
         _editors.Children.Add(Section("Schnellentwicklung"));
         _editors.Children.Add(_preset);
         _editors.Children.Add(new WrapPanel { Children = { Spaced(copy), Spaced(_paste), Spaced(reset) } });

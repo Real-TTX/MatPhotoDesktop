@@ -80,6 +80,9 @@ public sealed record AppSettings
     public bool FirstStartDone { get; init; }
 
     public CloudSettings Cloud { get; init; } = new();
+
+    /// <summary>The local AI (describe photos, search by meaning).</summary>
+    public AiSettings Ai { get; init; } = new();
 }
 
 /// <summary>The connection to MatCloud. The device token is stored protected (DPAPI / Keychain), not in here.</summary>

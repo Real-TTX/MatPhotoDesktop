@@ -45,6 +45,17 @@ public static class AccessPolicy
 
     public static bool IsMatPhotoDisabled => _readPolicy("DisableMatPhoto");
 
+    /// <summary>No AI: photos are neither sent to a model nor searched by meaning.</summary>
+    public static bool IsAiDisabled => _readPolicy("DisableAi");
+
+    public static void EnsureAiAllowed()
+    {
+        if (IsAiDisabled)
+        {
+            throw new BusinessException("Die KI wurde von einem Administrator deaktiviert (Richtlinie DisableAi).");
+        }
+    }
+
     public static void EnsureDeleteAllowed()
     {
         if (IsDeleteDisabled)

@@ -25,6 +25,8 @@ internal sealed class TestData : IDisposable
         AccessPolicy.UsePolicyReaderForTests(_ => false);
         CloudClient.HandlerForTests = null;
         MatPhotoClient.HandlerFactory = () => null;
+        AiClient.HandlerFactory = () => null;
+        AiService.ResetForTests();
         FileSystemActions.ForTests = (action, path) => Actions.Add((action, path));
         CloudSyncService.ResetForTests();
         UseComputer("anna-pc");
@@ -90,6 +92,8 @@ internal sealed class TestData : IDisposable
         ThumbnailService.ClearMemory();
         CloudClient.HandlerForTests = null;
         MatPhotoClient.HandlerFactory = () => null;
+        AiClient.HandlerFactory = () => null;
+        AiService.ResetForTests();
         FileSystemActions.ForTests = null;
         AccessPolicy.UsePolicyReaderForTests(null);
         TokenStore.UseMemoryForTests(false);

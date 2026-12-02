@@ -3,7 +3,8 @@
              xmlns:mat="using:MatDesktop"
              xmlns:controls="using:ThixPhoto.Controls"
              x:Class="ThixPhoto.Pages.SettingsPage">
-  <!-- Settings in tabs: Allgemein | Bibliothek | Import und Export | Cloud | Updates | Erweitert. A switch applies at once (like macOS). -->
+  <!-- Settings in tabs: Allgemein | Bibliothek | Import und Export | KI | Cloud | Updates | Erweitert. A switch applies at once (like macOS),
+       the KI tab is a form (address, models, key) with Speichern. -->
   <Border Background="{DynamicResource Mat.Surface}">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
       <StackPanel Margin="36,28,36,28" MaxWidth="880" HorizontalAlignment="Left">
@@ -66,6 +67,77 @@
                   <controls:IconLabel Icon="folder-open" Text="Ändern …" />
                 </Button>
               </mat:MatSettingRow>
+            </StackPanel>
+          </TabItem>
+
+          <!-- ===== AI ===== -->
+          <TabItem x:Name="AiTabItem" Header="KI">
+            <StackPanel>
+              <TextBlock Theme="{StaticResource MatText.Muted}" Margin="0,0,0,16"
+                         Text="Eine KI auf diesem Computer schaut sich Fotos an und schreibt Titel, Beschreibung und Stichwörter in ihre XMP-Dateien – lesbar für jedes Programm. Die Suche nach Bedeutung findet Fotos auch mit anderen Wörtern: „Wasser“ findet den Badesee. Mit Ollama oder LM Studio verlassen die Fotos den Computer nicht." />
+              <controls:InfoBar x:Name="AiMessage" />
+              <mat:MatSettingRow Title="KI verwenden" Description="Fotos beschreiben (Fotos › Mit KI beschreiben, auf Wunsch gleich beim Import) und nach Bedeutung suchen.">
+                <ToggleSwitch x:Name="AiEnabledSwitch" OnContent="" OffContent="" AutomationProperties.Name="KI verwenden" />
+              </mat:MatSettingRow>
+
+              <StackPanel x:Name="AiServiceForm" MaxWidth="560" HorizontalAlignment="Left" Margin="0,16,0,8">
+                <mat:MatFormField Label="Dienst" Hint="Ollama und LM Studio laufen kostenlos auf diesem Computer. Anderer Dienst: alles, was die OpenAI-API spricht – ein Server im Haus oder eine Cloud.">
+                  <ComboBox x:Name="AiProviderChoice" HorizontalAlignment="Stretch" AutomationProperties.Name="Dienst">
+                    <ComboBoxItem Content="Ollama" />
+                    <ComboBoxItem Content="LM Studio" />
+                    <ComboBoxItem Content="Anderer Dienst (OpenAI-API)" />
+                  </ComboBox>
+                </mat:MatFormField>
+                <mat:MatFormField Label="Adresse" controls:FormErrors.Field="Endpoint" Hint="Die OpenAI-API des Dienstes, die Adresse endet meist auf /v1.">
+                  <TextBox x:Name="AiEndpointBox" Watermark="http://localhost:11434/v1" AutomationProperties.Name="Adresse des KI-Dienstes" />
+                </mat:MatFormField>
+                <mat:MatFormField x:Name="AiKeyField" Label="API-Schlüssel" controls:FormErrors.Field="ApiKey" Hint="Bleibt geschützt auf diesem Computer, nie in der Cloud.">
+                  <TextBox x:Name="AiKeyBox" PasswordChar="●" AutomationProperties.Name="API-Schlüssel" />
+                </mat:MatFormField>
+                <controls:InfoBar x:Name="AiPrivacyNote" />
+                <mat:MatFormField Label="Bildmodell" controls:FormErrors.Field="VisionModel" Hint="Sieht die Fotos und schreibt die Texte – z. B. gemma3, qwen2.5vl oder llava (in Ollama: ollama pull gemma3).">
+                  <ComboBox x:Name="AiVisionModelChoice" IsEditable="True" HorizontalAlignment="Stretch" PlaceholderText="gemma3" AutomationProperties.Name="Bildmodell" />
+                </mat:MatFormField>
+                <mat:MatFormField Label="Textmodell für die Suche" controls:FormErrors.Field="EmbeddingModel" Hint="Macht aus den Texten Vektoren für die Suche nach Bedeutung – z. B. embeddinggemma oder nomic-embed-text. Leer: keine Suche nach Bedeutung.">
+                  <ComboBox x:Name="AiEmbeddingModelChoice" IsEditable="True" HorizontalAlignment="Stretch" PlaceholderText="embeddinggemma" AutomationProperties.Name="Textmodell für die Suche" />
+                </mat:MatFormField>
+                <controls:ActionBar>
+                  <Button x:Name="AiCheckButton" Click="OnAiCheckClick">
+                    <controls:IconLabel Icon="refresh" Text="Verbindung prüfen" />
+                  </Button>
+                </controls:ActionBar>
+              </StackPanel>
+
+              <mat:MatSettingRow Title="Sprache" Description="In welcher Sprache die KI beschreibt und Stichwörter vergibt.">
+                <ComboBox x:Name="AiLanguageChoice" MinWidth="220" AutomationProperties.Name="Sprache der KI">
+                  <ComboBoxItem Content="Deutsch" />
+                  <ComboBoxItem Content="Englisch" />
+                </ComboBox>
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Die KI schreibt" Description="Was in die XMP-Datei des Fotos kommt (dc:title, dc:description, dc:subject) – Lightroom, IMatch und jedes andere Programm lesen es.">
+                <StackPanel Orientation="Horizontal" Spacing="16">
+                  <CheckBox x:Name="AiWritesTitleBox" Content="Titel" />
+                  <CheckBox x:Name="AiWritesDescriptionBox" Content="Beschreibung" />
+                  <CheckBox x:Name="AiWritesKeywordsBox" Content="Stichwörter" />
+                </StackPanel>
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Stichwörter der KI" Description="Neben die Stichwörter, die ein Foto schon hat, oder an ihre Stelle.">
+                <ComboBox x:Name="AiKeywordModeChoice" MinWidth="220" AutomationProperties.Name="Stichwörter der KI">
+                  <ComboBoxItem Content="Hinzufügen" />
+                  <ComboBoxItem Content="Ersetzen" />
+                </ComboBox>
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Nur leere Felder füllen" Description="Titel und Beschreibung, die schon jemand geschrieben hat, bleiben, wie sie sind.">
+                <ToggleSwitch x:Name="AiOnlyEmptySwitch" OnContent="" OffContent="" AutomationProperties.Name="Nur leere Felder füllen" />
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Neue Fotos beim Import beschreiben" BorderThickness="0" Description="Nach dem Import beschreibt die KI die neuen Fotos im Hintergrund – der Import wartet nicht darauf.">
+                <ToggleSwitch x:Name="AiDescribeImportsSwitch" OnContent="" OffContent="" AutomationProperties.Name="Neue Fotos beim Import beschreiben" />
+              </mat:MatSettingRow>
+              <controls:ActionBar Margin="0,16,0,0">
+                <Button x:Name="AiSaveButton" Theme="{StaticResource MatButton.Primary}" Click="OnAiSaveClick">
+                  <controls:IconLabel Icon="check" Text="Speichern" />
+                </Button>
+              </controls:ActionBar>
             </StackPanel>
           </TabItem>
 
@@ -226,7 +298,7 @@
                 </Button>
               </mat:MatSettingRow>
               <TextBlock Theme="{StaticResource MatText.Muted}" Margin="0,16,0,0"
-                         Text="Administratoren können ThixPhoto per Richtlinie einschränken (LockConfiguration, DisableCloud, DisableUpdates, DisableDelete, DisableMatPhoto) – unter Windows in HKLM\SOFTWARE\Policies\ThixPhoto, unter macOS per Konfigurationsprofil info.schmoldt.thixphoto." />
+                         Text="Administratoren können ThixPhoto per Richtlinie einschränken (LockConfiguration, DisableCloud, DisableUpdates, DisableDelete, DisableMatPhoto, DisableAi) – unter Windows in HKLM\SOFTWARE\Policies\ThixPhoto, unter macOS per Konfigurationsprofil info.schmoldt.thixphoto." />
             </StackPanel>
           </TabItem>
         </TabControl>

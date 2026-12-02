@@ -1,0 +1,553 @@
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using ThixPhoto.Core.Files;
+using ThixPhoto.Core.Imaging;
+using ThixPhoto.Core.Infrastructure;
+using ThixPhoto.Core.Models;
+
+namespace ThixPhoto.Core.Business;
+
+/// <summary>
+/// The local AI of ThixPhoto, like IMatch's AutoTagger: a model that sees pictures (in Ollama, LM Studio or any service that speaks the OpenAI API)
+/// writes a title, a description and keywords for photos – into their XMP files, readable for people and every other program; and the search by
+/// meaning: the texts of the photos become vectors (an embedding model), a search finds photos whose words differ from the ones searched for
+/// ("Wasser" finds the photo described as "Badesee"). Nothing leaves the computer while the service runs on it; a cloud service is the person's
+/// choice and the settings say so.
+/// </summary>
+public static class AiService
+{
+    /// <summary>The long edge of the picture the model sees: enough to recognise a scene, small enough for a mid-range graphics card.</summary>
+    public const int PictureEdge = 1024;
+
+    /// <summary>
+    /// Below this a photo's text is never close enough to the search (cosine of the vectors). Above it the cut is relative: models differ a lot in how alike
+    /// unrelated texts look (nomic-embed-text ~0.45, embeddinggemma ~0.3, OpenAI ~0.15), so a match must stand out from the photos that are not one.
+    /// </summary>
+    public const double SimilarityFloor = 0.2;
+
+    private const int EmbeddingBatch = 32;
+    private const string KeyAccount = "ai-api-key";
+
+    private static readonly Lock QueueGate = new();
+    private static readonly List<long> Queue = [];
+    private static LibrarySession? _queueSession;
+    private static Task? _worker;
+
+    /// <summary>Photos described in the background (after an import) – the result of each round.</summary>
+    public static event EventHandler<AiDescribeResult>? DescribedInBackground;
+
+    /// <summary>True while photos are described in the background.</summary>
+    public static bool IsDescribingInBackground
+    {
+        get
+        {
+            lock (QueueGate)
+            {
+                return _worker is not null;
+            }
+        }
+    }
+
+    public static AiSettings Settings => SettingsService.Get().Ai;
+
+    /// <summary>True when photos can be described now: the AI is switched on, allowed and has a model that sees pictures.</summary>
+    public static bool CanDescribe => !AccessPolicy.IsAiDisabled && Settings is { IsEnabled: true, VisionModel.Length: > 0 };
+
+    /// <summary>True when new photos are described right after their import.</summary>
+    public static bool DescribesImports => CanDescribe && Settings.DescribesImports;
+
+    /// <summary>True when the search by meaning is possible: the AI is on, allowed and has an embedding model.</summary>
+    public static bool CanSearch => !AccessPolicy.IsAiDisabled && Settings is { IsEnabled: true, EmbeddingModel.Length: > 0 };
+
+    /// <summary>Saves the settings of the AI; <paramref name="apiKey"/> null keeps the saved key, empty removes it.</summary>
+    public static AiSettings Save(AiSettings settings, string? apiKey = null)
+    {
+        AccessPolicy.EnsureConfigurationEditable();
+        if (settings.IsEnabled)
+        {
+            AccessPolicy.EnsureAiAllowed();
+        }
+
+        var clean = settings with
+        {
+            Endpoint = settings.Endpoint.Trim().TrimEnd('/'),
+            VisionModel = settings.VisionModel.Trim(),
+            EmbeddingModel = settings.EmbeddingModel.Trim(),
+        };
+        Validate(clean);
+        SettingsService.Update(current => current with { Ai = clean });
+        if (apiKey is not null)
+        {
+            SettingsService.UpdateAiKey(apiKey.Length == 0 ? "" : TokenStore.Save(KeyAccount, apiKey.Trim()));
+            if (apiKey.Length == 0)
+            {
+                TokenStore.Delete(KeyAccount);
+            }
+        }
+
+        return Settings;
+    }
+
+    /// <summary>Checks the settings of the AI (also every general change of the settings).</summary>
+    public static void Validate(AiSettings settings)
+    {
+        if (!Enum.IsDefined(settings.Provider) || !Enum.IsDefined(settings.KeywordMode))
+        {
+            throw new BusinessException("Diese Auswahl gibt es nicht.");
+        }
+
+        if (!Uri.TryCreate(settings.Endpoint.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
+        {
+            throw new BusinessException("Gib die Adresse des KI-Dienstes an, z. B. http://localhost:11434/v1.", nameof(AiSettings.Endpoint));
+        }
+
+        if (settings.VisionModel.Length > 200 || settings.EmbeddingModel.Length > 200)
+        {
+            throw new BusinessException("Der Name eines Modells hat höchstens 200 Zeichen.", nameof(AiSettings.VisionModel));
+        }
+
+        if (settings.Language is not ("de" or "en"))
+        {
+            throw new BusinessException("Die KI schreibt Deutsch oder Englisch.", nameof(AiSettings.Language));
+        }
+
+        if (settings.IsEnabled && settings.VisionModel.Trim().Length == 0 && settings.EmbeddingModel.Trim().Length == 0)
+        {
+            throw new BusinessException("Wähle ein Bildmodell, ein Textmodell oder beide.", nameof(AiSettings.VisionModel));
+        }
+    }
+
+    /// <summary>Asks the service which models it has (Verbindung prüfen).</summary>
+    public static async Task<AiCheck> CheckAsync(AiSettings settings, string? apiKey = null, CancellationToken cancellationToken = default)
+    {
+        AccessPolicy.EnsureAiAllowed();
+        Validate(settings with { IsEnabled = false });
+        using var client = AiClient.Create(settings.Endpoint, apiKey ?? ApiKey(settings));
+        var models = await client.ListModelsAsync(cancellationToken);
+        return new AiCheck(models, Offers(models, settings.VisionModel.Trim()), Offers(models, settings.EmbeddingModel.Trim()));
+    }
+
+    /// <summary>True when the service has the model (Ollama also without its tag: "gemma3" is "gemma3:latest" or "gemma3:12b").</summary>
+    public static bool Offers(IReadOnlyList<string> models, string model) => model.Length > 0 && models.Any(each =>
+        each.Equals(model, StringComparison.OrdinalIgnoreCase) || each.StartsWith(model + ":", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>A model of the service that sees pictures, the well-known families first; empty: none recognised.</summary>
+    public static string SuggestVisionModel(IReadOnlyList<string> models) =>
+        VisionFamilies.Select(family => models.FirstOrDefault(model => model.Contains(family, StringComparison.OrdinalIgnoreCase) && !IsEmbeddingModel(model)))
+            .FirstOrDefault(model => model is not null) ?? "";
+
+    /// <summary>An embedding model of the service; empty: none recognised.</summary>
+    public static string SuggestEmbeddingModel(IReadOnlyList<string> models) => models.FirstOrDefault(IsEmbeddingModel) ?? "";
+
+    /// <summary>True when the address is not this computer: the photos would leave it.</summary>
+    public static bool LeavesComputer(string endpoint) =>
+        Uri.TryCreate(endpoint.Trim(), UriKind.Absolute, out var uri) && !uri.IsLoopback;
+
+    private static readonly string[] VisionFamilies =
+        ["qwen3-vl", "qwen2.5vl", "qwen2.5-vl", "gemma3", "gemma-3", "llama3.2-vision", "llama4", "mistral-small3", "pixtral", "minicpm-v", "granite3.2-vision", "llava", "moondream", "-vl", "vision"];
+
+    private static bool IsEmbeddingModel(string model) =>
+        model.Contains("embed", StringComparison.OrdinalIgnoreCase) || model.Contains("bge-", StringComparison.OrdinalIgnoreCase)
+        || model.Contains("minilm", StringComparison.OrdinalIgnoreCase) || model.StartsWith("e5-", StringComparison.OrdinalIgnoreCase);
+
+    // ---- Describe --------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Describes photos with the model that sees pictures and writes what it saw into them (title, description, keywords as the settings say). One photo after
+    /// the other; a photo that fails is counted and the others go on. Videos are skipped.
+    /// </summary>
+    public static async Task<AiDescribeResult> DescribeAsync(IReadOnlyCollection<long> ids, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        AccessPolicy.EnsureAiAllowed();
+        var settings = Settings;
+        if (!settings.IsEnabled || settings.VisionModel.Length == 0)
+        {
+            throw new BusinessException("Schalte die KI ein und wähle ein Bildmodell (Einstellungen › KI).");
+        }
+
+        var session = LibraryService.RequireSession();
+        session.EnsureWritable();
+        var photos = session.Store.FindMany(ids).OrderBy(photo => photo.TakenDate).ToList();
+        using var client = AiClient.Create(settings.Endpoint, ApiKey(settings));
+        var described = 0;
+        var skipped = 0;
+        var errors = new List<string>();
+        for (var index = 0; index < photos.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var photo = photos[index];
+            progress?.Report(new WorkProgress(index, photos.Count, photo.FileName));
+            if (photo.Kind != MediaKind.Photo)
+            {
+                skipped++;
+                continue;
+            }
+
+            if (!ReferenceEquals(LibraryService.Session, session))
+            {
+                // another library was opened meanwhile: its photos have other ids
+                break;
+            }
+
+            try
+            {
+                var picture = await PictureAsync(photo, cancellationToken);
+                var answer = await client.AskAboutPictureAsync(settings.VisionModel, Prompt(photo, settings), picture, cancellationToken);
+                var description = Parse(answer);
+                await CatalogService.ChangeMarksAsync([photo.Id], marks => Apply(marks, description, settings), cancellationToken);
+                described++;
+            }
+            catch (BusinessException ex) when (errors.Count == 0 && described == 0 && ex.Message.StartsWith("Der KI-Dienst", StringComparison.Ordinal))
+            {
+                // the service itself does not answer: the next photos would only fail the same way
+                throw;
+            }
+            catch (Exception ex) when (ex is BusinessException or ImageDecodeException or IOException or UnauthorizedAccessException or Platform.StorageException or JsonException)
+            {
+                errors.Add($"{photo.FileName}: {ex.Message}");
+            }
+        }
+
+        progress?.Report(new WorkProgress(photos.Count, photos.Count, ""));
+        if (CanSearch && described > 0)
+        {
+            await IndexAsync(cancellationToken);
+        }
+
+        return new AiDescribeResult(described, skipped, errors.Count, errors);
+    }
+
+    /// <summary>
+    /// Describes photos in the background, one round after the other (after an import: the import does not wait). Photos of a library that is no longer open are
+    /// dropped; errors go into the log and <see cref="DescribedInBackground"/>.
+    /// </summary>
+    public static void DescribeInBackground(IReadOnlyCollection<long> ids)
+    {
+        var session = LibraryService.Session;
+        if (session is null || ids.Count == 0)
+        {
+            return;
+        }
+
+        lock (QueueGate)
+        {
+            if (!ReferenceEquals(_queueSession, session))
+            {
+                Queue.Clear();
+                _queueSession = session;
+            }
+
+            Queue.AddRange(ids.Where(id => !Queue.Contains(id)));
+            _worker ??= Task.Run(DescribeQueueAsync);
+        }
+    }
+
+    /// <summary>Forgets the background queue and the last search (tests).</summary>
+    internal static void ResetForTests()
+    {
+        lock (QueueGate)
+        {
+            Queue.Clear();
+            _queueSession = null;
+        }
+
+        _lastSearch = null;
+    }
+
+    /// <summary>Waits until the background has described every photo given to it (tests).</summary>
+    internal static async Task WaitForBackgroundAsync()
+    {
+        while (true)
+        {
+            Task? worker;
+            lock (QueueGate)
+            {
+                worker = _worker;
+            }
+
+            if (worker is null)
+            {
+                return;
+            }
+
+            await worker;
+        }
+    }
+
+    private static async Task DescribeQueueAsync()
+    {
+        while (true)
+        {
+            long[] ids;
+            lock (QueueGate)
+            {
+                if (Queue.Count == 0 || !ReferenceEquals(_queueSession, LibraryService.Session))
+                {
+                    Queue.Clear();
+                    _worker = null;
+                    return;
+                }
+
+                ids = [.. Queue];
+                Queue.Clear();
+            }
+
+            try
+            {
+                var result = await DescribeAsync(ids);
+                Log.Info($"KI: {result.Described} Fotos im Hintergrund beschrieben, {result.Failed} nicht.");
+                DescribedInBackground?.Invoke(null, result);
+            }
+            catch (Exception ex) when (ex is BusinessException or OperationCanceledException or IOException)
+            {
+                Log.Warning($"KI: Beschreiben im Hintergrund ging nicht: {ex.Message}");
+                DescribedInBackground?.Invoke(null, new AiDescribeResult(0, 0, ids.Length, [ex.Message]));
+            }
+        }
+    }
+
+    /// <summary>What the model is asked: one picture, the album and the day as hints, an answer in JSON.</summary>
+    internal static string Prompt(PhotoRecord photo, AiSettings settings)
+    {
+        var album = photo.AlbumPath.Length > 0 ? LibraryLayout.NameOf(photo.AlbumPath) : "";
+        var day = photo.TakenDate.ToString(settings.Language == "de" ? "d. MMMM yyyy" : "MMMM d, yyyy", CultureInfo.GetCultureInfo(settings.Language == "de" ? "de-DE" : "en-US"));
+        return settings.Language == "de"
+            ? "Beschreibe dieses Foto für eine Bildverwaltung. Antworte nur mit JSON in genau dieser Form: " +
+              "{\"title\": \"…\", \"description\": \"…\", \"keywords\": [\"…\", \"…\"]}. " +
+              "title: höchstens sechs Wörter. description: ein bis zwei sachliche Sätze, was zu sehen ist – Motiv, Ort, Licht, Stimmung, Tageszeit. " +
+              "keywords: 5 bis 12 einzelne Stichwörter auf Deutsch, Substantive im Singular, keine Namen von Personen. " +
+              $"Hinweise: aufgenommen am {day}{(album.Length > 0 ? $", im Album „{album}“" : "")}. Erfinde nichts, was nicht zu sehen ist."
+            : "Describe this photo for a photo library. Answer only with JSON in exactly this form: " +
+              "{\"title\": \"…\", \"description\": \"…\", \"keywords\": [\"…\", \"…\"]}. " +
+              "title: at most six words. description: one or two factual sentences about what is shown – subject, place, light, mood, time of day. " +
+              "keywords: 5 to 12 single English keywords, nouns in the singular, no names of people. " +
+              $"Hints: taken on {day}{(album.Length > 0 ? $", in the album \"{album}\"" : "")}. Do not invent what cannot be seen.";
+    }
+
+    /// <summary>Reads the model's answer: the JSON in it (also inside a code block or with words around it).</summary>
+    internal static AiDescription Parse(string answer)
+    {
+        var start = answer.IndexOf('{');
+        var end = answer.LastIndexOf('}');
+        if (start < 0 || end <= start)
+        {
+            throw new BusinessException("Die Antwort der KI enthält keine Beschreibung (kein JSON) – sieht das Modell Bilder?");
+        }
+
+        using var document = JsonDocument.Parse(answer[start..(end + 1)]);
+        var root = document.RootElement;
+        string Text(string name) => root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? Clean(value.GetString()) : "";
+        var keywords = new List<string>();
+        if (root.TryGetProperty("keywords", out var list))
+        {
+            var values = list.ValueKind == JsonValueKind.Array
+                ? list.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.String).Select(item => item.GetString() ?? "")
+                : list.ValueKind == JsonValueKind.String ? (list.GetString() ?? "").Split(',') : [];
+            foreach (var value in values)
+            {
+                var keyword = Clean(value).Replace("|", " ", StringComparison.Ordinal).Trim().TrimEnd('.');
+                if (keyword.Length is > 0 and <= CatalogService.MaxKeywordLength && !keywords.Contains(keyword, StringComparer.CurrentCultureIgnoreCase) && keywords.Count < 20)
+                {
+                    keywords.Add(keyword);
+                }
+            }
+        }
+
+        var description = new AiDescription(Cut(Text("title"), 250), Cut(Text("description"), 4000), keywords);
+        return description.Title.Length == 0 && description.Description.Length == 0 && keywords.Count == 0
+            ? throw new BusinessException("Die Antwort der KI war leer.")
+            : description;
+    }
+
+    /// <summary>What the AI saw, merged into the marks of a photo as the settings say (what a person wrote stays where they want it to).</summary>
+    internal static PhotoMarks Apply(PhotoMarks marks, AiDescription description, AiSettings settings)
+    {
+        var title = settings.WritesTitle && description.Title.Length > 0 && (!settings.OnlyEmptyFields || marks.Title.Length == 0) ? description.Title : marks.Title;
+        var caption = settings.WritesDescription && description.Description.Length > 0 && (!settings.OnlyEmptyFields || marks.Caption.Length == 0)
+            ? description.Description
+            : marks.Caption;
+        var keywords = marks.Keywords;
+        if (settings.WritesKeywords && description.Keywords.Count > 0)
+        {
+            keywords = settings.KeywordMode == AiKeywordMode.Replace
+                ? description.Keywords
+                : [.. marks.Keywords, .. description.Keywords.Where(keyword => !marks.Keywords.Contains(keyword, StringComparer.CurrentCultureIgnoreCase))];
+        }
+
+        return marks with { Title = title, Caption = caption, Keywords = keywords };
+    }
+
+    // ---- Search by meaning -----------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The photos of a view whose texts mean what <see cref="PhotoFilter.Search"/> says, the closest first: the filters of the query apply, the search text is
+    /// compared by meaning (and a plain match of its words always counts).
+    /// </summary>
+    public static async Task<IReadOnlyList<PhotoRecord>> SearchAsync(PhotoQuery query, CancellationToken cancellationToken = default)
+    {
+        AccessPolicy.EnsureAiAllowed();
+        var settings = Settings;
+        if (!settings.IsEnabled || settings.EmbeddingModel.Length == 0)
+        {
+            throw new BusinessException("Für die Suche nach Bedeutung braucht die KI ein Textmodell (Einstellungen › KI).");
+        }
+
+        var text = query.Filter.Search.Trim();
+        var candidates = CatalogService.Query(query with { Filter = query.Filter with { Search = "" }, Offset = 0, Limit = 0 }).Items;
+        if (text.Length == 0)
+        {
+            return candidates;
+        }
+
+        var session = LibraryService.RequireSession();
+        await IndexAsync(cancellationToken);
+        using var client = AiClient.Create(settings.Endpoint, ApiKey(settings));
+        var wanted = await QueryVectorAsync(client, settings.EmbeddingModel, text, cancellationToken);
+        var vectors = session.Store.Embeddings(settings.EmbeddingModel);
+        var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var scored = candidates.Select(photo =>
+        {
+            var plain = TextOf(photo);
+            return (Photo: photo,
+                Score: vectors.TryGetValue(photo.Id, out var entry) ? Cosine(wanted, entry.Vector) : (double?)null,
+                IsPlainMatch: words.All(word => plain.Contains(word, StringComparison.CurrentCultureIgnoreCase) || photo.FileName.Contains(word, StringComparison.CurrentCultureIgnoreCase)));
+        }).ToList();
+        var cut = Cut([.. scored.Where(match => match.Score is not null).Select(match => match.Score!.Value)]);
+        return [.. scored
+            .Where(match => match.IsPlainMatch || match.Score >= cut)
+            .OrderByDescending(match => (match.IsPlainMatch ? 1 : 0) + (match.Score ?? 0))
+            .Take(1000)
+            .Select(match => match.Photo)];
+    }
+
+    /// <summary>
+    /// The similarity a match needs: halfway between the best photo and the middle one (most photos of a search are no match), at least
+    /// <see cref="SimilarityFloor"/>, and never above the best photo.
+    /// </summary>
+    internal static double Cut(IReadOnlyList<double> scores)
+    {
+        if (scores.Count == 0)
+        {
+            return double.MaxValue;
+        }
+
+        var sorted = scores.Order().ToList();
+        var best = sorted[^1];
+        var median = sorted[sorted.Count / 2];
+        return Math.Max(SimilarityFloor, Math.Min(best - 0.05, (best + median) / 2));
+    }
+
+    private static (string Model, string Text, float[] Vector)? _lastSearch;
+
+    /// <summary>The vector of a search text (the last one is kept: a view reloads often, after every change of another computer).</summary>
+    private static async Task<float[]> QueryVectorAsync(AiClient client, string model, string text, CancellationToken cancellationToken)
+    {
+        if (_lastSearch is { } last && last.Model == model && last.Text == text)
+        {
+            return last.Vector;
+        }
+
+        var vector = (await client.EmbedAsync(model, [text], cancellationToken))[0];
+        _lastSearch = (model, text, vector);
+        return vector;
+    }
+
+    /// <summary>Makes the vectors of every photo whose texts are new or changed since its vector was made (after describing, before a search).</summary>
+    public static async Task<int> IndexAsync(CancellationToken cancellationToken = default)
+    {
+        var settings = Settings;
+        var session = LibraryService.Session;
+        if (session is null || !settings.IsEnabled || settings.EmbeddingModel.Length == 0 || AccessPolicy.IsAiDisabled)
+        {
+            return 0;
+        }
+
+        var known = session.Store.Embeddings(settings.EmbeddingModel);
+        var missing = session.Store.Query(new PhotoQuery()).Items
+            .Select(photo => (Photo: photo, Text: TextOf(photo)))
+            .Where(item => item.Text.Length > 0)
+            .Select(item => (item.Photo.Id, item.Text, Hash: Hash(item.Text)))
+            .Where(item => !known.TryGetValue(item.Id, out var entry) || entry.TextHash != item.Hash)
+            .ToList();
+        if (missing.Count == 0)
+        {
+            return 0;
+        }
+
+        using var client = AiClient.Create(settings.Endpoint, ApiKey(settings));
+        foreach (var batch in missing.Chunk(EmbeddingBatch))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var vectors = await client.EmbedAsync(settings.EmbeddingModel, [.. batch.Select(item => item.Text)], cancellationToken);
+            session.Store.SaveEmbeddings(settings.EmbeddingModel, batch.Select((item, index) => (item.Id, item.Hash, Normalize(vectors[index]))));
+        }
+
+        return missing.Count;
+    }
+
+    /// <summary>The text of a photo that its vector is made of: title, description, keywords, album.</summary>
+    internal static string TextOf(PhotoRecord photo)
+    {
+        var marks = photo.Marks;
+        var parts = new[] { marks.Title, marks.Caption, string.Join(", ", marks.Keywords.Select(keyword => keyword.Replace('|', ' '))) }.Where(part => part.Length > 0).ToList();
+        if (parts.Count == 0)
+        {
+            return "";
+        }
+
+        if (photo.AlbumPath.Length > 0)
+        {
+            parts.Add(LibraryLayout.NameOf(photo.AlbumPath));
+        }
+
+        return string.Join(". ", parts);
+    }
+
+    private static string? ApiKey(AiSettings settings) =>
+        settings.HasApiKey ? TokenStore.Read(KeyAccount, settings.ProtectedApiKey) : null;
+
+    private static async Task<byte[]> PictureAsync(PhotoRecord photo, CancellationToken cancellationToken)
+    {
+        // the photo as developed (a turned or cropped photo is described as it is shown)
+        var preview = await ThumbnailService.GetPreviewAsync(photo, cancellationToken)
+            ?? throw new BusinessException("Das Foto kann nicht gelesen werden.");
+        return await Task.Run(() =>
+        {
+            var decoded = ImageDecoder.DecodeBytes(preview) ?? throw new ImageDecodeException("Das Foto kann nicht gelesen werden.");
+            using var fitted = ImageDecoder.Fit(decoded, PictureEdge);
+            return ImageEncoder.Jpeg(fitted, 82);
+        }, cancellationToken);
+    }
+
+    private static float[] Normalize(float[] vector)
+    {
+        var length = Math.Sqrt(vector.Sum(value => (double)value * value));
+        return length == 0 ? vector : [.. vector.Select(value => (float)(value / length))];
+    }
+
+    private static double Cosine(float[] a, float[] b)
+    {
+        if (a.Length == 0 || a.Length != b.Length)
+        {
+            return 0;
+        }
+
+        double dot = 0, lengthA = 0, lengthB = 0;
+        for (var i = 0; i < a.Length; i++)
+        {
+            dot += a[i] * b[i];
+            lengthA += a[i] * a[i];
+            lengthB += b[i] * b[i];
+        }
+
+        return lengthA == 0 || lengthB == 0 ? 0 : dot / Math.Sqrt(lengthA * lengthB);
+    }
+
+    private static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)), 0, 12);
+
+    private static string Clean(string? text) => (text ?? "").Replace('\n', ' ').Replace('\r', ' ').Trim();
+
+    private static string Cut(string text, int length) => text.Length <= length ? text : text[..length].TrimEnd();
+}

@@ -281,7 +281,8 @@ public sealed class ImportPage : UserControl
         }
         else
         {
-            _frame.Message.Show($"{text} in {result.Albums.Count} {(result.Albums.Count == 1 ? "Album" : "Alben")}.", InfoSeverity.Success);
+            _frame.Message.Show($"{text} in {result.Albums.Count} {(result.Albums.Count == 1 ? "Album" : "Alben")}."
+                + (result.DescribedLater > 0 ? " Die KI beschreibt die neuen Fotos jetzt im Hintergrund." : ""), InfoSeverity.Success);
         }
 
         var list = new StackPanel { Spacing = 6 };

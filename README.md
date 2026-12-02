@@ -29,6 +29,11 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - **Exportieren** als JPEG, PNG oder WebP mit Größe, Qualität, Dateinamen aus Platzhaltern und Wasserzeichen – Datum, Kamera und Ort
   gehen mit.
 - **Alben** (anlegen, umbenennen, löschen), **Sammlungen** (von Hand oder intelligent nach Regeln), **Papierkorb** der Bibliothek.
+- **Lokale KI** (wie der AutoTagger von IMatch): ein Modell auf deinem Computer – **Ollama** oder **LM Studio**, auf Wunsch jeder
+  andere Dienst mit der OpenAI-API – schaut sich Fotos an und schreibt **Titel, Beschreibung und Stichwörter** in ihre XMP-Dateien
+  (lesbar für Lightroom, IMatch und jedes andere Programm); was du selbst geschrieben hast, bleibt. Auf Wunsch gleich beim Import,
+  im Hintergrund. Die **Suche nach Bedeutung** findet Fotos auch mit anderen Wörtern: „baden“ findet den Badesee und das Meer.
+  Mit Ollama oder LM Studio verlassen die Fotos den Computer nicht.
 - **Mehrere Computer, eine Bibliothek**: Jeder Computer schreibt sein eigenes Änderungsprotokoll in die Bibliothek; was am PC
   bewertet wird, steht Sekunden später auf dem Laptop – ohne Datenbank auf der NAS. Das Format ist offen:
   [docs/FORMAT.md](docs/FORMAT.md).
@@ -60,6 +65,9 @@ Builds heißen `local-<datum>`. Die Version steht unten links im Menü – ein K
 2. ThixPhoto liest die Ordner, die Vorschaubilder entstehen im Hintergrund.
 3. **Importieren** (Strg+I) holt neue Fotos von der Karte in passende Alben.
 4. Doppelklick oder Enter öffnet ein Foto zum **Entwickeln**; Esc geht zurück.
+5. **KI** (optional): [Ollama](https://ollama.com) installieren, `ollama pull gemma3` (sieht Bilder) und `ollama pull embeddinggemma`
+   (für die Suche nach Bedeutung), dann Einstellungen › KI › „Verbindung prüfen“ und Speichern. Fotos wählen und „Mit KI beschreiben“;
+   in der Suche „Nach Bedeutung“ einschalten.
 
 Tastenkürzel: Strg/⌘+1 Alle Fotos, +2 Favoriten, +3 Alben, +4 Sammlungen, +I Importieren, +, Einstellungen, +B Menü einklappen,
 F5 neu einlesen; im Raster und beim Entwickeln 0–5 Sterne, P / X / U Markierung, 6–9 Farbe, D Entwickeln, I Informationen,
@@ -68,7 +76,8 @@ Strg/⌘+Umschalt+C/V Entwicklung kopieren/einfügen, Strg/⌘+[ / ] drehen, Str
 ## Für Administratoren
 
 Richtlinien (Windows `HKLM\SOFTWARE\Policies\ThixPhoto`, macOS Konfigurationsprofil `info.schmoldt.thixphoto`):
-`LockConfiguration`, `DisableCloud`, `DisableUpdates`, `DisableDelete`, `DisableMatPhoto`. Stille Installation:
+`LockConfiguration`, `DisableCloud`, `DisableUpdates`, `DisableDelete`, `DisableMatPhoto`, `DisableAi` (keine Fotos an ein Modell, keine
+Suche nach Bedeutung). Stille Installation:
 `ThixPhotoSetup.exe --quiet [--autostart=yes|no] [--desktop-shortcut=yes|no] [--automatic-updates=yes|no] [--start]`,
 Deinstallation `--uninstall --quiet`.
 

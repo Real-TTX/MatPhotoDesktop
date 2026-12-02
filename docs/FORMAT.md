@@ -51,7 +51,7 @@ atomar (temporäre Datei, dann umbenennen), damit ein anderer Computer nie eine 
 | Farbe | `xmp:Label` | `Red`, `Yellow`, `Green`, `Blue`, `Purple` |
 | Favorit / abgelehnt | `thixphoto:Flag` | `pick` oder `reject` |
 | Stichwörter | `dc:subject` + `lr:hierarchicalSubject` | `Familie|Julius` = Familie › Julius |
-| Titel, Beschreibung | `dc:title`, `dc:description` | Alt-Liste, `x-default` |
+| Titel, Beschreibung | `dc:title`, `dc:description` | Alt-Liste, `x-default`; auch was die KI schreibt (es gibt kein eigenes Feld „von der KI“) |
 | Urheber, Rechte | `dc:creator`, `dc:rights` | |
 | Belichtung | `crs:Exposure2012` | −5 … +5 Blenden |
 | Kontrast, Lichter, Tiefen, Weiß, Schwarz | `crs:Contrast2012`, `Highlights2012`, `Shadows2012`, `Whites2012`, `Blacks2012` | −100 … +100 |
@@ -142,3 +142,7 @@ Im Datenordner (`%LocalAppData%\ThixPhoto`, macOS `~/Library/Application Support
 Vorgaben (`thixphoto.db`), Passwörter und Anmeldungen (geschützt mit DPAPI bzw. Schlüsselbund), die Einstellungen und je
 Bibliothek ihr Index (`libraries/<id>/index.db`) und die großen Vorschauen. Mit der ThixCloud sind Bibliotheken (ohne Passwörter)
 und Vorgaben auf allen Computern gleich.
+
+Die **Vektoren der Suche nach Bedeutung** (KI) stehen im Index (Tabelle `Embedding`: Foto, Modell, Prüfsumme des Textes, Vektor) – sie
+sind ein Zwischenspeicher wie der Rest des Index: ThixPhoto macht sie aus Titel, Beschreibung, Stichwörtern und Album neu, sobald sich
+der Text eines Fotos ändert oder ein anderes Textmodell gewählt ist. In die Bibliothek kommt nur, was die KI schreibt (XMP, s. o.).

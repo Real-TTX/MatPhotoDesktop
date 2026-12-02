@@ -39,7 +39,7 @@ internal static class Snapshot
 
     private static readonly string[] Themes = ["light", "dark"];
 
-    private static readonly string[] SettingsTabs = [SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab];
+    private static readonly string[] SettingsTabs = [SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.AiTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab];
 
     private static readonly string[] ThemedPictures =
     [
@@ -201,6 +201,9 @@ internal static class Snapshot
     private static void CreateSamples()
     {
         PresetService.EnsureDefaults();
+
+        // the local AI as it is usually set up: Ollama with a model that sees pictures and one for the search by meaning
+        AiService.Save(new AiSettings { IsEnabled = true, VisionModel = "gemma3:12b", EmbeddingModel = "embeddinggemma", DescribesImports = true });
         var folder = Path.Combine(AppPaths.DataDirectory, "Familienfotos");
         Wait(SamplePhotos.CreateLibraryAsync(folder, "Familienfotos"));
         LibraryService.Save(new LibraryInput { Name = "Archiv auf der NAS", Kind = LibraryKind.NetworkShare, ShareAddress = @"\\nas\fotos\Archiv", UserName = "anna" });

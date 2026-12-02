@@ -64,8 +64,8 @@ public sealed record WorkProgress(int Done, int Total, string Current)
     public double Fraction => Total == 0 ? 0 : (double)Done / Total;
 }
 
-/// <summary>What an import did.</summary>
-public sealed record ImportResult(int Imported, int Skipped, int Failed, IReadOnlyList<string> Albums, IReadOnlyList<string> Errors);
+/// <summary>What an import did (<see cref="DescribedLater"/>: photos the AI describes now in the background).</summary>
+public sealed record ImportResult(int Imported, int Skipped, int Failed, IReadOnlyList<string> Albums, IReadOnlyList<string> Errors, int DescribedLater = 0);
 
 /// <summary>What an export did.</summary>
 public sealed record ExportResult(int Exported, int Failed, string Folder, IReadOnlyList<string> Errors);

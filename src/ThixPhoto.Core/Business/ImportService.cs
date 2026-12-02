@@ -122,6 +122,7 @@ public static class ImportService
         var failed = 0;
         var errors = new List<string>();
         var albums = new List<string>();
+        var photoIds = new List<long>();
         foreach (var group in chosen)
         {
             var albumPath = group.ExistingAlbumPath.Length > 0 ? group.ExistingAlbumPath : AlbumService.PathFor(group.Date, group.Title);
@@ -137,8 +138,12 @@ public static class ImportService
                 progress?.Report(new WorkProgress(done, total, item.FileName));
                 try
                 {
-                    await session.Source.ImportFileAsync(session.Store, item.SourcePath, albumPath, move, cancellationToken);
+                    var path = await session.Source.ImportFileAsync(session.Store, item.SourcePath, albumPath, move, cancellationToken);
                     imported++;
+                    if (session.Store.FindByPath(path) is { Kind: MediaKind.Photo } photo)
+                    {
+                        photoIds.Add(photo.Id);
+                    }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException)
                 {
@@ -153,7 +158,15 @@ public static class ImportService
         }
 
         progress?.Report(new WorkProgress(total, total, ""));
-        return new ImportResult(imported, plan.FileCount - total, failed, albums, errors);
+
+        // the AI describes the new photos after the import (Einstellungen › KI), in the background: the import does not wait for it
+        var describedLater = AiService.DescribesImports ? photoIds.Count : 0;
+        if (describedLater > 0)
+        {
+            AiService.DescribeInBackground(photoIds);
+        }
+
+        return new ImportResult(imported, plan.FileCount - total, failed, albums, errors, describedLater);
     }
 
     /// <summary>

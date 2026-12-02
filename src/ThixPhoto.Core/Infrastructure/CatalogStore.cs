@@ -543,6 +543,63 @@ internal sealed class CatalogStore : IDisposable
         }
     }
 
+    // ---- Vectors of the search by meaning (AiService) ---------------------------------------------------------------
+
+    /// <summary>The vectors of one model: photo id → the hash of the text they were made from, the vector.</summary>
+    public IReadOnlyDictionary<long, (string TextHash, float[] Vector)> Embeddings(string model)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "SELECT e.PhotoId, e.TextHash, e.Vector FROM Embedding e JOIN Photo p ON p.Id = e.PhotoId WHERE e.Model = $model";
+            command.Parameters.AddWithValue("$model", model);
+            using var reader = command.ExecuteReader();
+            var vectors = new Dictionary<long, (string, float[])>();
+            while (reader.Read())
+            {
+                var bytes = (byte[])reader.GetValue(2);
+                var vector = new float[bytes.Length / sizeof(float)];
+                Buffer.BlockCopy(bytes, 0, vector, 0, vector.Length * sizeof(float));
+                vectors[reader.GetInt64(0)] = (reader.GetString(1), vector);
+            }
+
+            return vectors;
+        }
+    }
+
+    public void SaveEmbeddings(string model, IEnumerable<(long PhotoId, string TextHash, float[] Vector)> vectors)
+    {
+        lock (_gate)
+        {
+            using var transaction = _connection.BeginTransaction();
+            using var command = _connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO Embedding (PhotoId, Model, TextHash, Vector) VALUES ($id, $model, $hash, $vector)
+                ON CONFLICT (PhotoId) DO UPDATE SET Model = $model, TextHash = $hash, Vector = $vector
+                """;
+            var id = command.Parameters.Add("$id", SqliteType.Integer);
+            command.Parameters.AddWithValue("$model", model);
+            var hash = command.Parameters.Add("$hash", SqliteType.Text);
+            var blob = command.Parameters.Add("$vector", SqliteType.Blob);
+            foreach (var (photoId, textHash, vector) in vectors)
+            {
+                var bytes = new byte[vector.Length * sizeof(float)];
+                Buffer.BlockCopy(vector, 0, bytes, 0, bytes.Length);
+                id.Value = photoId;
+                hash.Value = textHash;
+                blob.Value = bytes;
+                command.ExecuteNonQuery();
+            }
+
+            using var cleanup = _connection.CreateCommand();
+            cleanup.Transaction = transaction;
+            cleanup.CommandText = "DELETE FROM Embedding WHERE PhotoId NOT IN (SELECT Id FROM Photo)";
+            cleanup.ExecuteNonQuery();
+            transaction.Commit();
+        }
+    }
+
     public void Dispose()
     {
         lock (_gate)
@@ -614,6 +671,12 @@ internal sealed class CatalogStore : IDisposable
             CREATE TABLE IF NOT EXISTS State (
                 Key TEXT NOT NULL PRIMARY KEY,
                 Value TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS Embedding (
+                PhotoId INTEGER NOT NULL PRIMARY KEY,
+                Model TEXT NOT NULL,
+                TextHash TEXT NOT NULL,
+                Vector BLOB NOT NULL
             );
             PRAGMA user_version = {SchemaVersion};
             """;

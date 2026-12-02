@@ -37,6 +37,8 @@ internal sealed class TestData : IDisposable
         TokenStore.UseMemoryForTests(true);
         CloudHandoff.Folder = Path.Combine(Folder, "handoff");
         AccessPolicy.UsePolicyReaderForTests(_ => false);
+        Core.Infrastructure.AiClient.HandlerFactory = () => null;
+        AiService.ResetForTests();
         AutostartService.UseInMemoryEntry(false);
         CloudClient.HandlerForTests = null;
         CloudSyncService.ResetForTests();
