@@ -70,7 +70,8 @@ public sealed class TitleBarTests : IDisposable
     {
         SettingsService.Remember(settings => settings with { IsSidebarCollapsed = true });
         var window = await TestData.WindowAsync();
-        Assert.False(WordMark(window)!.IsEffectivelyVisible);
+        // folded the title bar keeps only the logo – on macOS the name stays beside the traffic lights
+        Assert.Equal(OperatingSystem.IsMacOS(), WordMark(window)!.IsEffectivelyVisible);
         window.ToggleSidebar();
         await TestData.SettleAsync();
         Assert.False(window.IsSidebarCollapsed);
