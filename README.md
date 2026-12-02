@@ -67,7 +67,8 @@ Builds heißen `local-<datum>`. Die Version steht unten links im Menü – ein K
 4. Doppelklick oder Enter öffnet ein Foto zum **Entwickeln**; Esc geht zurück.
 5. **KI** (optional): [Ollama](https://ollama.com) installieren, `ollama pull gemma3` (sieht Bilder) und `ollama pull embeddinggemma`
    (für die Suche nach Bedeutung), dann Einstellungen › KI › „Verbindung prüfen“ und Speichern. Fotos wählen und „Mit KI beschreiben“;
-   in der Suche „Nach Bedeutung“ einschalten.
+   in der Suche „Nach Bedeutung“ einschalten. Ohne passende Grafikkarte rechnet Ollama auf dem Prozessor: gemma3 braucht dann etwa
+   25 Sekunden je Foto (Ryzen mit Radeon 610M, 32 GB RAM), mit Grafikkarte nur wenige.
 
 Tastenkürzel: Strg/⌘+1 Alle Fotos, +2 Favoriten, +3 Alben, +4 Sammlungen, +I Importieren, +, Einstellungen, +B Menü einklappen,
 F5 neu einlesen; im Raster und beim Entwickeln 0–5 Sterne, P / X / U Markierung, 6–9 Farbe, D Entwickeln, I Informationen,

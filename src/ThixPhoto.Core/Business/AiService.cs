@@ -23,9 +23,9 @@ public static class AiService
 
     /// <summary>
     /// Below this a photo's text is never close enough to the search (cosine of the vectors). Above it the cut is relative: models differ a lot in how alike
-    /// unrelated texts look (nomic-embed-text ~0.45, embeddinggemma ~0.3, OpenAI ~0.15), so a match must stand out from the photos that are not one.
+    /// unrelated texts look (nomic-embed-text ~0.45, embeddinggemma with its task prefixes ~0.17, OpenAI ~0.15), so a match must stand out from the photos that are not one.
     /// </summary>
-    public const double SimilarityFloor = 0.2;
+    public const double SimilarityFloor = 0.15;
 
     private const int EmbeddingBatch = 32;
     private const string KeyAccount = "ai-api-key";
@@ -318,12 +318,14 @@ public static class AiService
               "{\"title\": \"…\", \"description\": \"…\", \"keywords\": [\"…\", \"…\"]}. " +
               "title: höchstens sechs Wörter. description: ein bis zwei sachliche Sätze, was zu sehen ist – Motiv, Ort, Licht, Stimmung, Tageszeit. " +
               "keywords: 5 bis 12 einzelne Stichwörter auf Deutsch, Substantive im Singular, keine Namen von Personen. " +
-              $"Hinweise: aufgenommen am {day}{(album.Length > 0 ? $", im Album „{album}“" : "")}. Erfinde nichts, was nicht zu sehen ist."
+              $"Hinweise: aufgenommen am {day}{(album.Length > 0 ? $", im Album „{album}“" : "")}. Die Hinweise helfen nur beim Verstehen – kein Datum und keinen Monat in Titel oder Stichwörter. " +
+              "Erfinde nichts, was nicht zu sehen ist."
             : "Describe this photo for a photo library. Answer only with JSON in exactly this form: " +
               "{\"title\": \"…\", \"description\": \"…\", \"keywords\": [\"…\", \"…\"]}. " +
               "title: at most six words. description: one or two factual sentences about what is shown – subject, place, light, mood, time of day. " +
               "keywords: 5 to 12 single English keywords, nouns in the singular, no names of people. " +
-              $"Hints: taken on {day}{(album.Length > 0 ? $", in the album \"{album}\"" : "")}. Do not invent what cannot be seen.";
+              $"Hints: taken on {day}{(album.Length > 0 ? $", in the album \"{album}\"" : "")}. The hints only help to understand – no date and no month in the title or the keywords. " +
+              "Do not invent what cannot be seen.";
     }
 
     /// <summary>Reads the model's answer: the JSON in it (also inside a code block or with words around it).</summary>
@@ -373,7 +375,9 @@ public static class AiService
         {
             keywords = settings.KeywordMode == AiKeywordMode.Replace
                 ? description.Keywords
-                : [.. marks.Keywords, .. description.Keywords.Where(keyword => !marks.Keywords.Contains(keyword, StringComparer.CurrentCultureIgnoreCase))];
+                : [.. marks.Keywords, .. description.Keywords.Where(keyword => !marks.Keywords.Any(existing =>
+                    existing.Equals(keyword, StringComparison.CurrentCultureIgnoreCase)
+                    || existing.Split('|')[^1].Equals(keyword, StringComparison.CurrentCultureIgnoreCase)))];
         }
 
         return marks with { Title = title, Caption = caption, Keywords = keywords };
@@ -394,17 +398,25 @@ public static class AiService
             throw new BusinessException("Für die Suche nach Bedeutung braucht die KI ein Textmodell (Einstellungen › KI).");
         }
 
-        var text = query.Filter.Search.Trim();
-        var candidates = CatalogService.Query(query with { Filter = query.Filter with { Search = "" }, Offset = 0, Limit = 0 }).Items;
-        if (text.Length == 0)
+        if (query.Filter.Search.Trim().Length == 0)
         {
-            return candidates;
+            return CatalogService.Query(query with { Offset = 0, Limit = 0 }).Items;
         }
 
+        var (ranked, cut) = await RankAsync(query, cancellationToken);
+        return [.. ranked.Where(match => match.IsPlainMatch || match.Score >= cut).Take(1000).Select(match => match.Photo)];
+    }
+
+    /// <summary>Every photo of the view with how close its text is to the search, the closest first, and the cut a match needs.</summary>
+    internal static async Task<(IReadOnlyList<(PhotoRecord Photo, double? Score, bool IsPlainMatch)> Ranked, double Cut)> RankAsync(PhotoQuery query, CancellationToken cancellationToken)
+    {
+        var settings = Settings;
+        var text = query.Filter.Search.Trim();
+        var candidates = CatalogService.Query(query with { Filter = query.Filter with { Search = "" }, Offset = 0, Limit = 0 }).Items;
         var session = LibraryService.RequireSession();
         await IndexAsync(cancellationToken);
         using var client = AiClient.Create(settings.Endpoint, ApiKey(settings));
-        var wanted = await QueryVectorAsync(client, settings.EmbeddingModel, text, cancellationToken);
+        var wanted = await QueryVectorAsync(client, settings.EmbeddingModel, EmbeddingPrefixes(settings.EmbeddingModel).Query + text, cancellationToken);
         var vectors = session.Store.Embeddings(settings.EmbeddingModel);
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
         var scored = candidates.Select(photo =>
@@ -415,15 +427,28 @@ public static class AiService
                 IsPlainMatch: words.All(word => plain.Contains(word, StringComparison.CurrentCultureIgnoreCase) || photo.FileName.Contains(word, StringComparison.CurrentCultureIgnoreCase)));
         }).ToList();
         var cut = Cut([.. scored.Where(match => match.Score is not null).Select(match => match.Score!.Value)]);
-        return [.. scored
-            .Where(match => match.IsPlainMatch || match.Score >= cut)
-            .OrderByDescending(match => (match.IsPlainMatch ? 1 : 0) + (match.Score ?? 0))
-            .Take(1000)
-            .Select(match => match.Photo)];
+        return ([.. scored.OrderByDescending(match => (match.IsPlainMatch ? 1 : 0) + (match.Score ?? 0))], cut);
     }
 
     /// <summary>
-    /// The similarity a match needs: halfway between the best photo and the middle one (most photos of a search are no match), at least
+    /// What an embedding model wants in front of a search and of a text found by it (they are trained so – without it the search finds less): embeddinggemma,
+    /// nomic-embed-text, mxbai-embed-large and snowflake-arctic-embed; other models get the texts as they are.
+    /// </summary>
+    internal static (string Query, string Document) EmbeddingPrefixes(string model)
+    {
+        var name = model.ToLowerInvariant();
+        return name switch
+        {
+            _ when name.Contains("embeddinggemma", StringComparison.Ordinal) => ("task: search result | query: ", "title: none | text: "),
+            _ when name.Contains("nomic-embed", StringComparison.Ordinal) => ("search_query: ", "search_document: "),
+            _ when name.Contains("mxbai-embed", StringComparison.Ordinal) || name.Contains("arctic-embed", StringComparison.Ordinal)
+                => ("Represent this sentence for searching relevant passages: ", ""),
+            _ => ("", ""),
+        };
+    }
+
+    /// <summary>
+    /// The similarity a match needs: 40 % of the way from the middle photo (most photos of a search are no match) to the best one, at least
     /// <see cref="SimilarityFloor"/>, and never above the best photo.
     /// </summary>
     internal static double Cut(IReadOnlyList<double> scores)
@@ -436,7 +461,7 @@ public static class AiService
         var sorted = scores.Order().ToList();
         var best = sorted[^1];
         var median = sorted[sorted.Count / 2];
-        return Math.Max(SimilarityFloor, Math.Min(best - 0.05, (best + median) / 2));
+        return Math.Max(SimilarityFloor, Math.Min(best - 0.02, median + (0.4 * (best - median))));
     }
 
     private static (string Model, string Text, float[] Vector)? _lastSearch;
@@ -465,10 +490,11 @@ public static class AiService
         }
 
         var known = session.Store.Embeddings(settings.EmbeddingModel);
+        var prefix = EmbeddingPrefixes(settings.EmbeddingModel).Document;
         var missing = session.Store.Query(new PhotoQuery()).Items
             .Select(photo => (Photo: photo, Text: TextOf(photo)))
             .Where(item => item.Text.Length > 0)
-            .Select(item => (item.Photo.Id, item.Text, Hash: Hash(item.Text)))
+            .Select(item => (item.Photo.Id, Text: prefix + item.Text, Hash: Hash(prefix + item.Text)))
             .Where(item => !known.TryGetValue(item.Id, out var entry) || entry.TextHash != item.Hash)
             .ToList();
         if (missing.Count == 0)

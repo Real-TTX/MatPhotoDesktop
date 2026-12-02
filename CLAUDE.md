@@ -30,7 +30,9 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     sidecars, journals, media types), folder libraries (`LibraryTests`: read, search, marks into XMP + journal, **two computers on one
     share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, import, export, policies), the develop
     engine (`DevelopTests`), MatPhoto against `FakeMatPhoto` (`MatPhotoTests`), ThixCloud against `FakeCloud` (`CloudSyncTests`),
-    the AI against `FakeAi` (`AiTests`: OpenAI API with a chat that answers per album and concept vectors – the UI tests link it too),
+    the AI against `FakeAi` (`AiTests`: OpenAI API with a chat that answers per album and concept vectors – the UI tests link it too;
+    `RealAiTests` only with `THIXPHOTO_REAL_AI=http://localhost:11434/v1`: a real model describes the samples, a report shows the
+    similarities of nine searches – run it after changing the prompt, the embedding prefixes or the cut),
     setup/autostart/updates (`PlatformTests`). No internet, no accounts.
   - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
     view writing sliders, album form, smart collection, the KI tab with describing and the search by meaning, every page light/dark).
@@ -79,7 +81,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database,
                        AiService (settings + API key in the token store, check/suggest models, DescribeAsync: developed preview ≤ 1024 px
                        → JSON {title, description, keywords} → marks as the settings say; DescribeInBackground after an import;
-                       SearchAsync: filters of the view + cosine, cut relative to the best match, plain matches first; IndexAsync)
+                       SearchAsync: filters of the view + cosine, cut 40 % from the median to the best match, plain matches first;
+                       EmbeddingPrefixes: the task prefixes of embeddinggemma/nomic/mxbai; IndexAsync)
 src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (title bar with the library chooser,
                        PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel, DevelopPage, AlbumPages, CollectionPages,
                        LibraryPages, PresetPages, ImportPage, TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised

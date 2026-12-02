@@ -40,7 +40,7 @@ public sealed class AiTests : IDisposable
         Assert.True(ai.PictureEdges.Single() <= AiService.PictureEdge);
         Assert.Contains("Sommer am See", ai.Prompts.Single(), StringComparison.Ordinal);
         Assert.Contains("Stichwörter auf Deutsch", ai.Prompts.Single(), StringComparison.Ordinal);
-        Assert.Contains(ai.Embedded, text => text.StartsWith("Badesee im Sommer", StringComparison.Ordinal));
+        Assert.Contains(ai.Embedded, text => text.StartsWith("title: none | text: Badesee im Sommer. ", StringComparison.Ordinal)); // as embeddinggemma wants a text found by a search
     }
 
     [Fact]
@@ -55,6 +55,11 @@ public sealed class AiTests : IDisposable
         Assert.Equal("Morgens am Steg", photo.Marks.Title);
         Assert.Equal("Ein See mit klarem Wasser und grünem Ufer an einem sonnigen Tag.", photo.Marks.Caption);
         Assert.Equal(["See", "Sommer", "Wasser", "Ufer"], photo.Marks.Keywords);
+
+        // a keyword it has already in a hierarchy is not added again
+        await CatalogService.ChangeMarksAsync([id], marks => marks with { Keywords = ["Natur|Gewässer|See"] });
+        await AiService.DescribeAsync([id]);
+        Assert.Equal(["Natur|Gewässer|See", "Wasser", "Sommer", "Ufer"], TestData.Photo("IMG_2041.JPG").Marks.Keywords);
 
         await CatalogService.ChangeMarksAsync([id], marks => marks with { Caption = "Von Anna", Keywords = ["Steg"] });
         AiService.Save(AiService.Settings with { OnlyEmptyFields = false, WritesDescription = false, KeywordMode = AiKeywordMode.Replace });
@@ -238,9 +243,13 @@ public sealed class AiTests : IDisposable
         Assert.True(AiService.Offers(models, "GEMMA3:12b"));
         Assert.False(AiService.Offers(models, "gemma"));
 
-        Assert.Equal(0.5, AiService.Cut([1, 0, 0, 0, 0.9]), 3); // halfway between the best and the middle
-        Assert.Equal(0.67, AiService.Cut([0.7, 0.72, 0.71]), 3); // all alike: just below the best
+        Assert.Equal(0.4, AiService.Cut([1, 0, 0, 0, 0.9]), 3); // 40 % of the way from the middle to the best
+        Assert.Equal(0.70, AiService.Cut([0.7, 0.72, 0.71]), 3); // all alike: just below the best
         Assert.Equal(AiService.SimilarityFloor, AiService.Cut([0.1, 0.15]), 3); // nothing is close
+
+        Assert.Equal(("task: search result | query: ", "title: none | text: "), AiService.EmbeddingPrefixes("embeddinggemma:latest"));
+        Assert.Equal(("search_query: ", "search_document: "), AiService.EmbeddingPrefixes("nomic-embed-text"));
+        Assert.Equal(("", ""), AiService.EmbeddingPrefixes("bge-m3"));
     }
 
     private static FakeAi UseAi(bool search = true)
