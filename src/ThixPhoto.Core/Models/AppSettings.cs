@@ -1,0 +1,106 @@
+namespace ThixPhoto.Core.Models;
+
+public enum ThemeChoice
+{
+    System = 0,
+    Light = 1,
+    Dark = 2,
+}
+
+/// <summary>What the import does with the files it took.</summary>
+public enum ImportMode
+{
+    /// <summary>Copies them into the library (the card or folder keeps them).</summary>
+    Copy = 0,
+
+    /// <summary>Moves them into the library.</summary>
+    Move = 1,
+}
+
+/// <summary>The settings of this computer (settings.json). Only <see cref="Business.SettingsService"/> writes them.</summary>
+public sealed record AppSettings
+{
+    public const int MinThumbnailSize = 100;
+    public const int MaxThumbnailSize = 400;
+
+    public ThemeChoice Theme { get; init; } = ThemeChoice.System;
+
+    /// <summary>The library the window shows (null: the first one).</summary>
+    public Guid? CurrentLibraryId { get; init; }
+
+    // ---- Library ----
+
+    /// <summary>The height of a tile in the grid (device-independent pixels).</summary>
+    public int ThumbnailSize { get; init; } = 180;
+
+    /// <summary>Look for changes of other computers and of the folders every so many seconds (journals, new files).</summary>
+    public int WatchIntervalSeconds { get; init; } = 30;
+
+    /// <summary>Check the whole library at start (new, changed and removed files).</summary>
+    public bool ScanOnStart { get; init; } = true;
+
+    /// <summary>Keep thumbnails in the library (<c>.thixphoto/cache</c>), so the other computers need not make them again.</summary>
+    public bool ShareThumbnails { get; init; } = true;
+
+    // ---- Import, export ----
+
+    public ImportMode ImportMode { get; init; } = ImportMode.Copy;
+
+    /// <summary>Files the library has already (same name, size and time taken) are left out of an import.</summary>
+    public bool ImportSkipsDuplicates { get; init; } = true;
+
+    /// <summary>The folder the last export went to.</summary>
+    public string ExportFolder { get; init; } = "";
+
+    public Guid? ExportPresetId { get; init; }
+
+    // ---- Updates ----
+
+    public bool CheckForUpdates { get; init; } = true;
+
+    /// <summary>Full auto update: install new versions without asking (on by default, the setup offers it).</summary>
+    public bool InstallUpdatesAutomatically { get; init; } = true;
+
+    // ---- Remembered by the app ----
+
+    /// <summary>This computer in the journals of the libraries (made once, never changes).</summary>
+    public Guid DeviceId { get; init; }
+
+    /// <summary>Size of the main window (device-independent pixels).</summary>
+    public double WindowWidth { get; init; } = 1320;
+
+    public double WindowHeight { get; init; } = 860;
+
+    /// <summary>The menu at the left of the main window is folded to its icons.</summary>
+    public bool IsSidebarCollapsed { get; init; }
+
+    /// <summary>The panel at the right of the grid (information, develop) is shown.</summary>
+    public bool IsPanelOpen { get; init; } = true;
+
+    public bool FirstStartDone { get; init; }
+
+    public CloudSettings Cloud { get; init; } = new();
+}
+
+/// <summary>The connection to MatCloud. The device token is stored protected (DPAPI / Keychain), not in here.</summary>
+public sealed record CloudSettings
+{
+    /// <summary>The address of the cloud, e.g. https://cloud.example.com. Empty = not connected.</summary>
+    public string ServerUrl { get; init; } = "";
+
+    public string UserName { get; init; } = "";
+
+    public string DisplayName { get; init; } = "";
+
+    public string DeviceName { get; init; } = "";
+
+    public long DeviceId { get; init; }
+
+    /// <summary>The highest revision of the account this computer has applied.</summary>
+    public long LastRevision { get; init; }
+
+    /// <summary>The device token, protected for this user (Windows DPAPI); on macOS it lives in the Keychain.</summary>
+    public string ProtectedToken { get; init; } = "";
+
+    public bool IsConnected => ServerUrl.Length > 0 && DeviceId > 0;
+}

@@ -1,0 +1,306 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using ThixPhoto.Core.Models;
+using ThixPhoto.Core.Platform;
+
+namespace ThixPhoto.Core.Sources;
+
+// The DTOs of MatPhoto's API for apps (docs/MATPHOTO-API.md, version 1). Names in camelCase on the wire.
+
+public sealed record MatPhotoDeviceStart(string DeviceCode, string UserCode, string VerificationUrl, int Interval, int ExpiresIn);
+
+public sealed record MatPhotoDeviceToken(string Token, string AccountName);
+
+public sealed record MatPhotoLibraryDto(string Id, string Name, int PhotoCount, bool CanWrite, string AlbumDateFormat);
+
+public sealed record MatPhotoMarksDto(int Rating, string Flag, string Label, IReadOnlyList<string> Keywords, string Title, string Caption, string Creator, string Copyright)
+{
+    public PhotoMarks ToMarks() => new()
+    {
+        Rating = Math.Clamp(Rating, 0, 5),
+        Flag = Flag switch { "pick" => PhotoFlag.Pick, "reject" => PhotoFlag.Reject, _ => PhotoFlag.None },
+        Label = Files.XmpSidecar.LabelOf(Label),
+        Keywords = Keywords ?? [],
+        Title = Title ?? "",
+        Caption = Caption ?? "",
+        Creator = Creator ?? "",
+        Copyright = Copyright ?? "",
+    };
+
+    public static MatPhotoMarksDto Of(PhotoMarks marks) => new(marks.Rating, marks.Flag switch { PhotoFlag.Pick => "pick", PhotoFlag.Reject => "reject", _ => "none" },
+        Files.XmpSidecar.LabelName(marks.Label), marks.Keywords, marks.Title, marks.Caption, marks.Creator, marks.Copyright);
+}
+
+public sealed record MatPhotoMediaDto
+{
+    public string Id { get; init; } = "";
+
+    /// <summary>The folder of the album in the library (<c>2023/2023.11.09 Hochzeit</c>).</summary>
+    public string AlbumPath { get; init; } = "";
+
+    public string FileName { get; init; } = "";
+
+    public string Kind { get; init; } = "photo";
+
+    public bool IsRaw { get; init; }
+
+    public long Size { get; init; }
+
+    public DateTimeOffset Modified { get; init; }
+
+    public DateTime TakenDate { get; init; }
+
+    public int Width { get; init; }
+
+    public int Height { get; init; }
+
+    public string? CameraMake { get; init; }
+
+    public string? CameraModel { get; init; }
+
+    public string? LensModel { get; init; }
+
+    public double? FNumber { get; init; }
+
+    public double? ExposureTime { get; init; }
+
+    public int? Iso { get; init; }
+
+    public double? FocalLength { get; init; }
+
+    public double? Latitude { get; init; }
+
+    public double? Longitude { get; init; }
+
+    public MatPhotoMarksDto? Marks { get; init; }
+
+    /// <summary>The development with the names of <see cref="DevelopSettings"/>; null: none.</summary>
+    public DevelopSettings? Develop { get; init; }
+
+    /// <summary>Changes with every change of the file, the marks or the development (If-Match of a change).</summary>
+    public string Version { get; init; } = "";
+}
+
+public sealed record MatPhotoMediaPage(IReadOnlyList<MatPhotoMediaDto> Items, string? Next, long Revision);
+
+public sealed record MatPhotoChanges(IReadOnlyList<MatPhotoMediaDto> Items, IReadOnlyList<string> Deleted, IReadOnlyList<string> Albums, long Revision, bool CollectionsChanged);
+
+public sealed record MatPhotoAlbumDto(string Path, int PhotoCount);
+
+public sealed record MatPhotoTrashDto(string Id, string OriginalPath, string FileName, long Size, DateTimeOffset DeletedDate, string Kind);
+
+public sealed record MatPhotoCollectionDto(string Id, string Name, string Description, IReadOnlyList<string> MediaIds, PhotoFilter? SmartFilter, DateTimeOffset UpdateDate);
+
+/// <summary>
+/// MatPhoto's API for apps (<c>/api/apps/v1</c>, docs/MATPHOTO-API.md): a device signs in once in the browser (device link, like MatCloud) and gets a token;
+/// every call sends it as a bearer token. Errors become <see cref="StorageException"/> with German messages.
+/// </summary>
+internal sealed class MatPhotoClient : IDisposable
+{
+    public const string ClientId = "thixphoto";
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+
+    private readonly HttpClient _http;
+
+    public MatPhotoClient(string serverUrl, string? token, HttpMessageHandler? handler = null)
+    {
+        _http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
+        _http.BaseAddress = new Uri(serverUrl.TrimEnd('/') + "/api/apps/v1/");
+        _http.Timeout = TimeSpan.FromSeconds(100);
+        _http.DefaultRequestHeaders.UserAgent.ParseAdd($"ThixPhoto/{Infrastructure.AppInfo.BuildNumber}");
+        if (!string.IsNullOrEmpty(token))
+        {
+            _http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        }
+    }
+
+    /// <summary>Tests and the business layer give their own HTTP handler (a fake server).</summary>
+    internal static Func<HttpMessageHandler?> HandlerFactory { get; set; } = () => null;
+
+    public static MatPhotoClient Create(string serverUrl, string? token) => new(serverUrl, token, HandlerFactory());
+
+    // ---- Sign-in ---------------------------------------------------------------------------------------------------
+
+    public Task<MatPhotoDeviceStart> StartDeviceSignInAsync(string deviceName, CancellationToken cancellationToken) =>
+        SendAsync<MatPhotoDeviceStart>(HttpMethod.Post, "device/start", new { client = ClientId, deviceName }, cancellationToken);
+
+    /// <summary>The token once the person confirmed the code in the browser; null while it waits.</summary>
+    public async Task<MatPhotoDeviceToken?> PollDeviceSignInAsync(string deviceCode, CancellationToken cancellationToken)
+    {
+        using var response = await _http.PostAsJsonAsync("device/poll", new { deviceCode }, Json, cancellationToken);
+        if (response.StatusCode is HttpStatusCode.PreconditionRequired or HttpStatusCode.Accepted)
+        {
+            return null;
+        }
+
+        await EnsureSuccessAsync(response, cancellationToken);
+        return await response.Content.ReadFromJsonAsync<MatPhotoDeviceToken>(Json, cancellationToken);
+    }
+
+    // ---- Library ---------------------------------------------------------------------------------------------------
+
+    public Task<IReadOnlyList<MatPhotoLibraryDto>> GetLibrariesAsync(CancellationToken cancellationToken) =>
+        SendAsync<IReadOnlyList<MatPhotoLibraryDto>>(HttpMethod.Get, "libraries", null, cancellationToken);
+
+    public Task<MatPhotoMediaPage> GetMediaAsync(string library, string? cursor, int limit, CancellationToken cancellationToken) =>
+        SendAsync<MatPhotoMediaPage>(HttpMethod.Get, $"libraries/{Esc(library)}/media?limit={limit}" + (cursor is null ? "" : "&cursor=" + Esc(cursor)), null, cancellationToken);
+
+    public Task<MatPhotoChanges> GetChangesAsync(string library, long since, CancellationToken cancellationToken) =>
+        SendAsync<MatPhotoChanges>(HttpMethod.Get, $"libraries/{Esc(library)}/changes?since={since}", null, cancellationToken);
+
+    public Task<IReadOnlyList<MatPhotoAlbumDto>> GetAlbumsAsync(string library, CancellationToken cancellationToken) =>
+        SendAsync<IReadOnlyList<MatPhotoAlbumDto>>(HttpMethod.Get, $"libraries/{Esc(library)}/albums", null, cancellationToken);
+
+    /// <summary>The bytes of a photo: <c>thumb</c>, <c>preview</c> (both developed by the server) or <c>original</c>.</summary>
+    public async Task<byte[]> GetFileAsync(string library, string mediaId, string kind, CancellationToken cancellationToken)
+    {
+        using var response = await _http.GetAsync($"libraries/{Esc(library)}/media/{Esc(mediaId)}/{kind}", cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+    }
+
+    public Task<MatPhotoMediaDto> PutMarksAsync(string library, string mediaId, PhotoMarks marks, CancellationToken cancellationToken) =>
+        SendAsync<MatPhotoMediaDto>(HttpMethod.Put, $"libraries/{Esc(library)}/media/{Esc(mediaId)}/marks", MatPhotoMarksDto.Of(marks), cancellationToken);
+
+    public Task<MatPhotoMediaDto> PutDevelopAsync(string library, string mediaId, DevelopSettings develop, CancellationToken cancellationToken) =>
+        SendAsync<MatPhotoMediaDto>(HttpMethod.Put, $"libraries/{Esc(library)}/media/{Esc(mediaId)}/develop", develop, cancellationToken);
+
+    public Task CreateAlbumAsync(string library, string path, CancellationToken cancellationToken) =>
+        SendAsync<JsonElement>(HttpMethod.Post, $"libraries/{Esc(library)}/albums", new { path }, cancellationToken);
+
+    public Task RenameAlbumAsync(string library, string path, string newPath, CancellationToken cancellationToken) =>
+        SendAsync<JsonElement>(HttpMethod.Post, $"libraries/{Esc(library)}/albums/rename", new { path, newPath }, cancellationToken);
+
+    public Task TrashAlbumAsync(string library, string path, CancellationToken cancellationToken) =>
+        SendAsync<JsonElement>(HttpMethod.Post, $"libraries/{Esc(library)}/albums/trash", new { path }, cancellationToken);
+
+    public Task<IReadOnlyList<MatPhotoMediaDto>> MoveMediaAsync(string library, IReadOnlyList<string> ids, string albumPath, CancellationToken cancellationToken) =>
+        SendAsync<IReadOnlyList<MatPhotoMediaDto>>(HttpMethod.Post, $"libraries/{Esc(library)}/media/move", new { ids, albumPath }, cancellationToken);
+
+    public Task TrashMediaAsync(string library, IReadOnlyList<string> ids, CancellationToken cancellationToken) =>
+        SendAsync<JsonElement>(HttpMethod.Post, $"libraries/{Esc(library)}/media/trash", new { ids }, cancellationToken);
+
+    public Task<IReadOnlyList<MatPhotoTrashDto>> GetTrashAsync(string library, CancellationToken cancellationToken) =>
+        SendAsync<IReadOnlyList<MatPhotoTrashDto>>(HttpMethod.Get, $"libraries/{Esc(library)}/trash", null, cancellationToken);
+
+    public Task<IReadOnlyList<MatPhotoMediaDto>> RestoreAsync(string library, IReadOnlyList<string> ids, CancellationToken cancellationToken) =>
+        SendAsync<IReadOnlyList<MatPhotoMediaDto>>(HttpMethod.Post, $"libraries/{Esc(library)}/trash/restore", new { ids }, cancellationToken);
+
+    public Task EmptyTrashAsync(string library, CancellationToken cancellationToken) =>
+        SendAsync<JsonElement>(HttpMethod.Post, $"libraries/{Esc(library)}/trash/empty", new { }, cancellationToken);
+
+    public async Task<MatPhotoMediaDto> UploadAsync(string library, string albumPath, string filePath, CancellationToken cancellationToken)
+    {
+        await using var stream = File.OpenRead(filePath);
+        using var content = new MultipartFormDataContent
+        {
+            { new StringContent(albumPath), "albumPath" },
+            { new StringContent(File.GetLastWriteTimeUtc(filePath).ToString("O")), "modified" },
+            { new StreamContent(stream), "file", Path.GetFileName(filePath) },
+        };
+        using var response = await _http.PostAsync($"libraries/{Esc(library)}/media", content, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        return (await response.Content.ReadFromJsonAsync<MatPhotoMediaDto>(Json, cancellationToken))!;
+    }
+
+    public Task<IReadOnlyList<MatPhotoCollectionDto>> GetCollectionsAsync(string library, CancellationToken cancellationToken) =>
+        SendAsync<IReadOnlyList<MatPhotoCollectionDto>>(HttpMethod.Get, $"libraries/{Esc(library)}/collections", null, cancellationToken);
+
+    public Task PutCollectionAsync(string library, MatPhotoCollectionDto collection, CancellationToken cancellationToken) =>
+        SendAsync<JsonElement>(HttpMethod.Put, $"libraries/{Esc(library)}/collections/{Esc(collection.Id)}", collection, cancellationToken);
+
+    public Task DeleteCollectionAsync(string library, string id, CancellationToken cancellationToken) =>
+        SendAsync<JsonElement>(HttpMethod.Delete, $"libraries/{Esc(library)}/collections/{Esc(id)}", null, cancellationToken);
+
+    public void Dispose() => _http.Dispose();
+
+    // ---- Plumbing --------------------------------------------------------------------------------------------------
+
+    private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(method, path);
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body, body.GetType(), options: Json);
+        }
+
+        HttpResponseMessage response;
+        try
+        {
+            response = await _http.SendAsync(request, cancellationToken);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new StorageException(StorageErrorKind.Unreachable, $"MatPhoto ist nicht erreichbar ({ex.Message}).", ex);
+        }
+        catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new StorageException(StorageErrorKind.Unreachable, "MatPhoto antwortet nicht.", ex);
+        }
+
+        using (response)
+        {
+            await EnsureSuccessAsync(response, cancellationToken);
+            if (typeof(T) == typeof(JsonElement) && response.Content.Headers.ContentLength is 0 or null && response.StatusCode == HttpStatusCode.NoContent)
+            {
+                return default!;
+            }
+
+            try
+            {
+                return (await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken))!;
+            }
+            catch (JsonException ex)
+            {
+                if (typeof(T) == typeof(JsonElement))
+                {
+                    return default!;
+                }
+
+                throw new StorageException(StorageErrorKind.Unknown, "MatPhoto hat unerwartet geantwortet (ist es eine MatPhoto-Version mit der API für Apps?).", ex);
+            }
+        }
+    }
+
+    private static async Task EnsureSuccessAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        if (response.IsSuccessStatusCode)
+        {
+            return;
+        }
+
+        var detail = "";
+        try
+        {
+            detail = await response.Content.ReadAsStringAsync(cancellationToken);
+            if (detail.TrimStart().StartsWith('{') && JsonDocument.Parse(detail).RootElement.TryGetProperty("message", out var message))
+            {
+                detail = message.GetString() ?? "";
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or HttpRequestException)
+        {
+            detail = "";
+        }
+
+        detail = detail.Length > 200 || detail.TrimStart().StartsWith('<') ? "" : detail;
+        throw response.StatusCode switch
+        {
+            HttpStatusCode.Unauthorized => new StorageException(StorageErrorKind.Authentication, "Die Anmeldung bei MatPhoto ist abgelaufen. Bitte neu anmelden."),
+            HttpStatusCode.Forbidden => new StorageException(StorageErrorKind.AccessDenied, "MatPhoto erlaubt das nicht" + (detail.Length > 0 ? $": {detail}" : ".")),
+            HttpStatusCode.NotFound => new StorageException(StorageErrorKind.Unreachable,
+                "MatPhoto kennt das nicht (oder hat noch keine API für Apps – MatPhoto aktualisieren)."),
+            HttpStatusCode.Conflict => new BusinessException(detail.Length > 0 ? detail : "Das wurde inzwischen in MatPhoto geändert."),
+            _ => new StorageException(StorageErrorKind.Unknown, $"MatPhoto meldet einen Fehler ({(int)response.StatusCode})" + (detail.Length > 0 ? $": {detail}" : ".")),
+        };
+    }
+
+    private static string Esc(string value) => Uri.EscapeDataString(value);
+}

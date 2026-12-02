@@ -1,0 +1,155 @@
+using SkiaSharp;
+using ThixPhoto.Core.Imaging;
+using ThixPhoto.Core.Infrastructure;
+using ThixPhoto.Core.Models;
+
+namespace ThixPhoto.Core.Business;
+
+/// <summary>
+/// Thumbnails for the grid and previews for the loupe: developed with the photo's settings, kept in the cache (the library's own for thumbnails, so other
+/// computers find them; this computer's for the large previews). A MatPhoto library takes the pictures its server made.
+/// </summary>
+public static class ThumbnailService
+{
+    private const int MaxPreviewFiles = 1500;
+
+    private static readonly SemaphoreSlim Gate = new(Math.Clamp(Environment.ProcessorCount - 2, 2, 6));
+    private static readonly Lock BaseGate = new();
+    private static readonly LinkedList<(string Key, SKBitmap Bitmap)> Bases = new();
+
+    /// <summary>The thumbnail of a photo as JPEG (null: a video of a folder library, or a file that cannot be read).</summary>
+    public static Task<byte[]?> GetThumbnailAsync(PhotoRecord photo, CancellationToken cancellationToken = default) =>
+        GetAsync(photo, ThumbnailCache.ThumbnailEdge, shared: true, cancellationToken);
+
+    /// <summary>The developed preview of a photo for the loupe (long edge <see cref="ThumbnailCache.PreviewEdge"/>) as JPEG.</summary>
+    public static Task<byte[]?> GetPreviewAsync(PhotoRecord photo, CancellationToken cancellationToken = default) =>
+        GetAsync(photo, ThumbnailCache.PreviewEdge, shared: false, cancellationToken);
+
+    /// <summary>
+    /// The photo as it is, without development, at the size of the develop view (kept in memory for the last few photos: moving a slider develops this
+    /// again and again).
+    /// </summary>
+    public static async Task<SKBitmap> GetBaseAsync(PhotoRecord photo, CancellationToken cancellationToken = default)
+    {
+        var session = LibraryService.RequireSession();
+        var key = $"{session.Library.Id}|{photo.Path}|{photo.Size}|{photo.Modified.ToUnixTimeMilliseconds()}";
+        lock (BaseGate)
+        {
+            if (Bases.FirstOrDefault(entry => entry.Key == key) is { Bitmap: not null } cached)
+            {
+                return cached.Bitmap;
+            }
+        }
+
+        var path = await session.Source.GetOriginalAsync(photo, cancellationToken);
+        var bitmap = await Task.Run(() => ImageDecoder.Decode(path, ThumbnailCache.PreviewEdge), cancellationToken);
+        lock (BaseGate)
+        {
+            Bases.AddFirst((key, bitmap));
+            while (Bases.Count > 4)
+            {
+                // the bitmap may still be on the screen: the garbage collector frees it
+                Bases.RemoveLast();
+            }
+        }
+
+        return bitmap;
+    }
+
+    /// <summary>Forgets what is cached in memory (another library, tests).</summary>
+    public static void ClearMemory()
+    {
+        lock (BaseGate)
+        {
+            Bases.Clear();
+        }
+    }
+
+    private static async Task<byte[]?> GetAsync(PhotoRecord photo, int edge, bool shared, CancellationToken cancellationToken)
+    {
+        var session = LibraryService.Session;
+        if (session is null)
+        {
+            return null;
+        }
+
+        var cache = shared ? session.Source.CacheDirectory : Path.Combine(AppPaths.LibraryDirectory(session.Library.Id), "previews");
+        var key = ThumbnailCache.Key(photo.Path, photo.Size, photo.Modified, photo.EditStamp, edge);
+        if (ThumbnailCache.Read(cache, key) is { } cached)
+        {
+            return cached;
+        }
+
+        await Gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (ThumbnailCache.Read(cache, key) is { } made)
+            {
+                return made;
+            }
+
+            var bytes = await session.Source.GetServerPreviewAsync(photo, thumbnail: shared, cancellationToken);
+            if (bytes is null)
+            {
+                if (photo.Kind == MediaKind.Video)
+                {
+                    return null;
+                }
+
+                var path = await session.Source.GetOriginalAsync(photo, cancellationToken);
+                var develop = session.Store.DevelopOf(photo.Id);
+                bytes = await Task.Run(() => Render(path, develop, edge), cancellationToken);
+            }
+
+            ThumbnailCache.Write(cache, key, bytes);
+            if (!shared)
+            {
+                TrimPreviews(cache);
+            }
+
+            return bytes;
+        }
+        catch (Exception ex) when (ex is ImageDecodeException or IOException or UnauthorizedAccessException or Platform.StorageException)
+        {
+            Log.Warning($"Thumbnail of {photo.Path}: {ex.Message}");
+            return null;
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+
+    /// <summary>Decodes, develops and encodes a picture of at most <paramref name="edge"/> pixels.</summary>
+    internal static byte[] Render(string path, DevelopSettings develop, int edge)
+    {
+        // a crop needs more pixels of the original to fill the edge
+        var cropShare = Math.Max(develop.CropRight - develop.CropLeft, develop.CropBottom - develop.CropTop);
+        var decodeEdge = develop.HasCrop ? (int)Math.Min(edge / Math.Max(0.2, cropShare), edge * 3) : edge;
+        using var original = ImageDecoder.Decode(path, decodeEdge);
+        using var developed = develop.IsDefault ? original.Copy() : DevelopEngine.Render(original, develop);
+        using var fitted = ImageDecoder.Fit(developed.Copy(), edge);
+        return ImageEncoder.Jpeg(fitted, edge > 1000 ? 88 : 80);
+    }
+
+    private static void TrimPreviews(string cache)
+    {
+        if (Random.Shared.Next(50) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            var files = new DirectoryInfo(cache).EnumerateFiles("*.jpg", SearchOption.AllDirectories).OrderByDescending(file => file.LastAccessTimeUtc).ToList();
+            foreach (var file in files.Skip(MaxPreviewFiles))
+            {
+                file.Delete();
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // next time
+        }
+    }
+}

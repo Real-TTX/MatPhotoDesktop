@@ -1,0 +1,649 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Shapes;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Layout;
+using Avalonia.Media;
+using MatDesktop;
+using ThixPhoto.Controls;
+using ThixPhoto.Core.Business;
+using ThixPhoto.Core.Infrastructure;
+using ThixPhoto.Core.Models;
+using ThixPhoto.Core.Platform;
+using ThixPhoto.Pages;
+
+namespace ThixPhoto;
+
+/// <summary>
+/// The main window: the photos of the library (all, favourites, edited, an album, a collection), the develop view, the albums, the collections, the import, the
+/// libraries, the presets, the trash, the settings and About in one window. Forms and the develop view open on top of a page and "Zurück" (or Esc) returns to it.
+/// Closing the window only hides it: ThixPhoto keeps the library up to date in the tray / menu bar. Keys: Ctrl/Cmd+1 Alle Fotos, +2 Favoriten, +3 Alben,
+/// +4 Sammlungen, +I Importieren, +, Einstellungen, +B fold the menu, F5 read the library again, Esc back.
+/// </summary>
+public partial class MainWindow : MatWindow
+{
+    private readonly PhotosPage _photos = new();
+    private readonly Lazy<DevelopPage> _develop = new(() => new DevelopPage());
+    private readonly Lazy<AlbumsPage> _albums = new(() => new AlbumsPage());
+    private readonly Lazy<AlbumForm> _albumForm = new(() => new AlbumForm());
+    private readonly Lazy<CollectionsPage> _collections = new(() => new CollectionsPage());
+    private readonly Lazy<CollectionForm> _collectionForm = new(() => new CollectionForm());
+    private readonly Lazy<ImportPage> _import = new(() => new ImportPage());
+    private readonly Lazy<LibrariesPage> _libraries = new(() => new LibrariesPage());
+    private readonly Lazy<LibraryForm> _libraryForm = new(() => new LibraryForm());
+    private readonly Lazy<PresetsPage> _presets = new(() => new PresetsPage());
+    private readonly Lazy<DevelopPresetForm> _developPresetForm = new(() => new DevelopPresetForm());
+    private readonly Lazy<ExportPresetForm> _exportPresetForm = new(() => new ExportPresetForm());
+    private readonly Lazy<TrashPage> _trash = new(() => new TrashPage());
+    private readonly Lazy<SettingsPage> _settings = new(() => new SettingsPage());
+    private readonly Lazy<AboutPage> _about = new(() => new AboutPage());
+    private readonly Stack<(Control Page, string? NavKey)> _history = new();
+    private readonly Avalonia.Threading.DispatcherTimer _sizeTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
+    private bool _sidebarRefreshPosted;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        UseOwnTitleBar();
+        var settings = SettingsService.Get();
+        Width = settings.WindowWidth;
+        Height = settings.WindowHeight;
+
+        TitleBar.Logo = Ui.Logo;
+        TitleBar.CloseRequested += (_, e) =>
+        {
+            e.Handled = true;
+            Hide();
+        };
+
+        Sidebar.Version = AppInfo.Version;
+        Sidebar.Channel = AppInfo.Channel;
+        Sidebar.TitleBar = TitleBar;
+        Sidebar.FoldShortcut = $"{Ui.CommandKey.Name}+B";
+        Sidebar.IsFolded = settings.IsSidebarCollapsed;
+        Sidebar.Navigate += (_, key) => Navigate(key);
+        Sidebar.AboutRequested += (_, _) => ShowAbout();
+        Sidebar.UpdateRequested += (_, _) => ShowSettings(SettingsPage.UpdatesTab);
+        Sidebar.AddAlbumRequested += (_, _) => ShowAlbumForm(null);
+        Sidebar.AddCollectionRequested += (_, _) => ShowCollectionForm(null);
+        Sidebar.PhotosDropped += async (_, drop) => await OnPhotosDroppedAsync(drop.Key, drop.Ids);
+        Sidebar.FoldChanged += (_, folded) =>
+        {
+            SettingsService.Remember(current => current with { IsSidebarCollapsed = folded });
+            ApplySidebar();
+        };
+        AddToMenuFoot();
+        LibraryButton.Click += (_, _) => ShowLibraryMenu();
+        Sidebar.Current = PhotoSidebar.AllKey;
+        PageHost.Content = _photos;
+
+        _sizeTimer.Tick += (_, _) =>
+        {
+            _sizeTimer.Stop();
+            if (WindowState == WindowState.Normal)
+            {
+                SettingsService.Remember(current => current with { WindowWidth = Width, WindowHeight = Height });
+            }
+        };
+        Resized += (_, _) =>
+        {
+            _sizeTimer.Stop();
+            _sizeTimer.Start();
+        };
+
+        WireForms();
+        AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
+        LibraryService.CurrentChanged += OnLibrary;
+        LibraryService.Changed += OnLibrary;
+        LibraryService.ListChanged += OnLibrary;
+        LibraryService.StatusChanged += OnStatus;
+        UpdateCoordinator.Checked += (_, _) => Ui.Post(ApplySidebar);
+        CloudSyncService.StatusChanged += (_, _) => Ui.Post(RefreshCloudStatus);
+        SettingsService.Changed += (_, _) => Ui.Post(RefreshCloudStatus);
+        Closed += (_, _) =>
+        {
+            LibraryService.CurrentChanged -= OnLibrary;
+            LibraryService.Changed -= OnLibrary;
+            LibraryService.ListChanged -= OnLibrary;
+            LibraryService.StatusChanged -= OnStatus;
+        };
+        ApplySidebar();
+        RefreshSidebar();
+        RefreshStatus();
+    }
+
+    /// <summary>Set by App when the application ends: then the window really closes.</summary>
+    public bool IsExiting { get; set; }
+
+    public bool IsSidebarCollapsed => Sidebar.IsFolded;
+
+    public Button SidebarToggle => Sidebar.FoldButton;
+
+    /// <summary>The version at the foot of the menu (<c>Version 1.0.0 · release</c>, SETUP-07): it opens About.</summary>
+    public Button VersionButton => Sidebar.VersionButton;
+
+    public PhotoSidebar Menu => Sidebar;
+
+    public TextBlock CloudText { get; private set; } = null!;
+
+    public TextBlock LibraryStateText { get; private set; } = null!;
+
+    public string LibraryTitle => LibraryText.Text ?? "";
+
+    public PhotosPage PhotosPage => _photos;
+
+    public DevelopPage DevelopPage => _develop.Value;
+
+    public AlbumsPage AlbumsPage => _albums.Value;
+
+    public AlbumForm AlbumForm => _albumForm.Value;
+
+    public CollectionsPage CollectionsPage => _collections.Value;
+
+    public CollectionForm CollectionForm => _collectionForm.Value;
+
+    public ImportPage ImportPage => _import.Value;
+
+    public LibrariesPage LibrariesPage => _libraries.Value;
+
+    public LibraryForm LibraryForm => _libraryForm.Value;
+
+    public PresetsPage PresetsPage => _presets.Value;
+
+    public DevelopPresetForm DevelopPresetForm => _developPresetForm.Value;
+
+    public ExportPresetForm ExportPresetForm => _exportPresetForm.Value;
+
+    public TrashPage TrashPage => _trash.Value;
+
+    public SettingsPage SettingsPage => _settings.Value;
+
+    public object? CurrentPage => PageHost.Content;
+
+    private Button CloudStatus { get; set; } = null!;
+
+    private Ellipse CloudDot { get; set; } = null!;
+
+    private Ellipse LibraryStateDot { get; set; } = null!;
+
+    public void ToggleSidebar() => Sidebar.IsFolded = !Sidebar.IsFolded;
+
+    /// <summary>Tray, second start, Dock: show the window in front.</summary>
+    public void ShowFromTray()
+    {
+        Show();
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+
+        Activate();
+        WindowActivation.BringToFront(TryGetPlatformHandle()?.Handle ?? IntPtr.Zero);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- sections
+
+    /// <summary>A view of the library in the grid.</summary>
+    public void ShowPhotos(PhotoScope scope, string albumPath = "", Guid collectionId = default)
+    {
+        var key = scope switch
+        {
+            PhotoScope.Favorites => PhotoSidebar.FavoritesKey,
+            PhotoScope.Edited => PhotoSidebar.EditedKey,
+            PhotoScope.Album => PhotoSidebar.AlbumPrefix + albumPath,
+            PhotoScope.Collection => PhotoSidebar.CollectionPrefix + collectionId.ToString("D"),
+            _ => PhotoSidebar.AllKey,
+        };
+        if (scope == PhotoScope.Album)
+        {
+            Sidebar.Reveal(albumPath);
+        }
+
+        ShowSection(key, _photos);
+        _photos.Show(scope, albumPath, collectionId);
+    }
+
+    public void ShowAlbums() => ShowSection(PhotoSidebar.AlbumsKey, _albums.Value);
+
+    public void ShowCollections() => ShowSection(PhotoSidebar.CollectionsKey, _collections.Value);
+
+    public void ShowImport() => ShowSection(PhotoSidebar.ImportKey, _import.Value);
+
+    public void ShowLibraries() => ShowSection(PhotoSidebar.LibrariesKey, _libraries.Value);
+
+    public void ShowPresets(string? tab = null)
+    {
+        ShowSection(PhotoSidebar.PresetsKey, _presets.Value);
+        if (tab is not null)
+        {
+            _presets.Value.SelectTab(tab);
+        }
+    }
+
+    public void ShowTrash() => ShowSection(PhotoSidebar.TrashKey, _trash.Value);
+
+    public void ShowSettings(string? tab = null)
+    {
+        ShowSection(PhotoSidebar.SettingsKey, _settings.Value);
+        if (tab is not null)
+        {
+            _settings.Value.SelectTab(tab);
+        }
+    }
+
+    public void ShowAbout() => ShowSection(null, _about.Value);
+
+    // ---------------------------------------------------------------------------------------------------------------- pages on top
+
+    /// <summary>The develop view of a photo; the filmstrip shows <paramref name="photos"/>.</summary>
+    public void ShowDevelop(long photoId, IReadOnlyList<PhotoRecord> photos)
+    {
+        Push(_develop.Value);
+        _develop.Value.Load(photoId, photos);
+    }
+
+    public void ShowAlbumForm(string? path)
+    {
+        _albumForm.Value.Load(path);
+        Push(_albumForm.Value);
+    }
+
+    public void ShowCollectionForm(Guid? id)
+    {
+        _collectionForm.Value.Load(id);
+        Push(_collectionForm.Value);
+    }
+
+    public void ShowLibraryForm(Guid? id)
+    {
+        _libraryForm.Value.Load(id);
+        Push(_libraryForm.Value);
+    }
+
+    /// <summary>A develop preset (null: a new one, starting from <paramref name="from"/>).</summary>
+    public void ShowDevelopPresetForm(Guid? id, DevelopSettings? from)
+    {
+        _developPresetForm.Value.Load(id, from);
+        Push(_developPresetForm.Value);
+    }
+
+    public void ShowExportPresetForm(Guid? id)
+    {
+        _exportPresetForm.Value.Load(id);
+        Push(_exportPresetForm.Value);
+    }
+
+    /// <summary>Back to the page a form or the develop view was opened from (the photos when there is none).</summary>
+    public void GoBack()
+    {
+        if (_history.Count == 0)
+        {
+            ShowSection(Sidebar.Current?.StartsWith(PhotoSidebar.AlbumPrefix, StringComparison.Ordinal) == true ? Sidebar.Current : PhotoSidebar.AllKey, _photos);
+            _photos.Reload();
+            return;
+        }
+
+        var (page, key) = _history.Pop();
+        Sidebar.Current = key;
+        PageHost.Content = page;
+        switch (page)
+        {
+            case PhotosPage photos:
+                photos.Reload();
+                break;
+            case AlbumsPage albums:
+                albums.Refresh();
+                break;
+            case CollectionsPage collections:
+                collections.Refresh();
+                break;
+            case LibrariesPage libraries:
+                libraries.Refresh();
+                break;
+            case PresetsPage presets:
+                presets.Refresh();
+                break;
+        }
+    }
+
+    private void Navigate(string key)
+    {
+        switch (key)
+        {
+            case PhotoSidebar.FavoritesKey:
+                ShowPhotos(PhotoScope.Favorites);
+                break;
+            case PhotoSidebar.EditedKey:
+                ShowPhotos(PhotoScope.Edited);
+                break;
+            case PhotoSidebar.TrashKey:
+                ShowTrash();
+                break;
+            case PhotoSidebar.AlbumsKey:
+                ShowAlbums();
+                break;
+            case PhotoSidebar.CollectionsKey:
+                ShowCollections();
+                break;
+            case PhotoSidebar.ImportKey:
+                ShowImport();
+                break;
+            case PhotoSidebar.LibrariesKey:
+                ShowLibraries();
+                break;
+            case PhotoSidebar.PresetsKey:
+                ShowPresets();
+                break;
+            case PhotoSidebar.SettingsKey:
+                ShowSettings();
+                break;
+            case var album when album.StartsWith(PhotoSidebar.AlbumPrefix, StringComparison.Ordinal):
+                ShowPhotos(PhotoScope.Album, album[PhotoSidebar.AlbumPrefix.Length..]);
+                break;
+            case var collection when collection.StartsWith(PhotoSidebar.CollectionPrefix, StringComparison.Ordinal)
+                                     && Guid.TryParse(collection[PhotoSidebar.CollectionPrefix.Length..], out var id):
+                ShowPhotos(PhotoScope.Collection, collectionId: id);
+                break;
+            default:
+                ShowPhotos(PhotoScope.All);
+                break;
+        }
+    }
+
+    private void ShowSection(string? key, Control page)
+    {
+        _history.Clear();
+        Sidebar.Current = key;
+        PageHost.Content = page;
+    }
+
+    private void Push(Control page)
+    {
+        if (PageHost.Content is Control current && current != page)
+        {
+            _history.Push((current, Sidebar.Current));
+        }
+
+        PageHost.Content = page;
+    }
+
+    /// <summary>What a form does when it is done: back to where it came from, with a message there.</summary>
+    private void WireForms()
+    {
+        _albumForm.Value.Closed = path =>
+        {
+            GoBack();
+            if (path is not null && PageHost.Content is AlbumsPage albums)
+            {
+                albums.ShowMessage($"„{Core.Files.LibraryLayout.NameOf(path)}“ ist gespeichert.", InfoSeverity.Success);
+            }
+            else if (path is null && PageHost.Content is PhotosPage { Query.Scope: PhotoScope.Album })
+            {
+                ShowPhotos(PhotoScope.All);
+            }
+        };
+        _collectionForm.Value.Closed = collection =>
+        {
+            GoBack();
+            if (collection is not null && PageHost.Content is CollectionsPage collections)
+            {
+                collections.ShowMessage($"„{collection.Name}“ ist gespeichert.", InfoSeverity.Success);
+            }
+        };
+        _libraryForm.Value.Closed = library =>
+        {
+            if (library is not null && LibraryService.Current?.Id == library.Id && _history.Count > 0 && _history.Peek().Page is PhotosPage)
+            {
+                GoBack();
+                return;
+            }
+
+            GoBack();
+            if (PageHost.Content is LibrariesPage libraries)
+            {
+                libraries.ShowMessage(library is null ? "Die Bibliothek ist entfernt – die Fotos sind unberührt." : $"„{library.Name}“ ist gespeichert.", InfoSeverity.Success);
+            }
+        };
+        _developPresetForm.Value.Closed = preset =>
+        {
+            GoBack();
+            if (preset is not null && PageHost.Content is PresetsPage presets)
+            {
+                presets.ShowMessage($"„{preset.Name}“ ist gespeichert.", InfoSeverity.Success);
+            }
+        };
+        _exportPresetForm.Value.Closed = preset =>
+        {
+            GoBack();
+            if (preset is not null && PageHost.Content is PresetsPage presets)
+            {
+                presets.ShowMessage($"„{preset.Name}“ ist gespeichert.", InfoSeverity.Success);
+            }
+        };
+    }
+
+    private async Task OnPhotosDroppedAsync(string key, IReadOnlyList<long> ids)
+    {
+        if (key.StartsWith(PhotoSidebar.CollectionPrefix, StringComparison.Ordinal) && Guid.TryParse(key[PhotoSidebar.CollectionPrefix.Length..], out var collectionId))
+        {
+            await _photos.RunAsync(() => CollectionService.AddAsync(collectionId, ids), $"{ids.Count} {(ids.Count == 1 ? "Foto" : "Fotos")} zu „{CollectionService.Find(collectionId)?.Name}“ hinzugefügt.");
+        }
+        else
+        {
+            await _photos.MoveToAsync(ids, key);
+        }
+    }
+
+    protected override void OnClosing(WindowClosingEventArgs e)
+    {
+        // The X (and Alt+F4) only hides: ThixPhoto keeps running in the tray / menu bar.
+        if (!IsExiting)
+        {
+            e.Cancel = true;
+            Hide();
+        }
+
+        base.OnClosing(e);
+    }
+
+    private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
+    {
+        var withCommand = e.KeyModifiers.HasFlag(Ui.CommandKey.Modifier);
+        switch (e.Key)
+        {
+            case Key.D1 when withCommand:
+                e.Handled = true;
+                ShowPhotos(PhotoScope.All);
+                break;
+            case Key.D2 when withCommand:
+                e.Handled = true;
+                ShowPhotos(PhotoScope.Favorites);
+                break;
+            case Key.D3 when withCommand:
+                e.Handled = true;
+                ShowAlbums();
+                break;
+            case Key.D4 when withCommand:
+                e.Handled = true;
+                ShowCollections();
+                break;
+            case Key.I when withCommand:
+                e.Handled = true;
+                ShowImport();
+                break;
+            case Key.OemComma when withCommand:
+                e.Handled = true;
+                ShowSettings();
+                break;
+            case Key.B when withCommand:
+                e.Handled = true;
+                ToggleSidebar();
+                break;
+            case Key.F5:
+                e.Handled = true;
+                _ = RescanAsync();
+                break;
+            case Key.Escape when OwnedWindows.Count == 0 && (_history.Count > 0 || PageHost.Content is not Pages.PhotosPage):
+                e.Handled = true;
+                GoBack();
+                break;
+        }
+    }
+
+    private static async Task RescanAsync()
+    {
+        try
+        {
+            await LibraryService.ScanAsync();
+        }
+        catch (BusinessException exception)
+        {
+            Log.Warning($"Rescan: {exception.Message}");
+        }
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- library and state
+
+    private void OnLibrary(object? sender, EventArgs e)
+    {
+        if (_sidebarRefreshPosted)
+        {
+            return;
+        }
+
+        _sidebarRefreshPosted = true;
+        Ui.Post(() =>
+        {
+            _sidebarRefreshPosted = false;
+            RefreshSidebar();
+            RefreshStatus();
+        });
+    }
+
+    private void OnStatus(object? sender, LibraryStatus status) => Ui.Post(RefreshStatus);
+
+    private void RefreshSidebar()
+    {
+        Sidebar.ShowAlbums(AlbumService.List());
+        Sidebar.ShowCollections(CollectionService.List());
+    }
+
+    /// <summary>The open library in the title bar and at the foot of the menu, with what it does.</summary>
+    private void RefreshStatus()
+    {
+        var library = LibraryService.Current;
+        var status = LibraryService.Status;
+        LibraryText.Text = library?.Name ?? "Keine Bibliothek";
+        var (dot, text) = status.State switch
+        {
+            LibraryState.Ready => ("Mat.Success", status.Message),
+            LibraryState.Scanning => ("Mat.Accent", status.Message),
+            LibraryState.Opening => ("Mat.Accent", "Öffnet …"),
+            LibraryState.Offline => ("Mat.Warning", status.Message),
+            _ => ("Mat.TextFaint", "Keine Bibliothek geöffnet"),
+        };
+        LibraryDot.Use(Shape.FillProperty, dot);
+        LibraryStateDot.Use(Shape.FillProperty, dot);
+        ToolTip.SetTip(LibraryButton, library is null ? "Bibliothek anlegen" : $"{library.Name} · {library.Address}\n{text}");
+        ScanStatus.IsVisible = status.State is LibraryState.Scanning or LibraryState.Opening;
+        ScanText.Text = status.Progress is { Total: > 0 } progress ? $"{status.Message} {Formats.Percent(progress.Fraction)}" : status.Message;
+        LibraryStateText.Text = library is null ? "Keine Bibliothek" : text;
+        AutomationProperties.SetName(LibraryButton, $"Bibliothek {LibraryText.Text} – wechseln");
+    }
+
+    private void ShowLibraryMenu()
+    {
+        var menu = new MenuFlyout();
+        foreach (var library in LibraryService.List().OrderBy(library => library.Name, StringComparer.CurrentCultureIgnoreCase))
+        {
+            var id = library.Id;
+            var item = new MenuItem
+            {
+                Header = library.Name,
+                Icon = new MatIcon { Icon = LibraryService.Current?.Id == id ? "check" : LibraryForm.IconOf(library.Kind), Size = 16 },
+            };
+            item.Click += async (_, _) =>
+            {
+                await LibraryService.OpenAsync(id);
+                ShowPhotos(PhotoScope.All);
+            };
+            menu.Items.Add(item);
+        }
+
+        if (menu.Items.Count > 0)
+        {
+            menu.Items.Add(new Separator());
+        }
+
+        var manage = new MenuItem { Header = "Bibliotheken verwalten …", Icon = new MatIcon { Icon = "database", Size = 16 } };
+        manage.Click += (_, _) => ShowLibraries();
+        var add = new MenuItem { Header = "Neue Bibliothek …", Icon = new MatIcon { Icon = "plus", Size = 16 } };
+        add.Click += (_, _) => ShowLibraryForm(null);
+        menu.Items.Add(manage);
+        menu.Items.Add(add);
+        menu.ShowAt(LibraryButton);
+    }
+
+    /// <summary>The state of the library and of the cloud at the foot of the menu (above the version).</summary>
+    private void AddToMenuFoot()
+    {
+        LibraryStateDot = new Ellipse { Width = 8, Height = 8, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -2, -1) };
+        LibraryStateText = new TextBlock { FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 170 };
+        var libraryState = FootButton("database", LibraryStateDot, LibraryStateText);
+        libraryState.Click += (_, _) => ShowLibraries();
+        AutomationProperties.SetName(libraryState, "Zustand der Bibliothek");
+
+        CloudDot = new Ellipse { Width = 8, Height = 8, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -2, -1) };
+        CloudText = new TextBlock { FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 170 };
+        CloudStatus = FootButton("cloud", CloudDot, CloudText);
+        CloudStatus.Click += (_, _) => ShowSettings(SettingsPage.CloudTab);
+        Sidebar.Foot = new StackPanel { Spacing = 2, Margin = new Thickness(0, 10, 0, 8), Children = { libraryState, CloudStatus } };
+    }
+
+    private static Button FootButton(string icon, Ellipse dot, TextBlock text) => new Button
+    {
+        HorizontalAlignment = HorizontalAlignment.Stretch,
+        HorizontalContentAlignment = HorizontalAlignment.Left,
+        Padding = new Thickness(8, 0),
+        Content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 9,
+            Children = { new Panel { Children = { new MatIcon { Icon = icon, Size = 18 }, dot } }, text },
+        },
+    }.Themed("MatButton.Ghost");
+
+    private void ApplySidebar()
+    {
+        var folded = IsSidebarCollapsed;
+        CloudText.IsVisible = LibraryStateText.IsVisible = !folded;
+        Sidebar.UpdateVersion = UpdateService.LastResult is { IsUpdateAvailable: true, Manifest: { } manifest } ? manifest.Version : null;
+        RefreshCloudStatus();
+    }
+
+    private void RefreshCloudStatus()
+    {
+        var cloud = SettingsService.Get().Cloud;
+        var status = CloudSyncService.Status;
+        (CloudText.Text, var dot) = status.State switch
+        {
+            CloudState.Online => ($"Abgeglichen · {cloud.UserName}", "Mat.Success"),
+            CloudState.Syncing => ("Gleiche ab …", "Mat.Accent"),
+            CloudState.Connecting => ("Verbinde …", "Mat.Accent"),
+            CloudState.Offline => ("Cloud nicht erreichbar", "Mat.Warning"),
+            CloudState.SignedOut => ("Abgemeldet – neu anmelden", "Mat.Danger"),
+            _ => cloud.IsConnected ? ("Cloud verbunden", "Mat.Success") : ("Mit ThixCloud verbinden", (string?)null),
+        };
+        CloudDot.IsVisible = dot is not null;
+        if (dot is not null)
+        {
+            CloudDot.Use(Shape.FillProperty, dot);
+        }
+
+        var tip = status.LastSync is { } last ? $"{status.Message} (zuletzt {last.ToLocalTime():HH:mm:ss})" : status.Message;
+        ToolTip.SetTip(CloudStatus, IsSidebarCollapsed ? $"{CloudText.Text}\n{tip}" : tip);
+        AutomationProperties.SetName(CloudStatus, CloudText.Text);
+    }
+}

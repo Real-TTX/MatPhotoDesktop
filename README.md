@@ -1,0 +1,93 @@
+<p align="center"><img src="branding/png/thixphoto-full.png" alt="ThixPhoto" width="420"></p>
+
+# ThixPhoto
+
+**Fotos verwalten und entwickeln – für Windows und macOS.** Eine Alternative zu Adobe Lightroom ohne Katalog, den nur ein Computer
+lesen kann: Deine Fotos liegen in lesbaren Album-Ordnern (`2024/2024.07.14 Sommer am See`), Bewertungen, Markierungen, Stichwörter
+und Entwicklungen stehen in XMP-Dateien neben den Fotos. Eine Bibliothek kann ein Ordner auf diesem Computer sein, eine Freigabe auf
+der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** – oder eine Bibliothek in **MatPhoto**.
+
+![Alle Fotos](docs/images/main-photos-light.png)
+
+## Was ThixPhoto kann
+
+- **Bibliotheken** auf diesem Computer, auf einer SMB-Freigabe (NAS) oder in MatPhoto; mehrere Bibliotheken, eine ist geöffnet
+  (Wechsel in der Titelleiste).
+- **Seitenleiste** wie in Fotos und MatPhoto: Alle Fotos, Favoriten, Bearbeitet, Papierkorb, die **Alben als Baum** ihrer Ordner
+  (Jahre, darin die Alben), die **Sammlungen** – Fotos aus dem Raster auf ein Album oder eine Sammlung ziehen verschiebt bzw. fügt hinzu.
+- **Raster** mit Suche (Name, Album, Stichwort, Kamera), Filtern (Sterne, Favorit/abgelehnt, Farbe), Sortierung und frei
+  wählbarer Größe; virtualisiert, auch für 100.000 Fotos.
+- **Markieren wie in Lightroom**: 0–5 Sterne, Favorit (P), abgelehnt (X), Farben (6–9), Stichwörter mit Hierarchie
+  (`Familie|Julius`), Titel und Beschreibung – für ein Foto oder alle gewählten.
+- **Entwickeln** (nicht-destruktiv): Belichtung, Kontrast, Lichter, Tiefen, Weiß, Schwarz, Temperatur, Tönung, Dynamik, Sättigung,
+  Schwarzweiß, Klarheit, Dunst entfernen, Schärfen, Vignette, Drehen, Spiegeln, Ausrichten, Zuschnitt mit Seitenverhältnis;
+  Histogramm, Vorher/Nachher (\\), Rückgängig, Filmstreifen, Entwicklung kopieren und einfügen, **Vorgaben**.
+- **RAW** (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 …), HEIC, AVIF, TIFF, JPEG XL, Videos.
+- **Importieren** von Speicherkarte, Telefon oder Ordner: ThixPhoto schlägt die Alben vor (ein benannter Ordner ist ein Album, der
+  Rest geht nach Aufnahmetag), erkennt Fotos, die die Bibliothek schon hat, kopiert oder verschiebt.
+- **Exportieren** als JPEG, PNG oder WebP mit Größe, Qualität, Dateinamen aus Platzhaltern und Wasserzeichen – Datum, Kamera und Ort
+  gehen mit.
+- **Alben** (anlegen, umbenennen, löschen), **Sammlungen** (von Hand oder intelligent nach Regeln), **Papierkorb** der Bibliothek.
+- **Mehrere Computer, eine Bibliothek**: Jeder Computer schreibt sein eigenes Änderungsprotokoll in die Bibliothek; was am PC
+  bewertet wird, steht Sekunden später auf dem Laptop – ohne Datenbank auf der NAS. Das Format ist offen:
+  [docs/FORMAT.md](docs/FORMAT.md).
+- **ThixCloud** (MatCloud): Bibliotheken (ohne Passwörter) und Vorgaben sind auf allen deinen Computern gleich.
+- Startet auf Wunsch mit der Anmeldung im Infobereich / in der Menüleiste und hält die Bibliothek aktuell; **Updates** kommen von
+  selbst (OTA), auf Wunsch vollautomatisch.
+
+| Entwickeln | Alben |
+|---|---|
+| ![Entwickeln](docs/images/main-develop-light.png) | ![Alben](docs/images/main-albums-light.png) |
+| **Bibliothek auf der NAS** | **Dunkel** |
+| ![Bibliothek](docs/images/main-library-connection-light.png) | ![Dunkel](docs/images/main-photos-dark.png) |
+
+## Installieren
+
+Die neueste Version steht unter [Releases](https://github.com/Real-TTX/ThixPhoto/releases):
+
+- **Windows**: `ThixPhotoSetup.exe` herunterladen und starten – installiert für dein Benutzerkonto, ohne Administratorrechte.
+- **macOS**: `ThixPhoto-macOS-arm64.dmg` (Apple Silicon) bzw. `-x64.dmg` (Intel) öffnen und ThixPhoto in „Programme“ ziehen. Ohne
+  Apple-Signatur fragt macOS beim ersten Start einmal nach (Rechtsklick › Öffnen).
+
+Kanäle: **Release** (Branch `main`, Version `0.1.<build>-<datum>`) und **Nightly** (Branch `dev`, `nightly-<build>-<datum>`); lokale
+Builds heißen `local-<datum>`. Die Version steht unten links im Menü – ein Klick öffnet „Über ThixPhoto“.
+
+## Erste Schritte
+
+1. **Bibliothek anlegen**: Ordner wählen (z. B. `D:\Fotos`) oder die Freigabe der NAS (`\\nas\fotos`) mit Benutzer und Passwort –
+   oder bei MatPhoto im Browser anmelden und die Bibliothek wählen.
+2. ThixPhoto liest die Ordner, die Vorschaubilder entstehen im Hintergrund.
+3. **Importieren** (Strg+I) holt neue Fotos von der Karte in passende Alben.
+4. Doppelklick oder Enter öffnet ein Foto zum **Entwickeln**; Esc geht zurück.
+
+Tastenkürzel: Strg/⌘+1 Alle Fotos, +2 Favoriten, +3 Alben, +4 Sammlungen, +I Importieren, +, Einstellungen, +B Menü einklappen,
+F5 neu einlesen; im Raster und beim Entwickeln 0–5 Sterne, P / X / U Markierung, 6–9 Farbe, D Entwickeln, I Informationen,
+Strg/⌘+Umschalt+C/V Entwicklung kopieren/einfügen, Strg/⌘+[ / ] drehen, Strg/⌘+E Exportieren, Entf Papierkorb.
+
+## Für Administratoren
+
+Richtlinien (Windows `HKLM\SOFTWARE\Policies\ThixPhoto`, macOS Konfigurationsprofil `info.schmoldt.thixphoto`):
+`LockConfiguration`, `DisableCloud`, `DisableUpdates`, `DisableDelete`, `DisableMatPhoto`. Stille Installation:
+`ThixPhotoSetup.exe --quiet [--autostart=yes|no] [--desktop-shortcut=yes|no] [--automatic-updates=yes|no] [--start]`,
+Deinstallation `--uninstall --quiet`.
+
+## Entwicklung
+
+.NET 10, Avalonia 11.3 mit MatDesktop, SkiaSharp, Magick.NET (ImageMagick + LibRaw), MetadataExtractor, SQLite.
+
+```powershell
+dotnet build ThixPhoto.slnx
+```
+
+```powershell
+dotnet test ThixPhoto.slnx
+```
+
+```powershell
+dotnet run --project src/ThixPhoto -- --snapshot docs/images
+```
+
+Aufbau, Regeln und Schnittstellen: [CLAUDE.md](CLAUDE.md). Die Schnittstelle, die MatPhoto für ThixPhoto bereitstellt:
+[docs/MATPHOTO-API.md](docs/MATPHOTO-API.md).
+
+© Matthias Schmoldt

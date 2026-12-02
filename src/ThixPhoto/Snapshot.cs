@@ -1,0 +1,450 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using MatDesktop;
+using ThixPhoto.Core.Business;
+using ThixPhoto.Core.Infrastructure;
+using ThixPhoto.Core.Models;
+using ThixPhoto.Pages;
+
+namespace ThixPhoto;
+
+/// <summary>
+/// "ThixPhoto --snapshot &lt;folder&gt;": draws the windows of ThixPhoto into PNG files without a screen (Avalonia headless with Skia, the
+/// real windows, themes and fonts of the machine), in light and dark, at 1x and their natural size – the pictures of docs/images and of
+/// ThixLauncher's store, in MatDesktop's look. It works in a temporary data folder (Program sets it) with the drawn sample photos of
+/// <see cref="SamplePhotos"/> (five albums, marks, developments, two collections) and two more libraries that are not opened (a share of
+/// the NAS, MatPhoto), with a pinned clock, version 1.0.0 on the release channel and a fixed computer name. No real drive, tray icon,
+/// registry value, network or update check is touched.
+/// </summary>
+internal static class Snapshot
+{
+    public const string Argument = "--snapshot";
+
+    /// <summary>What every picture shows as version, channel and computer.</summary>
+    public const string Version = "1.0.0";
+
+    public const string Channel = "release";
+
+    public const string MachineName = "ANNA-PC";
+
+    /// <summary>"Now" in every picture (local time): Thursday, 12 November 2026, 14:32.</summary>
+    public static readonly DateTimeOffset Moment = new(new DateTime(2026, 11, 12, 14, 32, 0, DateTimeKind.Local));
+
+    private const string ProgramFolder = @"C:\Users\Anna\AppData\Local\Programs\ThixPhoto";
+    private const string DataFolder = @"C:\Users\Anna\AppData\Local\ThixPhoto";
+    private const string CloudAddress = "https://cloud.example.com";
+
+    private static readonly string[] Themes = ["light", "dark"];
+
+    private static readonly string[] SettingsTabs = [SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab];
+
+    private static readonly string[] ThemedPictures =
+    [
+        "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
+        "main-photos", "main-album", "main-favorites", "main-develop", "main-albums", "main-album-form", "main-collections", "main-collection-form",
+        "main-import", "main-libraries", "main-library-form", "main-library-connection", "main-presets", "main-presets-export", "main-preset-form",
+        "main-export-preset-form", "main-trash",
+        .. SettingsTabs.Select(tab => $"main-settings-{tab}"),
+        "main-about", "main-folded", "toast",
+    ];
+
+    /// <summary>Every file a snapshot writes (the tray icons are the same in both themes).</summary>
+    public static IReadOnlyList<string> FileNames { get; } =
+    [
+        .. ThemedPictures.SelectMany(name => Themes.Select(theme => $"{name}-{theme}.png")),
+        "tray-icon-windows.png", "tray-icon-windows-running.png", "tray-icon-macos.png", "tray-icon-macos-running.png",
+    ];
+
+    /// <summary>True while the pictures are drawn.</summary>
+    public static bool IsDrawing { get; private set; }
+
+    /// <summary>The command: sets Avalonia up headless, draws every picture into the folder, ends with 0 (all written) or 1.</summary>
+    public static int Run(string[] args)
+    {
+        var index = Array.IndexOf(args, Argument);
+        if (index + 1 >= args.Length || args[index + 1].StartsWith("--", StringComparison.Ordinal))
+        {
+            Console.Error.WriteLine($"Usage: ThixPhoto {Argument} <folder>");
+            return 2;
+        }
+
+        var folder = Path.GetFullPath(args[index + 1]);
+        AppBuilder.Configure<App>()
+            .UseSkia()
+            .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
+            .SetupWithoutStarting();
+        AvaloniaSynchronizationContext.InstallIfNeeded();
+
+        int exitCode;
+        try
+        {
+            var report = Render(folder);
+            foreach (var file in report.Written)
+            {
+                Console.WriteLine($"written  {Path.Combine(folder, file)}");
+            }
+
+            foreach (var (file, reason) in report.Skipped)
+            {
+                Console.WriteLine($"skipped  {file}: {reason}");
+            }
+
+            exitCode = report.Written.Count + report.Skipped.Count == FileNames.Count ? 0 : 1;
+        }
+        catch (Exception exception)
+        {
+            Console.Error.WriteLine($"Snapshot failed: {exception}");
+            exitCode = 1;
+        }
+
+        // The temporary data folder goes again.
+        Database.Close();
+        try
+        {
+            Directory.Delete(AppPaths.DataDirectory, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+
+        return exitCode;
+    }
+
+    /// <summary>
+    /// Draws every picture into <paramref name="folder"/> (Avalonia must run headless, the data folder must be a fresh
+    /// one: the command and the UI tests take care of both). Existing files of the same names are replaced.
+    /// </summary>
+    public static SnapshotReport Render(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        var report = new SnapshotReport();
+        var previousTheme = Application.Current!.RequestedThemeVariant;
+        using (Isolate())
+        {
+            CreateSamples();
+            foreach (var theme in Themes)
+            {
+                Application.Current.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
+                RenderSetup(folder, theme, report);
+                RenderMainWindow(folder, theme, report);
+                RenderToast(folder, theme, report);
+            }
+
+            RenderTrayIcons(folder, report);
+        }
+
+        Application.Current.RequestedThemeVariant = previousTheme;
+        return report;
+    }
+
+    private static void RenderSetup(string folder, string theme, SnapshotReport report)
+    {
+        foreach (var page in Enum.GetValues<SetupSnapshotPage>())
+        {
+            var name = $"setup-{page.ToString().ToLowerInvariant()}";
+            if (!OperatingSystem.IsWindows())
+            {
+                report.Skipped.Add(($"{name}-{theme}.png", "the setup assistant exists on Windows only (macOS: the app bundle and the dmg)"));
+                continue;
+            }
+
+            RenderSetupPage(folder, $"{name}-{theme}.png", page, report);
+        }
+    }
+
+    /// <summary>
+    /// One page of the setup with fixed values (MatSetupWindow, ThixPhotoSetup.Create): nothing is installed, removed or asked
+    /// from the system. Progress shows the steps of an installation two thirds along (the running bar would show wherever its
+    /// animation happens to be), Finish the end of one that worked.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static void RenderSetupPage(string folder, string file, SetupSnapshotPage page, SnapshotReport report)
+    {
+        // An update brings 1.0.0 over 0.9.0; the uninstall removes the installed 1.0.0.
+        var installed = page == SetupSnapshotPage.Update ? "0.9.0" : Version;
+        var hold = new TaskCompletionSource();
+        var window = Setup.ThixPhotoSetup.Create(page == SetupSnapshotPage.Uninstall, page == SetupSnapshotPage.Update, installed, ProgramFolder, async run =>
+        {
+            if (page != SetupSnapshotPage.Progress)
+            {
+                return;
+            }
+
+            run.Progress.Report(new MatSetupReport($"Installiere ThixPhoto nach {ProgramFolder}", MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport("Programmdatei kopiert", MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport("Startmenü-Eintrag angelegt", MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport("Autostart bei der Windows-Anmeldung eingerichtet", MatSetupStepState.Running, 65));
+            await hold.Task;
+        });
+        window.Show();
+        Settle(window);
+        if (page == SetupSnapshotPage.Options)
+        {
+            window.GoTo(MatSetupStepKind.Options);
+        }
+        else if (page is SetupSnapshotPage.Progress or SetupSnapshotPage.Finish)
+        {
+            _ = window.RunAsync();
+        }
+
+        Settle(window);
+        Save(window, folder, file, report);
+        hold.TrySetResult();
+        Settle(window);
+        window.Close();
+    }
+
+    /// <summary>The sample library "Familienfotos" (opened, read, its thumbnails made), two collections and two libraries that stay closed.</summary>
+    private static void CreateSamples()
+    {
+        PresetService.EnsureDefaults();
+        var folder = Path.Combine(AppPaths.DataDirectory, "Familienfotos");
+        Wait(SamplePhotos.CreateLibraryAsync(folder, "Familienfotos"));
+        LibraryService.Save(new LibraryInput { Name = "Archiv auf der NAS", Kind = LibraryKind.NetworkShare, ShareAddress = @"\\nas\fotos\Archiv", UserName = "anna" });
+        LibraryService.Save(new LibraryInput
+        {
+            Name = "Fotos in MatPhoto",
+            Kind = LibraryKind.MatPhoto,
+            ServerUrl = "https://photo.example.com",
+            RemoteLibraryId = "1",
+            AccountName = "anna@example.com",
+            Token = "snapshot",
+        });
+        var photos = CatalogService.Query(new PhotoQuery()).Items;
+        var best = Wait(CollectionService.SaveAsync(null, "Beste Bilder", "Für das Fotobuch 2025", null));
+        Wait(CollectionService.AddAsync(best.Id, [.. photos.Where(photo => photo.Marks.Rating >= 4).Select(photo => photo.Id)]));
+        Wait(CollectionService.SaveAsync(null, "Fünf Sterne", "", new PhotoFilter { MinRating = 5 }));
+        foreach (var photo in photos)
+        {
+            Wait(ThumbnailService.GetThumbnailAsync(photo));
+        }
+    }
+
+    private static void RenderMainWindow(string folder, string theme, SnapshotReport report)
+    {
+        var settings = SettingsService.Get();
+        var window = new MainWindow();
+        window.ShowFromTray();
+        window.Width = settings.WindowWidth;
+        window.Height = settings.WindowHeight;
+
+        // Fotos: the grid with the panel, one photo chosen; an album; the favourites
+        window.ShowPhotos(PhotoScope.All);
+        Settle(window, waitLonger: true);
+        var grid = window.PhotosPage.Grid;
+        var chosen = grid.Photos.First(photo => photo.FileName == "P1050140.JPG");
+        grid.Select(chosen.Id);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-photos-{theme}.png", report);
+
+        window.ShowPhotos(PhotoScope.Album, "2024/2024.07.14 Sommer am See");
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-album-{theme}.png", report);
+
+        window.ShowPhotos(PhotoScope.Favorites);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-favorites-{theme}.png", report);
+
+        // Entwickeln: the sunset of the Harz, developed
+        window.ShowPhotos(PhotoScope.All);
+        Settle(window, waitLonger: true);
+        window.ShowDevelop(chosen.Id, window.PhotosPage.Grid.Photos);
+        Settle(window, waitLonger: true);
+        Wait(window.DevelopPage.Rendering);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-develop-{theme}.png", report);
+
+        window.ShowAlbums();
+        Settle(window);
+        Save(window, folder, $"main-albums-{theme}.png", report);
+        window.ShowAlbumForm("2025/2025.05.03 Wanderung im Harz");
+        Settle(window);
+        Save(window, folder, $"main-album-form-{theme}.png", report);
+
+        window.ShowCollections();
+        Settle(window);
+        Save(window, folder, $"main-collections-{theme}.png", report);
+        window.ShowCollectionForm(CollectionService.List().First(collection => collection.IsSmart).Id);
+        Settle(window);
+        Save(window, folder, $"main-collection-form-{theme}.png", report);
+
+        window.ShowImport();
+        Settle(window);
+        Save(window, folder, $"main-import-{theme}.png", report);
+
+        window.ShowLibraries();
+        Settle(window);
+        Save(window, folder, $"main-libraries-{theme}.png", report);
+        window.ShowLibraryForm(LibraryService.List().First(library => library.Kind == LibraryKind.NetworkShare).Id);
+        Settle(window);
+        Save(window, folder, $"main-library-form-{theme}.png", report);
+        window.LibraryForm.Tabs.SelectedIndex = 1;
+        Settle(window);
+        Save(window, folder, $"main-library-connection-{theme}.png", report);
+
+        window.ShowPresets(PresetsPage.DevelopTab);
+        Settle(window);
+        Save(window, folder, $"main-presets-{theme}.png", report);
+        window.ShowPresets(PresetsPage.ExportTab);
+        Settle(window);
+        Save(window, folder, $"main-presets-export-{theme}.png", report);
+        window.ShowDevelopPresetForm(PresetService.ListDevelop()[0].Id, null);
+        Settle(window);
+        Save(window, folder, $"main-preset-form-{theme}.png", report);
+        window.ShowExportPresetForm(PresetService.ListExport()[0].Id);
+        Settle(window);
+        Save(window, folder, $"main-export-preset-form-{theme}.png", report);
+
+        window.ShowTrash();
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-trash-{theme}.png", report);
+
+        // Einstellungen, every tab: Cloud with the address typed
+        var settingsPage = window.SettingsPage;
+        settingsPage.ServerUrlBox.Text = CloudAddress;
+        foreach (var tab in SettingsTabs)
+        {
+            window.ShowSettings(tab);
+
+            // the data folder of a typical installation, not the temporary one of the pictures
+            settingsPage.DataFolderRow.Description = OperatingSystem.IsMacOS() ? "/Users/anna/Library/Application Support/ThixPhoto" : DataFolder;
+            Settle(window);
+            Save(window, folder, $"main-settings-{tab}-{theme}.png", report);
+        }
+
+        // The about page tells this machine's system and folder: the pictures show a typical installation instead.
+        window.ShowAbout();
+        var about = (AboutPage)window.CurrentPage!;
+        about.SystemText.Text = OperatingSystem.IsMacOS()
+            ? $"macOS 15.5 ({UpdateService.PlatformKey}), .NET 10.0.0"
+            : $"Microsoft Windows 10.0.26100 ({UpdateService.PlatformKey}), .NET 10.0.0";
+        about.DataText.Text = OperatingSystem.IsMacOS() ? "/Users/anna/Library/Application Support/ThixPhoto" : DataFolder;
+        Settle(window);
+        Save(window, folder, $"main-about-{theme}.png", report);
+
+        window.ShowPhotos(PhotoScope.All);
+        window.ToggleSidebar();
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-folded-{theme}.png", report);
+        window.ToggleSidebar();
+        Settle(window);
+
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    private static void RenderToast(string folder, string theme, SnapshotReport report)
+    {
+        var toast = MatNotification.Show("Bibliothek nicht erreichbar", "„Archiv auf der NAS“ antwortet nicht – ThixPhoto zeigt, was es kennt, und öffnet sie wieder, sobald die NAS da ist.", isWarning: true);
+        Settle(toast);
+        Save(toast, folder, $"toast-{theme}.png", report);
+        toast.Close();
+        Settle(toast);
+    }
+
+    /// <summary>
+    /// The tray / menu bar icons at 64 px, as MatDesktop draws them (TRAY-02): the mark with the dot of the state – ready green,
+    /// running in the accent – and on macOS the template image.
+    /// </summary>
+    private static void RenderTrayIcons(string folder, SnapshotReport report)
+    {
+        foreach (var (template, platform) in new[] { (false, "windows"), (true, "macos") })
+        {
+            foreach (var running in new[] { false, true })
+            {
+                var name = running ? $"tray-icon-{platform}-running.png" : $"tray-icon-{platform}.png";
+                var state = running ? MatState.Custom("Liest „Familienfotos“ ein …", "--mat-accent", MatStateMark.Dot) : MatState.Running;
+                using var mark = Tray.TrayIcon.Mark(template);
+                File.WriteAllBytes(Path.Combine(folder, name), MatTrayIcons.Png(mark, state, template));
+                report.Written.Add(name);
+            }
+        }
+    }
+
+    /// <summary>Runs the dispatcher until the task is done (the business layer continues on the UI thread).</summary>
+    private static void Wait(Task task)
+    {
+        while (!task.IsCompleted)
+        {
+            Dispatcher.UIThread.RunJobs();
+            Thread.Sleep(5);
+        }
+
+        task.GetAwaiter().GetResult();
+    }
+
+    private static T Wait<T>(Task<T> task)
+    {
+        Wait((Task)task);
+        return task.Result;
+    }
+
+    /// <summary>Lets the dispatcher, the layout and the render timer run; longer for the background image decoding and animations.</summary>
+    private static void Settle(TopLevel topLevel, bool waitLonger = false)
+    {
+        for (var round = 0; round < (waitLonger ? 40 : 8); round++)
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Thread.Sleep(waitLonger ? 40 : 15);
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        topLevel.UpdateLayout();
+    }
+
+    private static void Save(TopLevel topLevel, string folder, string name, SnapshotReport report)
+    {
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        var frame = topLevel.CaptureRenderedFrame() ?? throw new InvalidOperationException($"{name}: no frame was rendered");
+        frame.Save(Path.Combine(folder, name));
+        report.Written.Add(name);
+    }
+
+    /// <summary>Pins clock, version and computer name and keeps tokens, policies and autostart in memory.</summary>
+    private static IDisposable Isolate()
+    {
+        IsDrawing = true;
+        AppClock.Pin(Moment);
+        AppInfo.Pin(Version, Channel, buildNumber: 0, MachineName);
+        AutostartService.UseInMemoryEntry(true);
+        TokenStore.UseMemoryForTests(true);
+        AccessPolicy.UsePolicyReaderForTests(_ => false);
+        return new Restore(() =>
+        {
+            AccessPolicy.UsePolicyReaderForTests(null);
+            TokenStore.UseMemoryForTests(false);
+            AutostartService.UseInMemoryEntry(null);
+            AppInfo.Pin(null);
+            AppClock.Pin(null);
+            IsDrawing = false;
+        });
+    }
+
+    private sealed class Restore(Action restore) : IDisposable
+    {
+        public void Dispose() => restore();
+    }
+}
+
+/// <summary>What a snapshot wrote (file names) and what it left out, with the reason.</summary>
+internal sealed class SnapshotReport
+{
+    public List<string> Written { get; } = [];
+
+    public List<(string File, string Reason)> Skipped { get; } = [];
+}
+
+/// <summary>The pages of the setup that "ThixPhoto --snapshot" draws (setup-welcome ... setup-uninstall).</summary>
+internal enum SetupSnapshotPage
+{
+    Welcome,
+    Options,
+    Progress,
+    Finish,
+    Update,
+    Uninstall,
+}

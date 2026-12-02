@@ -1,0 +1,231 @@
+using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
+using Avalonia.Threading;
+using MatCloud.Contract;
+using ThixPhoto.Core.Business;
+using ThixPhoto.Core.Files;
+using ThixPhoto.Core.Infrastructure;
+using ThixPhoto.Core.Models;
+
+namespace ThixPhoto;
+
+/// <summary>
+/// "ThixPhoto.exe --self-test &lt;report file&gt;": the published program checks itself – everything trimming or single-file packaging could break silently: JSON of
+/// settings, sync and update manifest, SQLite (presets, the index of a library), the native imaging (Skia, ImageMagick with its EXIF, MetadataExtractor), the XMP
+/// sidecars, a develop and an export, the protected token store, Windows shortcuts (COM) and every window of the app with its bindings (from the sample photos). It
+/// runs in a fresh temporary data folder (Program sets it), never touches the user's data, writes a report and ends with exit code 0 (all passed) or 1. CI runs it
+/// on every Windows build.
+/// </summary>
+internal static class SelfTest
+{
+    public const string Argument = "--self-test";
+
+    public static async Task<int> RunAsync(string reportPath)
+    {
+        var report = new StringBuilder($"ThixPhoto {AppInfo.Version} self test, data folder {AppPaths.DataDirectory}{Environment.NewLine}");
+        var failures = 0;
+
+        async Task Check(string name, Func<Task<string>> check)
+        {
+            var watch = Stopwatch.StartNew();
+            try
+            {
+                var note = await check();
+                report.AppendLine($"ok    {name} ({watch.ElapsedMilliseconds} ms){(note.Length > 0 ? " – " + note : "")}");
+            }
+            catch (Exception exception)
+            {
+                failures++;
+                report.AppendLine($"FAIL  {name}: {exception}");
+            }
+        }
+
+        await Check("settings (JSON)", () =>
+        {
+            SettingsService.Update(settings => settings with { ThumbnailSize = 240, Theme = ThemeChoice.Dark, WatchIntervalSeconds = 60 });
+            SettingsStore.Reset();
+            var read = SettingsService.Get();
+            Ensure(read is { ThumbnailSize: 240, Theme: ThemeChoice.Dark, WatchIntervalSeconds: 60 }, "settings did not survive a save");
+            return Task.FromResult("");
+        });
+
+        await Check("update manifest (JSON)", () =>
+        {
+            const string json = """{"version":"0.1.9-20261115","channel":"release","buildNumber":9,"setup":"ThixPhotoSetup.exe","sha256":"AB","packages":{"win-x64":{"file":"ThixPhotoSetup.exe","sha256":"AB"}}}""";
+            var manifest = new HttpResponseMessage { Content = new StringContent(json, Encoding.UTF8, "application/json") }.Content
+                .ReadFromJsonAsync<UpdateManifest>().GetAwaiter().GetResult();
+            Ensure(manifest is { BuildNumber: 9 } && UpdateService.PackageFor(manifest, "win-x64")?.File == "ThixPhotoSetup.exe", "manifest not read");
+            return Task.FromResult("");
+        });
+
+        await Check("MatCloud contract (JSON)", () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            var item = new SyncItemDto { Collection = "libraries", Key = Guid.NewGuid().ToString("D"), Data = "{\"name\":\"x\"}", UpdatedAt = now, Revision = 3 };
+            var json = JsonSerializer.Serialize(new SyncChangeSet([item], 3, false), CloudContract.Json);
+            var back = JsonSerializer.Deserialize<SyncChangeSet>(json, CloudContract.Json);
+            Ensure(back is { Latest: 3 } && back.Items[0].Key == item.Key, "change set not read back");
+            Ensure(CloudApps.Find(CloudApps.Photo)?.Name == "ThixPhoto", "app id missing in the contract");
+            return Task.FromResult("");
+        });
+
+        await Check("presets (SQLite)", () =>
+        {
+            PresetService.EnsureDefaults();
+            Ensure(PresetService.ListDevelop().Count >= 6 && PresetService.ListExport().Count >= 3, "the presets of ThixPhoto are missing");
+            return Task.FromResult($"{PresetService.ListDevelop().Count} develop, {PresetService.ListExport().Count} export presets");
+        });
+
+        var samples = Path.Combine(AppPaths.DataDirectory, "Beispielfotos");
+        await Check("library (imaging, EXIF, XMP, index)", async () =>
+        {
+            SamplePhotos.Write(samples, width: 900);
+            await SamplePhotos.CreateLibraryAsync(samples);
+            var photos = CatalogService.Query(new PhotoQuery()).Items;
+            Ensure(photos.Count == 17, $"{photos.Count} photos read instead of 17");
+            var favourite = photos.First(photo => photo.FileName == "IMG_2047.JPG");
+            Ensure(favourite.Marks is { Rating: 5, Flag: PhotoFlag.Pick, Label: ColorLabel.Green } && favourite.IsEdited, "the marks of the XMP file are missing");
+            Ensure(favourite.Camera == "Canon EOS R6" && favourite.Latitude is > 53 and < 54, "the EXIF of the photo is missing");
+            await CatalogService.SetRatingAsync([favourite.Id], 3);
+            Ensure(XmpSidecar.Read(Path.Combine(samples, favourite.Path.Replace('/', Path.DirectorySeparatorChar)))?.Marks.Rating == 3, "the rating is not in the XMP file");
+            return $"{photos.Count} photos, {AlbumService.List().Count} albums";
+        });
+
+        await Check("thumbnail, develop, export", async () =>
+        {
+            var photo = CatalogService.Query(new PhotoQuery()).Items.First(each => each.IsEdited);
+            var thumbnail = await ThumbnailService.GetThumbnailAsync(photo);
+            Ensure(thumbnail is { Length: > 1000 }, "no thumbnail");
+            var result = await DevelopService.RenderAsync(photo, DevelopService.Get(photo.Id) with { Exposure = 0.5 });
+            Ensure(result.Image.Width > 100 && result.Histogram.Luminance.Sum() > 0, "nothing developed");
+            result.Image.Dispose();
+            var folder = Path.Combine(AppPaths.DataDirectory, "Export");
+            var export = await ExportService.ExportAsync([photo.Id], PresetService.ListExport()[0], folder);
+            Ensure(export.Exported == 1 && Directory.GetFiles(folder).Length == 1, $"export failed: {string.Join(", ", export.Errors)}");
+            return $"{thumbnail!.Length} bytes thumbnail, {new FileInfo(Directory.GetFiles(folder)[0]).Length} bytes export";
+        });
+
+        await Check("install options (installer.json, arguments)", () =>
+        {
+            Ensure(InstallerOptions.Config is { Autostart: not null, DesktopShortcut: not null, AutomaticUpdates: not null }, "installer.json not read");
+            var request = InstallerOptions.Parse([InstallerOptions.QuietArgument, "--autostart=no", "--desktop-shortcut=yes"]);
+            Ensure(request is { Action: SetupAction.Install, Choices: { Autostart: false, DesktopShortcut: true } }, "arguments not read");
+            return Task.FromResult("");
+        });
+
+        await Check("token store", () =>
+        {
+            var stored = TokenStore.Save("self-test", "geheim");
+            Ensure(TokenStore.Read("self-test", stored) == "geheim", "token not read back");
+            TokenStore.Delete("self-test");
+            return Task.FromResult("");
+        });
+
+        if (OperatingSystem.IsWindows())
+        {
+            await Check("shortcut (COM)", () =>
+            {
+                var link = Path.Combine(AppPaths.DataDirectory, "ThixPhoto.lnk");
+                Core.Platform.Windows.ShellLink.Write(link, App.ExecutablePath, AppPaths.DataDirectory, "Selbsttest", App.ExecutablePath);
+                Ensure(File.Exists(link) && new FileInfo(link).Length > 0, "no .lnk written");
+                return Task.FromResult("");
+            });
+        }
+
+        await Check("windows and bindings", async () =>
+        {
+            var window = new MainWindow();
+            window.ShowFromTray();
+            window.ShowPhotos(PhotoScope.All);
+            await Settle(30);
+            Ensure(window.PhotosPage.Grid.Photos.Count == 17, $"the grid shows {window.PhotosPage.Grid.Photos.Count} photos");
+            window.PhotosPage.Grid.Select(window.PhotosPage.Grid.Photos[0].Id);
+            await Settle();
+            window.ShowDevelop(window.PhotosPage.Grid.Photos[0].Id, window.PhotosPage.Grid.Photos);
+            await Settle(30);
+            await window.DevelopPage.Rendering;
+            window.GoBack();
+            await Settle();
+            window.ShowPhotos(PhotoScope.Album, AlbumService.List()[0].Path);
+            await Settle();
+            window.ShowAlbums();
+            await Settle();
+            Ensure(window.AlbumsPage.Table.ItemCount > 0, "no album listed");
+            window.ShowAlbumForm(AlbumService.List()[0].Path);
+            await Settle();
+            window.ShowCollections();
+            await Settle();
+            window.ShowCollectionForm(null);
+            await Settle();
+            window.ShowImport();
+            await Settle();
+            window.ShowLibraries();
+            await Settle();
+            Ensure(window.LibrariesPage.Table.ItemCount == 1, "no library listed");
+            window.ShowLibraryForm(LibraryService.Current!.Id);
+            await Settle();
+            window.ShowPresets();
+            await Settle();
+            window.ShowDevelopPresetForm(null, null);
+            await Settle();
+            window.ShowExportPresetForm(null);
+            await Settle();
+            window.ShowTrash();
+            await Settle();
+            window.ShowSettings();
+            await Settle();
+            window.ShowAbout();
+            await Settle();
+            if (OperatingSystem.IsWindows())
+            {
+                var setup = Setup.ThixPhotoSetup.Create(isUninstall: false, InstallService.IsInstalled, InstallService.InstalledVersion, InstallService.ProgramFolder, _ => Task.CompletedTask);
+                setup.Show();
+                await Settle();
+                setup.Close();
+            }
+
+            ProblemReports.WriteHang(TimeSpan.FromSeconds(9), withDump: false);
+            Dialogs.ProblemReportDialog.ShowUnseen()?.Close();
+            window.IsExiting = true;
+            window.Close();
+            return "";
+        });
+
+        report.AppendLine(failures == 0 ? "PASSED" : $"FAILED ({failures})");
+        await File.WriteAllTextAsync(reportPath, report.ToString(), Encoding.UTF8);
+
+        // The temporary data folder goes again (unless the report was written into it).
+        Database.Close();
+        if (!Path.GetFullPath(reportPath).StartsWith(Path.GetFullPath(AppPaths.DataDirectory), StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                Directory.Delete(AppPaths.DataDirectory, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        return failures == 0 ? 0 : 1;
+    }
+
+    private static void Ensure(bool condition, string message)
+    {
+        if (!condition)
+        {
+            throw new InvalidOperationException(message);
+        }
+    }
+
+    private static async Task Settle(int rounds = 10)
+    {
+        for (var round = 0; round < rounds; round++)
+        {
+            await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+            await Task.Delay(30);
+        }
+    }
+}

@@ -1,0 +1,816 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using MatDesktop;
+using ThixPhoto.Controls;
+using ThixPhoto.Core.Business;
+using ThixPhoto.Core.Models;
+using ThixPhoto.Dialogs;
+
+namespace ThixPhoto.Pages;
+
+/// <summary>
+/// The photos of a view (all, favourites, edited, an album, a collection) as a grid: above it search, filters (stars, flag, colour), the order and the size of the
+/// tiles; at its right the panel with the information and the marks of the chosen photos (stars, favourite, colour, keywords, title, description) and the quick
+/// develop (presets, copy and paste); below it the actions. Keys as in Lightroom: 0–5 stars, P favourite, X rejected, U neither, 6–9 colours, Enter or D develops,
+/// Entf moves to the trash, Ctrl/Cmd+Shift+C/V copies and pastes the development, Ctrl/Cmd+[ and ] turn, Ctrl/Cmd+E exports.
+/// </summary>
+public sealed class PhotosPage : UserControl
+{
+    private static readonly string[] SortNames = ["Neueste zuerst", "Älteste zuerst", "Name", "Bewertung", "Zuletzt geändert"];
+
+    private readonly PageFrame _frame = new("Alle Fotos");
+    private readonly PhotoGrid _grid = new();
+    private readonly ListToolbar _toolbar = new("Fotos suchen (Name, Album, Stichwort, Kamera)");
+    private readonly ComboBox _ratingFilter;
+    private readonly ComboBox _flagFilter;
+    private readonly ComboBox _labelFilter;
+    private readonly ComboBox _sort;
+    private readonly Slider _size = new() { Minimum = AppSettings.MinThumbnailSize, Maximum = AppSettings.MaxThumbnailSize, Width = 140, VerticalAlignment = VerticalAlignment.Center };
+    private readonly ToggleButton _panelToggle = new() { Content = new MatIcon { Icon = "info", Size = 18 }, Padding = new Thickness(8, 4) };
+    private readonly Border _panelHost = new() { Width = 320, BorderThickness = new Thickness(1, 0, 0, 0), Margin = new Thickness(16, 0, 0, 0) };
+    private readonly ContentControl _gridHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+    private readonly TextBlock _selectionText = new() { VerticalAlignment = VerticalAlignment.Center };
+    private readonly DispatcherTimer _reloadTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly Button _develop = Ui.Button("sliders", "Entwickeln", "MatButton.Primary");
+    private readonly Button _export = Ui.Button("export", "Exportieren …");
+    private readonly Button _move = Ui.Button("folder", "Verschieben …");
+    private readonly Button _addToCollection = Ui.Button("layers", "Zu Sammlung …");
+    private readonly Button _removeFromCollection = Ui.Button("minus", "Aus Sammlung entfernen");
+    private readonly Button _trash = Ui.Button("trash", "In den Papierkorb", "MatButton.Danger");
+    private readonly InfoPanel _panel;
+    private PhotoQuery _query = new() { Scope = PhotoScope.All };
+    private bool _isLoading;
+    private int _loadVersion;
+    private DevelopSettings? _copied;
+    private Point? _dragStart;
+
+    public PhotosPage()
+    {
+        _panel = new InfoPanel(this);
+        _ratingFilter = _toolbar.AddChoice("Bewertung", ["Alle Bewertungen", "ab ★", "ab ★★", "ab ★★★", "ab ★★★★", "★★★★★"], 150);
+        _flagFilter = _toolbar.AddChoice("Markierung", ["Alle Markierungen", "Favoriten", "Abgelehnte", "Ohne Markierung"], 160);
+        _labelFilter = _toolbar.AddChoice("Farbe", ["Alle Farben", .. LabelColors.All.Select(LabelColors.Name)], 130);
+        _sort = _toolbar.AddChoice("Sortierung", SortNames, 160);
+        var sizeIcon = new MatIcon { Icon = "grid", Size = 16, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0) }.Use(MatIcon.ForegroundProperty, "Mat.TextMuted");
+        AutomationProperties.SetName(_size, "Größe der Vorschaubilder");
+        AutomationProperties.SetName(_panelToggle, "Informationen");
+        ToolTip.SetTip(_panelToggle, "Informationen ein- und ausblenden (I)");
+        _toolbar.Changed += (_, _) =>
+        {
+            if (!_isLoading)
+            {
+                _searchTimer.Stop();
+                _searchTimer.Start();
+            }
+        };
+        _searchTimer.Tick += (_, _) =>
+        {
+            _searchTimer.Stop();
+            Reload();
+        };
+        _reloadTimer.Tick += (_, _) =>
+        {
+            _reloadTimer.Stop();
+            Reload();
+        };
+
+        var settings = SettingsService.Get();
+        _size.Value = settings.ThumbnailSize;
+        _grid.TileSize = settings.ThumbnailSize;
+        _size.ValueChanged += (_, _) =>
+        {
+            _grid.TileSize = _size.Value;
+            if (!_isLoading)
+            {
+                SettingsService.Remember(current => current with { ThumbnailSize = (int)Math.Round(_size.Value) });
+            }
+        };
+        _panelToggle.IsChecked = settings.IsPanelOpen;
+        _panelHost.IsVisible = settings.IsPanelOpen;
+        _panelToggle.IsCheckedChanged += (_, _) =>
+        {
+            _panelHost.IsVisible = _panelToggle.IsChecked == true;
+            SettingsService.Remember(current => current with { IsPanelOpen = _panelToggle.IsChecked == true });
+        };
+
+        _panelHost.Use(Border.BorderBrushProperty, "Mat.Border");
+        _panelHost.Child = new ScrollViewer { Content = _panel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(18, 0, 6, 0) };
+        _grid.SelectionChanged += (_, _) => OnSelection();
+        _grid.Activated += (_, photo) => OpenDevelop(photo);
+        _grid.ContextMenu = BuildContextMenu();
+        _grid.AddHandler(PointerPressedEvent, (_, e) => _dragStart = e.GetCurrentPoint(_grid).Properties.IsLeftButtonPressed ? e.GetPosition(_grid) : null, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        _grid.AddHandler(PointerMovedEvent, OnGridPointerMoved, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        _grid.AddHandler(PointerReleasedEvent, (_, _) => _dragStart = null, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        body.Children.Add(_gridHost);
+        body.Children.Add(Ui.Cell(_panelHost, 0, 1));
+        _frame.SetToolbar(_toolbar);
+        _frame.Body = body;
+
+        _develop.Click += (_, _) =>
+        {
+            if (_grid.Current is { } photo)
+            {
+                OpenDevelop(photo);
+            }
+        };
+        _export.Click += async (_, _) => await ExportAsync();
+        _move.Click += async (_, _) => await MoveAsync();
+        _addToCollection.Click += async (_, _) => await AddToCollectionAsync();
+        _removeFromCollection.Click += async (_, _) => await RunAsync(() => CollectionService.RemoveAsync(_query.CollectionId, [.. _grid.SelectedIds]), "Aus der Sammlung entfernt.");
+        _trash.Click += async (_, _) => await TrashAsync();
+        ActionBar.SetSeparated(_trash, true);
+        _selectionText.Themed("MatText.Muted");
+        _frame.SetFooter(new ActionBar { Children = { _develop, _export, _move, _addToCollection, _removeFromCollection, _trash } }, _selectionText);
+
+        var import = Ui.Button("download", "Importieren …");
+        import.Click += (_, _) => Ui.MainOf(this)?.ShowImport();
+        _frame.AddHeaderButton(new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Children = { sizeIcon, _size } });
+        _frame.AddHeaderButton(_panelToggle);
+        _frame.AddHeaderButton(import);
+
+        Content = _frame;
+        KeyDown += OnKeyDown;
+        Ui.WhileShown(this, Subscribe, Unsubscribe, Reload);
+    }
+
+    public PhotoGrid Grid => _grid;
+
+    public PhotoQuery Query => _query;
+
+    internal InfoPanel Panel => _panel;
+
+    internal ListToolbar Toolbar => _toolbar;
+
+    public string TitleText => _frame.TitleText.Text ?? "";
+
+    /// <summary>Shows a view of the library (the filters stay, the search starts empty).</summary>
+    public void Show(PhotoScope scope, string albumPath = "", Guid collectionId = default)
+    {
+        _query = new PhotoQuery
+        {
+            Scope = scope,
+            AlbumPath = albumPath,
+            IncludeSubAlbums = scope == PhotoScope.Album && AlbumService.Find(albumPath) is null or { PhotoCount: 0 },
+            CollectionId = collectionId,
+            Sort = _query.Sort,
+        };
+        _isLoading = true;
+        _toolbar.SearchBox.Text = "";
+        _isLoading = false;
+        _grid.ClearSelection();
+        Reload();
+    }
+
+    /// <summary>Reads the view again (after a change of the library; keeps the chosen photos).</summary>
+    public void Reload()
+    {
+        if (LibraryService.Current is null)
+        {
+            ShowNoLibrary();
+            return;
+        }
+
+        var query = _query with { Filter = FilterFromToolbar(), Sort = (PhotoSort)Math.Max(0, _sort.SelectedIndex) };
+        var version = ++_loadVersion;
+        _ = Task.Run(() => CatalogService.Query(query)).ContinueWith(task =>
+        {
+            if (version != _loadVersion || task.IsFaulted)
+            {
+                return;
+            }
+
+            Ui.Post(() => Show(task.Result.Items));
+        }, TaskScheduler.Default);
+        ShowHeader();
+    }
+
+    /// <summary>After a change of marks: the tiles at once, the view (filters!) a moment later.</summary>
+    internal void Refresh(IReadOnlyCollection<long> ids)
+    {
+        _grid.Replace(CatalogService.FindMany(ids));
+        _reloadTimer.Stop();
+        _reloadTimer.Start();
+    }
+
+    internal void ShowMessage(string message, InfoSeverity severity) => _frame.Message.Show(message, severity);
+
+    private void Subscribe()
+    {
+        LibraryService.Changed += OnLibraryChanged;
+        LibraryService.CurrentChanged += OnLibraryChanged;
+    }
+
+    private void Unsubscribe()
+    {
+        LibraryService.Changed -= OnLibraryChanged;
+        LibraryService.CurrentChanged -= OnLibraryChanged;
+    }
+
+    private void OnLibraryChanged(object? sender, EventArgs e) => Ui.Post(() =>
+    {
+        _reloadTimer.Stop();
+        _reloadTimer.Start();
+    });
+
+    private PhotoFilter FilterFromToolbar() => new()
+    {
+        Search = _toolbar.SearchText,
+        MinRating = Math.Max(0, _ratingFilter.SelectedIndex),
+        Flag = _flagFilter.SelectedIndex switch { 1 => PhotoFlag.Pick, 2 => PhotoFlag.Reject, 3 => PhotoFlag.None, _ => null },
+        Label = _labelFilter.SelectedIndex > 0 ? LabelColors.All[_labelFilter.SelectedIndex - 1] : null,
+    };
+
+    private void ShowHeader()
+    {
+        var (title, subtitle) = _query.Scope switch
+        {
+            PhotoScope.Favorites => ("Favoriten", "Die Fotos mit dem Herz (P) – in Lightroom „markiert“."),
+            PhotoScope.Edited => ("Bearbeitet", "Fotos mit einer Entwicklung, einem Zuschnitt oder einer Drehung."),
+            PhotoScope.Rejected => ("Abgelehnt", "Fotos mit dem X – bereit für den Papierkorb."),
+            PhotoScope.Album => (Core.Files.LibraryLayout.NameOf(_query.AlbumPath), _query.AlbumPath),
+            PhotoScope.Collection => (CollectionService.Find(_query.CollectionId)?.Name ?? "Sammlung", CollectionService.Find(_query.CollectionId) is { } collection
+                ? collection.Description.Length > 0 ? collection.Description : collection.IsSmart ? "Intelligente Sammlung: zeigt jedes Foto, das ihren Regeln entspricht." : "Sammlung"
+                : ""),
+            _ => ("Alle Fotos", LibraryService.Current?.Name ?? ""),
+        };
+        _frame.TitleText.Text = title;
+        _frame.Subtitle = subtitle;
+        _removeFromCollection.IsVisible = _query.Scope == PhotoScope.Collection && CollectionService.Find(_query.CollectionId) is { IsSmart: false };
+    }
+
+    private void Show(IReadOnlyList<PhotoRecord> photos)
+    {
+        ShowHeader();
+        if (photos.Count == 0)
+        {
+            var filtered = !FilterFromToolbar().IsEmpty;
+            Button? action = null;
+            if (!filtered && _query.Scope is PhotoScope.All or PhotoScope.Album && LibraryService.CanWrite)
+            {
+                action = Ui.Button("download", "Fotos importieren", "MatButton.Primary");
+                action.Click += (_, _) => Ui.MainOf(this)?.ShowImport();
+            }
+
+            _gridHost.Content = new EmptyState("image", filtered ? "Keine Treffer" : "Hier sind noch keine Fotos",
+                filtered ? "Kein Foto passt zur Suche und den Filtern." : _query.Scope switch
+                {
+                    PhotoScope.Favorites => "Markiere Fotos mit dem Herz (Taste P), dann stehen sie hier.",
+                    PhotoScope.Edited => "Entwickelte Fotos stehen hier.",
+                    PhotoScope.Collection => "Ziehe Fotos auf die Sammlung in der Seitenleiste oder nutze „Zu Sammlung …“.",
+                    _ => "Importiere Fotos von einer Speicherkarte oder einem Ordner – oder lege sie in den Ordner der Bibliothek.",
+                }, action);
+            _grid.SetPhotos([]);
+        }
+        else
+        {
+            _gridHost.Content = _grid;
+            _grid.SetPhotos(photos);
+        }
+
+        var first = photos.Count > 0 ? photos.Min(photo => photo.TakenDate) : (DateTime?)null;
+        var last = photos.Count > 0 ? photos.Max(photo => photo.TakenDate) : (DateTime?)null;
+        if (_query.Scope == PhotoScope.All && first is { } from && last is { } to)
+        {
+            _frame.Subtitle = $"{LibraryService.Current?.Name} · {Formats.Count(photos.Count)} Fotos · {from.Year}–{to.Year}";
+        }
+
+        OnSelection();
+    }
+
+    private void ShowNoLibrary()
+    {
+        _frame.TitleText.Text = "Willkommen bei ThixPhoto";
+        _frame.Subtitle = "";
+        var create = Ui.Button("plus", "Bibliothek anlegen", "MatButton.Primary");
+        create.Click += (_, _) => Ui.MainOf(this)?.ShowLibraryForm(null);
+        _gridHost.Content = new EmptyState("image", "Noch keine Bibliothek",
+            "Eine Bibliothek ist ein Ordner mit Fotos – auf diesem Computer, auf der NAS (dann sehen alle Computer dieselbe Bibliothek) oder in MatPhoto. Die Alben sind Ordner, die du auch ohne ThixPhoto lesen kannst.",
+            create);
+        _grid.SetPhotos([]);
+        OnSelection();
+    }
+
+    private void OnSelection()
+    {
+        var count = _grid.SelectedIds.Count;
+        var canWrite = LibraryService.CanWrite;
+        _selectionText.Text = _grid.Photos.Count == 0 ? "" : count == 0 ? $"{Formats.Count(_grid.Photos.Count)} Fotos" : $"{Formats.Count(count)} von {Formats.Count(_grid.Photos.Count)} ausgewählt";
+        _develop.IsEnabled = _grid.Current is { Kind: MediaKind.Photo };
+        _export.IsEnabled = count > 0;
+        _move.IsEnabled = _addToCollection.IsEnabled = _removeFromCollection.IsEnabled = count > 0 && canWrite;
+        _trash.IsEnabled = count > 0 && canWrite && !AccessPolicy.IsDeleteDisabled;
+        _panel.Show(_grid.SelectedPhotos, _grid.Current);
+    }
+
+    private void OpenDevelop(PhotoRecord photo)
+    {
+        if (photo.Kind != MediaKind.Photo)
+        {
+            ShowMessage("Videos werden nicht entwickelt – öffne sie mit dem Player des Systems.", InfoSeverity.Info);
+            return;
+        }
+
+        Ui.MainOf(this)?.ShowDevelop(photo.Id, [.. _grid.Photos.Where(each => each.Kind == MediaKind.Photo)]);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------- actions
+
+    /// <summary>Runs a change of the business layer; its error shows above the grid.</summary>
+    internal async Task RunAsync(Func<Task> action, string? success = null)
+    {
+        _frame.Message.Hide();
+        var ids = _grid.SelectedIds.ToList();
+        try
+        {
+            await action();
+            if (success is not null)
+            {
+                ShowMessage(success, InfoSeverity.Success);
+            }
+        }
+        catch (BusinessException exception)
+        {
+            ShowMessage(exception.Message, InfoSeverity.Error);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Core.Platform.StorageException)
+        {
+            ShowMessage($"Das ging nicht: {exception.Message}", InfoSeverity.Error);
+        }
+
+        Refresh(ids);
+    }
+
+    internal Task ChangeMarksAsync(Func<IReadOnlyCollection<long>, Task> change)
+    {
+        var ids = _grid.SelectedIds.ToList();
+        return ids.Count == 0 ? Task.CompletedTask : RunAsync(() => change(ids));
+    }
+
+    private async Task ExportAsync()
+    {
+        if (_grid.SelectedIds.Count > 0 && Ui.WindowOf(this) is { } window)
+        {
+            await ExportDialog.ShowAsync(window, [.. _grid.SelectedPhotos.Select(photo => photo.Id)]);
+        }
+    }
+
+    private async Task MoveAsync()
+    {
+        var entries = AlbumService.List().Select(album => new ChoiceEntry(album.Path, "folder", album.Name, $"{album.Path} · {Formats.Count(album.PhotoCount)} Fotos")).ToList();
+        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), "In welches Album?", "Verschieben", entries) is { } path)
+        {
+            await MoveToAsync([.. _grid.SelectedIds], path);
+        }
+    }
+
+    internal async Task MoveToAsync(IReadOnlyList<long> ids, string albumPath)
+    {
+        await RunAsync(() => AlbumService.MovePhotosAsync(ids, albumPath), ids.Count == 1 ? $"1 Foto nach „{Core.Files.LibraryLayout.NameOf(albumPath)}“ verschoben." : $"{ids.Count} Fotos nach „{Core.Files.LibraryLayout.NameOf(albumPath)}“ verschoben.");
+        Reload();
+    }
+
+    private async Task AddToCollectionAsync()
+    {
+        var entries = CollectionService.List().Where(collection => !collection.IsSmart)
+            .Select(collection => new ChoiceEntry(collection.Id.ToString("D"), "layers", collection.Name, $"{Formats.Count(collection.Items.Count)} Fotos")).ToList();
+        if (entries.Count == 0)
+        {
+            ShowMessage("Es gibt noch keine Sammlung – lege eine mit + neben „Sammlungen“ an.", InfoSeverity.Info);
+            return;
+        }
+
+        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), "Zu welcher Sammlung?", "Hinzufügen", entries) is { } key && Guid.TryParse(key, out var id))
+        {
+            await RunAsync(() => CollectionService.AddAsync(id, [.. _grid.SelectedIds]), $"Zu „{CollectionService.Find(id)?.Name}“ hinzugefügt.");
+        }
+    }
+
+    private async Task TrashAsync()
+    {
+        var count = _grid.SelectedIds.Count;
+        if (count == 0 || !await ConfirmDialog.AskAsync(Ui.WindowOf(this), count == 1 ? "Foto in den Papierkorb?" : $"{count} Fotos in den Papierkorb?",
+                "Die Dateien kommen in den Papierkorb der Bibliothek (Ordner .thixphoto/trash) – von dort holst du sie zurück, bis er geleert wird. Andere Computer sehen das sofort.",
+                "In den Papierkorb", isDestructive: true))
+        {
+            return;
+        }
+
+        await RunAsync(() => TrashService.TrashPhotosAsync([.. _grid.SelectedIds]), count == 1 ? "1 Foto ist im Papierkorb." : $"{count} Fotos sind im Papierkorb.");
+        Reload();
+    }
+
+    internal void CopyDevelop()
+    {
+        if (_grid.Current is { } photo)
+        {
+            _copied = DevelopService.Get(photo.Id);
+            ShowMessage("Die Entwicklung ist kopiert (ohne Zuschnitt und Drehung) – mit Strg+Umschalt+V auf andere Fotos übertragen.", InfoSeverity.Info);
+            _panel.Show(_grid.SelectedPhotos, _grid.Current);
+        }
+    }
+
+    internal bool HasCopiedDevelop => _copied is not null;
+
+    internal Task PasteDevelopAsync() => _copied is { } copied ? ChangeMarksAsync(ids => DevelopService.PasteAsync(ids, copied)) : Task.CompletedTask;
+
+    private ContextMenu BuildContextMenu()
+    {
+        MenuItem Item(string text, string icon, Action action, string? key = null)
+        {
+            var item = new MenuItem { Header = text, Icon = new MatIcon { Icon = icon, Size = 16 }, InputGesture = key is null ? null : KeyGesture.Parse(key) };
+            item.Click += (_, _) => action();
+            return item;
+        }
+
+        var command = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
+        var menu = new ContextMenu();
+        menu.Items.Add(Item("Entwickeln", "sliders", () =>
+        {
+            if (_grid.Current is { } photo)
+            {
+                OpenDevelop(photo);
+            }
+        }, "Enter"));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Favorit", "heart", () => _ = ChangeMarksAsync(ids => CatalogService.SetFlagAsync(ids, PhotoFlag.Pick)), "P"));
+        menu.Items.Add(Item("Ablehnen", "x-circle", () => _ = ChangeMarksAsync(ids => CatalogService.SetFlagAsync(ids, PhotoFlag.Reject)), "X"));
+        menu.Items.Add(Item("Markierung aufheben", "circle", () => _ = ChangeMarksAsync(ids => CatalogService.SetFlagAsync(ids, PhotoFlag.None)), "U"));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Entwicklung kopieren", "copy", CopyDevelop, $"{command}+Shift+C"));
+        menu.Items.Add(Item("Entwicklung einfügen", "paste", () => _ = PasteDevelopAsync(), $"{command}+Shift+V"));
+        menu.Items.Add(Item("Entwicklung zurücksetzen", "restore", () => _ = ChangeMarksAsync(ids => DevelopService.ResetAsync(ids))));
+        menu.Items.Add(Item("Nach links drehen", "undo", () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, -1)), $"{command}+OemOpenBrackets"));
+        menu.Items.Add(Item("Nach rechts drehen", "redo", () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, 1)), $"{command}+OemCloseBrackets"));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("Exportieren …", "export", () => _ = ExportAsync(), $"{command}+E"));
+        menu.Items.Add(Item("In Album verschieben …", "folder", () => _ = MoveAsync()));
+        menu.Items.Add(Item("Zu Sammlung hinzufügen …", "layers", () => _ = AddToCollectionAsync()));
+        menu.Items.Add(Item("Im Ordner zeigen", "folder-open", ShowInFolder));
+        menu.Items.Add(new Separator());
+        menu.Items.Add(Item("In den Papierkorb", "trash", () => _ = TrashAsync(), "Delete"));
+        menu.Opening += (_, _) =>
+        {
+            var canWrite = LibraryService.CanWrite && _grid.SelectedIds.Count > 0;
+            foreach (var item in menu.Items.OfType<MenuItem>())
+            {
+                item.IsEnabled = _grid.SelectedIds.Count > 0 && (canWrite || item.Header is "Exportieren …" or "Im Ordner zeigen" or "Entwicklung kopieren");
+            }
+        };
+        return menu;
+    }
+
+    private void ShowInFolder()
+    {
+        if (_grid.Current is { } photo && LibraryService.CurrentRoot is { } root)
+        {
+            var path = Path.Combine(root, photo.Path.Replace('/', Path.DirectorySeparatorChar));
+            Ui.OpenExternal(Path.GetDirectoryName(path) ?? root);
+        }
+    }
+
+    private async void OnGridPointerMoved(object? sender, PointerEventArgs e)
+    {
+        if (_dragStart is not { } start || _grid.SelectedIds.Count == 0 || !LibraryService.CanWrite)
+        {
+            return;
+        }
+
+        var position = e.GetPosition(_grid);
+        if (Math.Abs(position.X - start.X) < 8 && Math.Abs(position.Y - start.Y) < 8)
+        {
+            return;
+        }
+
+        _dragStart = null;
+        var data = new DataTransfer();
+        data.Add(DataTransferItem.Create(PhotoSidebar.PhotoIdsFormat, string.Join(',', _grid.SelectedIds)));
+        await DragDrop.DoDragDropAsync(e, data, DragDropEffects.Move | DragDropEffects.Copy);
+    }
+
+    private void OnKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Source is TextBox || _grid.Photos.Count == 0)
+        {
+            return;
+        }
+
+        var command = e.KeyModifiers.HasFlag(Ui.CommandKey.Modifier);
+        var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+        Func<IReadOnlyCollection<long>, Task>? change = e.Key switch
+        {
+            >= Key.D0 and <= Key.D5 when !command => ids => CatalogService.SetRatingAsync(ids, e.Key - Key.D0),
+            >= Key.NumPad0 and <= Key.NumPad5 when !command => ids => CatalogService.SetRatingAsync(ids, e.Key - Key.NumPad0),
+            Key.D6 when !command => ids => CatalogService.SetLabelAsync(ids, ColorLabel.Red),
+            Key.D7 when !command => ids => CatalogService.SetLabelAsync(ids, ColorLabel.Yellow),
+            Key.D8 when !command => ids => CatalogService.SetLabelAsync(ids, ColorLabel.Green),
+            Key.D9 when !command => ids => CatalogService.SetLabelAsync(ids, ColorLabel.Blue),
+            Key.P when !command => ids => CatalogService.SetFlagAsync(ids, PhotoFlag.Pick),
+            Key.X when !command => ids => CatalogService.SetFlagAsync(ids, PhotoFlag.Reject),
+            Key.U when !command => ids => CatalogService.SetFlagAsync(ids, PhotoFlag.None),
+            Key.OemOpenBrackets when command => ids => DevelopService.RotateAsync(ids, -1),
+            Key.OemCloseBrackets when command => ids => DevelopService.RotateAsync(ids, 1),
+            _ => null,
+        };
+        if (change is not null)
+        {
+            e.Handled = true;
+            if (LibraryService.CanWrite)
+            {
+                _ = ChangeMarksAsync(change);
+            }
+
+            return;
+        }
+
+        switch (e.Key)
+        {
+            case Key.D when !command && _grid.Current is { } photo:
+                e.Handled = true;
+                OpenDevelop(photo);
+                break;
+            case Key.I when !command:
+                e.Handled = true;
+                _panelToggle.IsChecked = _panelToggle.IsChecked != true;
+                break;
+            case Key.C when command && shift:
+                e.Handled = true;
+                CopyDevelop();
+                break;
+            case Key.V when command && shift && LibraryService.CanWrite:
+                e.Handled = true;
+                _ = PasteDevelopAsync();
+                break;
+            case Key.E when command:
+                e.Handled = true;
+                _ = ExportAsync();
+                break;
+            case Key.Delete or Key.Back when _trash.IsEnabled:
+                e.Handled = true;
+                _ = TrashAsync();
+                break;
+        }
+    }
+}
+
+/// <summary>
+/// The panel at the right of the grid: what the current photo is (name, date, camera, exposure, place, album), the marks of the chosen photos (a change applies to
+/// all of them), the keywords, title and description, and the quick develop (a preset, copy and paste, reset).
+/// </summary>
+internal sealed class InfoPanel : StackPanel
+{
+    private readonly PhotosPage _page;
+    private readonly Image _preview = new() { Stretch = Stretch.Uniform, MaxHeight = 200 };
+    private readonly TextBlock _name = new() { FontWeight = FontWeight.SemiBold, FontSize = MatTokens.Type.FsLg, TextTrimming = TextTrimming.CharacterEllipsis };
+    private readonly TextBlock _facts = new() { TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
+    private readonly RatingStars _rating = new();
+    private readonly FlagButtons _flag = new();
+    private readonly LabelPicker _label = new();
+    private readonly KeywordEditor _keywords = new();
+    private readonly TextBox _title = new() { Watermark = "Titel" };
+    private readonly TextBox _caption = new() { Watermark = "Beschreibung", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 64 };
+    private readonly ComboBox _preset = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "Vorgabe anwenden …" };
+    private readonly Button _paste = Ui.Button("paste", "Einfügen");
+    private readonly StackPanel _editors = new() { Spacing = 8 };
+    private readonly TextBlock _empty = new() { Text = "Wähle ein Foto, um es hier zu sehen und zu bewerten.", TextWrapping = TextWrapping.Wrap };
+    private IReadOnlyList<PhotoRecord> _photos = [];
+    private PhotoRecord? _current;
+    private bool _isShowing;
+    private CancellationTokenSource? _loading;
+
+    public InfoPanel(PhotosPage page)
+    {
+        _page = page;
+        Spacing = 10;
+        Margin = new Thickness(0, 0, 0, 20);
+        _empty.Themed("MatText.Muted");
+        _facts.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+        _facts.FontSize = MatTokens.Type.FsSm;
+        AutomationProperties.SetName(_title, "Titel");
+        AutomationProperties.SetName(_caption, "Beschreibung");
+        AutomationProperties.SetName(_preset, "Vorgabe anwenden");
+        var previewFrame = new Border { Child = _preview, CornerRadius = new CornerRadius(10), ClipToBounds = true, Padding = new Thickness(8) };
+        previewFrame.Use(Border.BackgroundProperty, "Mat.Surface2");
+
+        _rating.Changed += (_, rating) => _ = _page.ChangeMarksAsync(ids => CatalogService.SetRatingAsync(ids, rating));
+        _flag.Changed += (_, flag) => _ = _page.ChangeMarksAsync(ids => CatalogService.SetFlagAsync(ids, flag));
+        _label.Changed += (_, label) => _ = _page.ChangeMarksAsync(ids => CatalogService.SetLabelAsync(ids, label));
+        _keywords.Added += (_, keyword) => _ = _page.ChangeMarksAsync(ids => CatalogService.AddKeywordAsync(ids, keyword));
+        _keywords.Removed += (_, keyword) => _ = _page.ChangeMarksAsync(ids => CatalogService.RemoveKeywordAsync(ids, keyword));
+        _title.LostFocus += (_, _) => SaveText();
+        _caption.LostFocus += (_, _) => SaveText();
+        _title.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter)
+            {
+                e.Handled = true;
+                SaveText();
+            }
+        };
+        _preset.SelectionChanged += (_, _) =>
+        {
+            if (_isShowing || _preset.SelectedIndex < 0)
+            {
+                return;
+            }
+
+            var preset = PresetService.ListDevelop()[_preset.SelectedIndex];
+            _ = _page.ChangeMarksAsync(ids => DevelopService.ApplyPresetAsync(ids, preset.Id));
+            Dispatcher.UIThread.Post(() =>
+            {
+                _isShowing = true;
+                _preset.SelectedIndex = -1;
+                _isShowing = false;
+            });
+        };
+        var copy = Ui.Button("copy", "Kopieren");
+        copy.Click += (_, _) => _page.CopyDevelop();
+        _paste.Click += (_, _) => _ = _page.PasteDevelopAsync();
+        var reset = Ui.Button("restore", "Zurücksetzen");
+        reset.Click += (_, _) => _ = _page.ChangeMarksAsync(ids => DevelopService.ResetAsync(ids));
+
+        _editors.Children.Add(Section("Bewertung"));
+        _editors.Children.Add(_rating);
+        _editors.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Margin = new Thickness(0, 4, 0, 0), Children = { _flag, _label } });
+        _editors.Children.Add(Section("Stichwörter"));
+        _editors.Children.Add(_keywords);
+        _editors.Children.Add(Section("Titel und Beschreibung"));
+        _editors.Children.Add(_title);
+        _editors.Children.Add(_caption);
+        _editors.Children.Add(Section("Schnellentwicklung"));
+        _editors.Children.Add(_preset);
+        _editors.Children.Add(new WrapPanel { Children = { Spaced(copy), Spaced(_paste), Spaced(reset) } });
+
+        Children.Add(previewFrame);
+        Children.Add(_name);
+        Children.Add(_facts);
+        Children.Add(_empty);
+        Children.Add(_editors);
+    }
+
+    internal RatingStars Rating => _rating;
+
+    internal KeywordEditor Keywords => _keywords;
+
+    internal TextBox TitleBox => _title;
+
+    public void Show(IReadOnlyList<PhotoRecord> photos, PhotoRecord? current)
+    {
+        _isShowing = true;
+        try
+        {
+            var changedPhoto = !ReferenceEquals(current, _current);
+            _photos = photos;
+            _current = current is not null && photos.Any(photo => photo.Id == current.Id) ? current : photos.FirstOrDefault();
+            var hasPhoto = _current is not null;
+            _empty.IsVisible = !hasPhoto;
+            _editors.IsVisible = _name.IsVisible = _facts.IsVisible = hasPhoto;
+            ((Control)Children[0]).IsVisible = hasPhoto;
+            if (_current is not { } photo)
+            {
+                return;
+            }
+
+            var canWrite = LibraryService.CanWrite;
+            _editors.IsEnabled = canWrite;
+            _name.Text = photos.Count > 1 ? $"{Formats.Count(photos.Count)} Fotos ausgewählt" : photo.FileName;
+            _facts.Text = Facts(photo, photos.Count);
+            var marks = photos.Select(each => each.Marks).ToList();
+            _rating.Rating = marks.All(each => each.Rating == marks[0].Rating) ? marks[0].Rating : 0;
+            _flag.Flag = marks.All(each => each.Flag == marks[0].Flag) ? marks[0].Flag : PhotoFlag.None;
+            _label.Label = marks.All(each => each.Label == marks[0].Label) ? marks[0].Label : ColorLabel.None;
+            var keywords = marks.SelectMany(each => each.Keywords).Distinct(StringComparer.Ordinal).OrderBy(keyword => keyword, StringComparer.CurrentCultureIgnoreCase);
+            _keywords.Show(keywords, CatalogService.Keywords().Select(entry => entry.Keyword));
+            if (!_title.IsFocused)
+            {
+                _title.Text = marks.All(each => each.Title == marks[0].Title) ? marks[0].Title : "";
+            }
+
+            if (!_caption.IsFocused)
+            {
+                _caption.Text = marks.All(each => each.Caption == marks[0].Caption) ? marks[0].Caption : "";
+            }
+
+            _title.Watermark = marks.All(each => each.Title == marks[0].Title) ? "Titel" : "(verschiedene)";
+            _preset.ItemsSource = PresetService.ListDevelop().Select(preset => preset.Group.Length > 0 ? $"{preset.Group} › {preset.Name}" : preset.Name).ToList();
+            _paste.IsEnabled = _page.HasCopiedDevelop;
+            if (changedPhoto || _preview.Source is null)
+            {
+                LoadPreview(photo);
+            }
+        }
+        finally
+        {
+            _isShowing = false;
+        }
+    }
+
+    private async void LoadPreview(PhotoRecord photo)
+    {
+        _loading?.Cancel();
+        var loading = _loading = new CancellationTokenSource();
+        _preview.Source = PhotoImages.Cached(photo);
+        try
+        {
+            var bitmap = await PhotoImages.ThumbnailAsync(photo, loading.Token);
+            if (!loading.IsCancellationRequested)
+            {
+                _preview.Source = bitmap;
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // another photo
+        }
+    }
+
+    private void SaveText()
+    {
+        if (_isShowing || _photos.Count == 0)
+        {
+            return;
+        }
+
+        var title = (_title.Text ?? "").Trim();
+        var caption = (_caption.Text ?? "").Trim();
+        var marks = _photos.Select(photo => photo.Marks).ToList();
+        var titleChanged = marks.Any(each => each.Title != title) && (title.Length > 0 || marks.All(each => each.Title == marks[0].Title));
+        var captionChanged = marks.Any(each => each.Caption != caption) && (caption.Length > 0 || marks.All(each => each.Caption == marks[0].Caption));
+        if (!titleChanged && !captionChanged)
+        {
+            return;
+        }
+
+        _ = _page.ChangeMarksAsync(ids => CatalogService.ChangeMarksAsync(ids, current => current with
+        {
+            Title = titleChanged ? title : current.Title,
+            Caption = captionChanged ? caption : current.Caption,
+        }));
+    }
+
+    private static string Facts(PhotoRecord photo, int count)
+    {
+        var lines = new List<string> { photo.TakenDate.ToString("dddd, d. MMMM yyyy, HH:mm", Formats.German) };
+        if (photo.Camera.Length > 0)
+        {
+            lines.Add(photo.LensModel is { Length: > 0 } lens ? $"{photo.Camera} · {lens}" : photo.Camera);
+        }
+
+        var exposure = new List<string>();
+        if (photo.FNumber is { } f)
+        {
+            exposure.Add($"f/{f.ToString("0.#", Formats.German)}");
+        }
+
+        if (photo.ExposureTime is { } time && time > 0)
+        {
+            exposure.Add(time >= 1 ? $"{time.ToString("0.#", Formats.German)} s" : $"1/{Math.Round(1 / time)} s");
+        }
+
+        if (photo.Iso is { } iso)
+        {
+            exposure.Add($"ISO {iso}");
+        }
+
+        if (photo.FocalLength is { } focal)
+        {
+            exposure.Add($"{focal.ToString("0", Formats.German)} mm");
+        }
+
+        if (exposure.Count > 0)
+        {
+            lines.Add(string.Join(" · ", exposure));
+        }
+
+        var size = photo.Width > 0 ? $"{photo.Width} × {photo.Height} · {Formats.Bytes(photo.Size)}" : Formats.Bytes(photo.Size);
+        lines.Add(photo.IsRaw ? $"RAW · {size}" : size);
+        if (photo.Latitude is { } latitude && photo.Longitude is { } longitude)
+        {
+            lines.Add($"Ort {latitude.ToString("0.0000", Formats.German)}, {longitude.ToString("0.0000", Formats.German)}");
+        }
+
+        lines.Add(photo.AlbumPath.Length > 0 ? $"Album {photo.AlbumPath}" : "Ohne Album (Wurzel der Bibliothek)");
+        if (count > 1)
+        {
+            lines.Insert(0, $"Zuletzt gewählt: {photo.FileName}");
+        }
+
+        return string.Join('\n', lines);
+    }
+
+    private static TextBlock Section(string title) => new TextBlock { Text = title, Margin = new Thickness(0, 10, 0, 0) }.Themed("MatText.FieldLabel");
+
+    private static Control Spaced(Control control)
+    {
+        control.Margin = new Thickness(0, 0, 8, 8);
+        return control;
+    }
+}

@@ -1,0 +1,86 @@
+using ThixPhoto.Core.Infrastructure;
+using ThixPhoto.Core.Models;
+using ThixPhoto.Core.Sources;
+
+namespace ThixPhoto.Core.Business;
+
+/// <summary>The library that is open: its definition, where its photos are (the source), its index on this computer and its collections.</summary>
+internal sealed class LibrarySession : IDisposable
+{
+    private readonly CancellationTokenSource _stop = new();
+    private readonly Lock _collectionsGate = new();
+    private readonly SemaphoreSlim _marksGate = new(1, 1);
+    private IReadOnlyList<PhotoCollection> _collections = [];
+    private long _collectionsVersion;
+
+    public LibrarySession(Library library, IPhotoSource source)
+    {
+        Library = library;
+        Source = source;
+        Store = new CatalogStore(Path.Combine(AppPaths.LibraryDirectory(library.Id), "index.db"));
+    }
+
+    public Library Library { get; }
+
+    public IPhotoSource Source { get; }
+
+    public CatalogStore Store { get; }
+
+    public CancellationToken Stopping => _stop.Token;
+
+    public IReadOnlyList<PhotoCollection> Collections => Volatile.Read(ref _collections);
+
+    /// <summary>
+    /// Reads the collections of the library again (after a scan or a change of another computer). A change made here while it read wins: what was read before
+    /// it is older than what this computer just wrote.
+    /// </summary>
+    public async Task ReloadCollectionsAsync(CancellationToken cancellationToken)
+    {
+        var version = Volatile.Read(ref _collectionsVersion);
+        var collections = await Source.LoadCollectionsAsync(cancellationToken);
+        lock (_collectionsGate)
+        {
+            if (_collectionsVersion == version)
+            {
+                _collections = collections;
+            }
+        }
+    }
+
+    public void SetCollections(IReadOnlyList<PhotoCollection> collections)
+    {
+        lock (_collectionsGate)
+        {
+            _collections = collections;
+            _collectionsVersion++;
+        }
+    }
+
+    /// <summary>
+    /// Runs one change of marks or development after the other: each reads what the one before wrote (three quick keys – 3, P, 9 – must give three stars,
+    /// a heart and blue, not only the last of them).
+    /// </summary>
+    public async Task<T> ChangeOneByOneAsync<T>(Func<Task<T>> change, CancellationToken cancellationToken)
+    {
+        await _marksGate.WaitAsync(cancellationToken);
+        try
+        {
+            return await change();
+        }
+        finally
+        {
+            _marksGate.Release();
+        }
+    }
+
+    /// <summary>Changes are allowed (checked by every service before it writes).</summary>
+    public void EnsureWritable() => AccessPolicy.EnsureLibraryWritable(Source.CanWrite, Library.Name);
+
+    public void Dispose()
+    {
+        _stop.Cancel();
+        Source.Dispose();
+        Store.Dispose();
+        _stop.Dispose();
+    }
+}

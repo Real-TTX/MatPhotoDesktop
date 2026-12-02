@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ThixPhoto.Core/ThixPhoto.Core.csproj" />
+    <Project Path="src/ThixPhoto/ThixPhoto.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/ThixPhoto.Tests/ThixPhoto.Tests.csproj" />
+    <Project Path="tests/ThixPhoto.UiTests/ThixPhoto.UiTests.csproj" />
+  </Folder>
+</Solution>

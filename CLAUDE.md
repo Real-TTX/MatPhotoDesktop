@@ -1,0 +1,98 @@
+# CLAUDE.md
+
+Guidance for working in this repository. Keep it in sync with the code: update it whenever architecture, interfaces or conventions change.
+
+## What ThixPhoto is
+
+A **photo library and editor** for **Windows and macOS** (desktop app with a window and a tray / menu bar icon) – an alternative to
+Adobe Lightroom without a catalog only one computer can read. A **library** is a folder of human-readable album folders
+(`2024/2024.07.14 Sommer am See`) with an **XMP sidecar** beside each photo (rating, flag, colour label, keywords, title, caption,
+non-destructive development) and `.thixphoto/` (manifest, collections, per-device journals, shared thumbnails, trash) –
+[docs/FORMAT.md](docs/FORMAT.md). A library lives in a **folder** here, on an **SMB share** (several computers open the same NAS
+library at once) or in **MatPhoto** (its app API: [docs/MATPHOTO-API.md](docs/MATPHOTO-API.md)). **ThixCloud** = MatCloud
+(sibling repository `../MatCloud`, app id `photo`, the general sync) keeps libraries (never passwords or tokens) and presets the same on
+every device. UI language German; code, comments and identifiers English.
+
+Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop** (the desktop toolkit of MatDesign), SQLite
+(Microsoft.Data.Sqlite), **SkiaSharp 2.88** (decode, develop, encode – use the 2.88 APIs), **Magick.NET-Q8** (HEIC, TIFF, RAW via
+LibRaw, EXIF writing), **MetadataExtractor** (EXIF, XMP, QuickTime). The scaffolding (setup, updates, autostart, tray, self test,
+snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY, SETUP.
+
+## Build / run / test
+
+- `dotnet build ThixPhoto.slnx` – expected: 0 warnings, 0 errors. On Windows the projects target `net10.0-windows10.0.19041.0`,
+  elsewhere `net10.0` (`DesktopTargetFramework` in `Directory.Build.props`).
+- `dotnet test ThixPhoto.slnx`:
+  - `tests/ThixPhoto.Tests` (no UI): the format (`FormatTests`: album names, XMP round trip incl. foreign properties and Adobe-named
+    sidecars, journals, media types), folder libraries (`LibraryTests`: read, search, marks into XMP + journal, **two computers on one
+    share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, import, export, policies), the develop
+    engine (`DevelopTests`), MatPhoto against `FakeMatPhoto` (`MatPhotoTests`), ThixCloud against `FakeCloud` (`CloudSyncTests`),
+    setup/autostart/updates (`PlatformTests`). No internet, no accounts.
+  - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
+    view writing sliders, album form, smart collection, every page light/dark).
+  Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`). `SamplePhotos` (Core) draws 17 photos in five
+  albums with EXIF (dates, cameras, places) and marks/developments: tests, self test and snapshots use it.
+- **Snapshots:** `dotnet run --project src/ThixPhoto -- --snapshot docs/images` draws every window headless (light, dark) from the
+  sample library "Familienfotos" (+ a NAS and a MatPhoto library that stay closed, two collections) with pinned clock 12.11.2026 14:32,
+  version 1.0.0, computer ANNA-PC: `setup-*`, `main-{photos,album,favorites,develop,albums,album-form,collections,collection-form,import,
+  libraries,library-form,library-connection,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`,
+  `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`).
+- `ThixPhoto.exe --self-test <report>` checks the published (trimmed) program (JSON, SQLite, Skia, Magick, EXIF, XMP, develop,
+  export, token store, shortcuts, every window); CI runs it after every Windows publish.
+- **The MatCloud contract** (`src/ThixPhoto.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again
+  with `node ../MatCloud/tools/contract-copy.js src/ThixPhoto.Core`. Sync collection names must match `^[a-z0-9][a-z0-9._-]*$`
+  (`libraries`, `develop-presets`, `export-presets`).
+- **MatDesktop** (`src/ThixPhoto/MatDesktop/`) is a COPY from MatDesign: never edit it here (the sidebar is our own
+  `Controls/PhotoSidebar` built from `MatNavItem`s because `MatNav` has no tree).
+- Icons: `cd tools && npm install && node logo.js && node render-icons.js` renders `branding/*.svg` into `branding/png` and
+  `src/ThixPhoto/Assets` (accent `#B81F8A`, the same orchid MatPhoto wears).
+- `THIXPHOTO_DATA_DIR=<folder>` runs an own instance with its own data (and its own device id: a second "computer").
+- `scripts/package-macos.sh` builds `ThixPhoto.app`, the update zip and the dmg.
+
+## Map
+
+```
+src/ThixPhoto.Core     (no UI) models, business layer (static classes), library format, imaging, sources, infrastructure, native code
+  MatCloud/            COPY of MatCloud's contract (CloudApps.Photo, general sync, sign-in, CloudHandoff)
+  Models/              Photo (PhotoRecord, PhotoMarks, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Develop (DevelopSettings,
+                       DevelopPreset, ExportPreset), Query (PhotoQuery, PhotoScope, PhotoFilter, PhotoSort, PhotoCollection), Library,
+                       Import, Trash, AppSettings, SyncState, InstallerConfig, BusinessException
+  Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, XmpSidecar (read/update/write, keeps foreign
+                       properties), LibraryJournal (own file per device, whole lines only), LibraryFiles (manifest, collections JSON)
+  Imaging/             ImageDecoder (Skia, else Magick; RAW: embedded preview, else LibRaw), MetadataReader, DevelopEngine (geometry →
+                       white balance/exposure → tone curve → colour → vignette → clarity → sharpening; histogram), ImageEncoder,
+                       ThumbnailCache
+  Sources/             IPhotoSource (the contract of a library), FolderSource (folder and SMB share: scan with sidecar stamps,
+                       journals, albums, trash, import, collections), MatPhotoClient + MatPhotoSource (the app API)
+  Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state), CatalogStore (index.db per library: the index –
+                       a cache, rebuilt from the files), AppPaths, AppInfo, SettingsStore, TokenStore (DPAPI / Keychain), CloudClient, Log
+  Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
+  Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min,
+                       PollAsync, MatPhoto sign-in), LibrarySession (the open library; ChangeOneByOneAsync serialises marks changes),
+                       CatalogService (query, marks) + TrashService, AlbumService, CollectionService, DevelopService, ThumbnailService,
+                       PresetService, ImportService, ExportService, SettingsService, AccessPolicy, CloudSyncService + CloudSyncItems,
+                       UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database
+src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (title bar with the library chooser,
+                       PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel, DevelopPage, AlbumPages, CollectionPages,
+                       LibraryPages, PresetPages, ImportPage, TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
+                       rows), PhotoSidebar, PageFrame, EntryList, DataTable, ListToolbar, Pager, ActionBar, DevelopPanel, MarkEditors,
+                       PhotoImages, …), Dialogs/ (ChooseDialog, ExportDialog, ConfirmDialog, FolderPicker), Tray/, Setup/, SelfTest, Snapshot
+tests/                 ThixPhoto.Tests, ThixPhoto.UiTests
+docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what MatPhoto provides), images/ (snapshots)
+```
+
+## Rules
+
+- **The files are the truth.** The index (`CatalogStore`) is a cache per computer; never put a database on the share. Every write to a
+  library goes through `IPhotoSource` (sidecar atomically, then a journal line of THIS device), then the index.
+- Business layer: **static classes** only; no SQL / DbContext / file I/O in models or UI; **every permission and policy check in the
+  business layer** (`AccessPolicy`, `LibrarySession.EnsureWritable`), the UI only hides what is not allowed.
+- Names say what things are; avoid needless nesting; Microsoft C# conventions; `BusinessException(message, field)` for errors a person
+  can fix (the UI shows it at the field via `FormFields`).
+- UI: CRUD = list page (toolbar with search/filter/sort above, actions below left from positive to negative with delete separated,
+  pagination below right) + form page (Speichern, Zurück, gap, Löschen); tabs for areas; only the fields that matter show; icons from
+  the MatDesktop sprite; colours only from MatDesktop resources (`Use(...)`), except the fixed colour-label colours (`LabelColors`).
+  About opens from the version at the foot of the menu. No command palette.
+- Versioning: release `<major>.<minor>.<build>-<date>` (main), nightly `nightly-<build>-<date>` (dev), local `local-<date>`.
+- Git: branches `main` (release) and `dev` (nightly). Commits only under the owner's name – no co-author trailers, no assistant
+  names in commits, PRs or branch names.

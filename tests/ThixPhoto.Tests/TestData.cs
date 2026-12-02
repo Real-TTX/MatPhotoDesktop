@@ -1,0 +1,107 @@
+using MatCloud.Contract;
+using ThixPhoto.Core.Business;
+using ThixPhoto.Core.Infrastructure;
+using ThixPhoto.Core.Models;
+using ThixPhoto.Core.Platform;
+using ThixPhoto.Core.Sources;
+
+[assembly: CollectionBehavior(DisableTestParallelization = true)]
+
+namespace ThixPhoto.Tests;
+
+/// <summary>
+/// Every test gets its own data folder (one per "computer"), no libraries, a token store in memory and no machine policies. Nothing a test does touches the real
+/// data, settings, Keychain or registry, and no file is opened, shown or moved to the trash by the system.
+/// </summary>
+internal sealed class TestData : IDisposable
+{
+    public TestData()
+    {
+        Folder = Path.Combine(Path.GetTempPath(), "thixphoto-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(Folder);
+        Database.Close();
+        TokenStore.UseMemoryForTests(true);
+        CloudHandoff.Folder = Path.Combine(Folder, "handoff"); // never the sign-in a real ThixLauncher left
+        AccessPolicy.UsePolicyReaderForTests(_ => false);
+        CloudClient.HandlerForTests = null;
+        MatPhotoClient.HandlerFactory = () => null;
+        FileSystemActions.ForTests = (action, path) => Actions.Add((action, path));
+        CloudSyncService.ResetForTests();
+        UseComputer("anna-pc");
+    }
+
+    public string Folder { get; }
+
+    /// <summary>What the system would have done (open, reveal, trash) with which path.</summary>
+    public List<(string Action, string Path)> Actions { get; } = [];
+
+    /// <summary>
+    /// Switches to another computer: its own data folder (settings, device id, the list of libraries, the indexes), the open library closed. Libraries in
+    /// <see cref="Folder"/> stay where they are – as a NAS would.
+    /// </summary>
+    public void UseComputer(string name)
+    {
+        Database.Close();
+        ThumbnailService.ClearMemory();
+        AppPaths.UseDirectoryForTests(Path.Combine(Folder, "computers", name));
+        SettingsStore.Reset();
+        SettingsService.Update(settings => settings with { WatchIntervalSeconds = 3600, ScanOnStart = false });
+    }
+
+    /// <summary>The drawn sample photos in a folder of the test (17 photos in five albums, some marked and developed).</summary>
+    public string Samples(string name = "Bibliothek", int width = 480)
+    {
+        var folder = Path.Combine(Folder, name);
+        SamplePhotos.Write(folder, width);
+        return folder;
+    }
+
+    /// <summary>Creates a folder library on <paramref name="folder"/> on this computer, opens it and reads it.</summary>
+    public static async Task<Library> OpenFolderAsync(string folder, string name = "Familienfotos")
+    {
+        var library = LibraryService.Save(new LibraryInput { Name = name, Kind = LibraryKind.Folder, FolderPath = folder });
+        await LibraryService.OpenAsync(library.Id);
+        await LibraryService.ScanAsync();
+        return library;
+    }
+
+    /// <summary>The photo of a file name in the open library.</summary>
+    public static PhotoRecord Photo(string fileName) =>
+        CatalogService.Query(new PhotoQuery()).Items.Single(photo => photo.FileName == fileName);
+
+    public string MakeTree(string name, IReadOnlyDictionary<string, string> files)
+    {
+        var root = Path.Combine(Folder, name);
+        Directory.CreateDirectory(root);
+        foreach (var (file, content) in files)
+        {
+            var path = Path.Combine(root, file.Replace('/', Path.DirectorySeparatorChar));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            File.WriteAllText(path, content);
+        }
+
+        return root;
+    }
+
+    public void Dispose()
+    {
+        CloudSyncService.Stop();
+        Database.Close();
+        ThumbnailService.ClearMemory();
+        CloudClient.HandlerForTests = null;
+        MatPhotoClient.HandlerFactory = () => null;
+        FileSystemActions.ForTests = null;
+        AccessPolicy.UsePolicyReaderForTests(null);
+        TokenStore.UseMemoryForTests(false);
+        CloudHandoff.Folder = CloudHandoff.DefaultFolder();
+        SettingsStore.Reset();
+        AppPaths.UseDirectoryForTests(null);
+        try
+        {
+            Directory.Delete(Folder, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+}

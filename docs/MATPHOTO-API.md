@@ -1,0 +1,119 @@
+# MatPhoto: the API for apps (what ThixPhoto needs)
+
+ThixPhoto opens a library of **MatPhoto** like a folder on the NAS: it lists the photos with their marks, shows the server's
+thumbnails, writes ratings, flags, colour labels, keywords and the development back, moves photos between albums, uses the trash and
+the collections, uploads imported photos and follows the changes other devices make. This document is the contract ThixPhoto codes
+against (`src/ThixPhoto.Core/Sources/MatPhotoClient.cs`, `MatPhotoSource.cs`, tested against `tests/ThixPhoto.Tests/FakeMatPhoto.cs`).
+MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "nicht erreichbar".
+
+## What MatPhoto lacks today (to be built in MatPhoto)
+
+1. **An API for apps with a device sign-in** – today MatPhoto has only the web UI with its cookie session. Needed: a token for a
+   device, issued after the person confirms a code in the browser (like MatCloud's device link), revocable in MatPhoto's settings
+   ("Verbundene Apps").
+2. **Ratings, flags and colour labels** per photo (0–5 stars, pick/reject, red/yellow/green/blue/purple) – stored in MatPhoto's
+   XMP sidecars (`xmp:Rating`, `xmp:Label`, `thixphoto:Flag`, see [FORMAT.md](FORMAT.md)), shown and filterable in the web UI.
+3. **Editable metadata**: keywords (hierarchical, `Familie|Julius`), title, caption, creator, copyright – in the sidecar.
+4. **Non-destructive development** stored per photo (the settings of FORMAT.md in the sidecar) and **applied by the server** when it
+   renders thumbnails, previews and downloads (same pipeline as ThixPhoto: geometry, white balance/exposure, tone curve, colour,
+   vignette, clarity, sharpening).
+5. **Collections** (manual and smart) per library.
+6. **A change feed** with a revision number, so devices learn what changed without listing everything again.
+7. **A trash API** (list, restore, empty) and **upload into an album**.
+
+## Basics
+
+- Base URL: `<MatPhoto>/api/apps/v1/`, JSON (camelCase, enums as camelCase strings), UTF-8.
+- Authentication: `Authorization: Bearer <token>` (from the device sign-in). Every request runs **with the permissions of the
+  account** (libraries it may see; `canWrite` false = read only → 403 on writes). The token is scoped to the app API, never the
+  web session.
+- Errors: status code + `{"message": "…", "field": "…"}` (German message for people). 401 = sign in again, 403 = not allowed,
+  404 = gone, 409 = conflict (e.g. an album exists), 413 = too large.
+- Paths of albums are relative to the library with `/` (`2024/2024.07.14 Sommer am See`), as MatPhoto's folders are.
+
+## Device sign-in
+
+| Request | Response |
+|---|---|
+| `POST device/start` `{ "client": "thixphoto", "deviceName": "ThixPhoto auf ANNA-PC" }` | `{ "deviceCode", "userCode": "WXYZ-1234", "verificationUrl", "interval": 5, "expiresIn": 600 }` |
+| `POST device/poll` `{ "deviceCode" }` | waiting: **428** (or 202); confirmed: **200** `{ "token", "accountName" }`; denied/expired: 400 |
+
+`verificationUrl` opens MatPhoto in the browser (after its own sign-in, also through MatIdentity), shows the code and asks
+"ThixPhoto auf ANNA-PC darf auf deine Fotos zugreifen?".
+
+## Libraries and media
+
+| Request | Response |
+|---|---|
+| `GET libraries` | `[{ "id", "name", "photoCount", "canWrite", "albumDateFormat": "yyyy.MM.dd" }]` |
+| `GET libraries/{lib}/media?limit=500&cursor=…` | `{ "items": [Media], "next": "<cursor or null>", "revision": 1234 }` (stable order) |
+| `GET libraries/{lib}/changes?since=<revision>` | `{ "items": [Media changed or moved], "deleted": ["<id>"], "albums": ["<path>"], "revision", "collectionsChanged": false }` |
+| `GET libraries/{lib}/albums` | `[{ "path", "photoCount" }]` (also empty albums) |
+| `GET libraries/{lib}/media/{id}/thumb` | JPEG, long edge ≥ 480, **developed** |
+| `GET libraries/{lib}/media/{id}/preview` | JPEG, long edge ≥ 2048, **developed** |
+| `GET libraries/{lib}/media/{id}/original` | the original file (Range support welcome) |
+
+**Media**:
+
+```json
+{
+  "id": "1834",
+  "albumPath": "2024/2024.07.14 Sommer am See",
+  "fileName": "IMG_2041.JPG",
+  "kind": "photo",
+  "isRaw": false,
+  "size": 4821933,
+  "modified": "2024-07-14T10:12:05+02:00",
+  "takenDate": "2024-07-14T10:12:05",
+  "width": 6000, "height": 4000,
+  "cameraMake": "Canon", "cameraModel": "Canon EOS R6", "lensModel": "RF24-105mm F4 L IS USM",
+  "fNumber": 4.0, "exposureTime": 0.004, "iso": 100, "focalLength": 35,
+  "latitude": 53.55, "longitude": 10.0,
+  "marks": { "rating": 4, "flag": "pick", "label": "green", "keywords": ["Familie|Julius"], "title": "", "caption": "", "creator": "", "copyright": "" },
+  "develop": { "exposure": 0.3, "contrast": 15, "highlights": 0, "shadows": 0, "whites": 0, "blacks": 0, "temperature": 0, "tint": 0,
+               "vibrance": 25, "saturation": 0, "clarity": 12, "dehaze": 0, "sharpness": 0, "vignette": 0, "grayscale": false,
+               "rotation": 0, "flipHorizontal": false, "angle": 0, "cropLeft": 0, "cropTop": 0, "cropRight": 1, "cropBottom": 1 },
+  "version": "a41c9e"
+}
+```
+
+`kind`: `photo` | `video`. `flag`: `none` | `pick` | `reject`. `label`: `none` | `red` | `yellow` | `green` | `blue` | `purple`.
+`takenDate` is local time without offset (as the camera wrote it). `version` changes whenever marks, development or the file change
+(ThixPhoto compares it). Every change raises the library's `revision`; a moved photo keeps its `id` and appears in `changes.items`
+with its new `albumPath`.
+
+## Changes
+
+| Request | Response |
+|---|---|
+| `PUT libraries/{lib}/media/{id}/marks` `Marks` | the Media |
+| `PUT libraries/{lib}/media/{id}/develop` `Develop` | the Media (thumbnails are rendered again) |
+| `POST libraries/{lib}/albums` `{ "path" }` | 200; 409 when it exists |
+| `POST libraries/{lib}/albums/rename` `{ "path", "newPath" }` | 200 (its photos keep their ids) |
+| `POST libraries/{lib}/albums/trash` `{ "path" }` | 200 (album and photos into the trash) |
+| `POST libraries/{lib}/media/move` `{ "ids": [], "albumPath" }` | `[Media]` (name clashes get " (2)") |
+| `POST libraries/{lib}/media/trash` `{ "ids": [] }` | 200 |
+| `GET libraries/{lib}/trash` | `[{ "id", "originalPath", "fileName", "size", "deletedDate", "kind" }]` |
+| `POST libraries/{lib}/trash/restore` `{ "ids": [] }` | `[Media]` (back where they were) |
+| `POST libraries/{lib}/trash/empty` `{}` | 200 |
+| `POST libraries/{lib}/media` multipart: `albumPath`, `modified` (ISO), `file` | the new Media (the import) |
+
+## Collections
+
+| Request | Response |
+|---|---|
+| `GET libraries/{lib}/collections` | `[{ "id", "name", "description", "mediaIds": [], "smartFilter": Filter or null, "updateDate" }]` |
+| `PUT libraries/{lib}/collections/{id}` the collection | 200 (create or replace; the id comes from the device, a GUID) |
+| `DELETE libraries/{lib}/collections/{id}` | 200 |
+
+**Filter** (smart collection): `{ "search": "", "minRating": 0, "flag": null, "label": null, "keyword": "", "camera": "",
+"takenFrom": "2025-01-01", "takenTo": null }` – the server evaluates it like ThixPhoto (search in file name, album, keywords,
+title, caption, camera).
+
+## Order of work for MatPhoto
+
+1. Sidecar fields for marks and development (FORMAT.md) + web UI to show and set stars, flags, colours, keywords.
+2. Device sign-in + tokens + "Verbundene Apps".
+3. Read endpoints (`libraries`, `media`, `albums`, `thumb/preview/original`), revision + `changes`.
+4. Write endpoints (marks, develop with server rendering, albums, move, trash, upload), collections.
+5. Contract tests against this document (ThixPhoto's `FakeMatPhoto` shows the expected behaviour).

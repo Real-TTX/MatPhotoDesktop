@@ -1,0 +1,304 @@
+using System.Globalization;
+using ThixPhoto.Core.Files;
+using ThixPhoto.Core.Infrastructure;
+using ThixPhoto.Core.Models;
+using ThixPhoto.Core.Platform;
+
+namespace ThixPhoto.Core.Sources;
+
+/// <summary>
+/// A library on a MatPhoto server: the photos stay there, ThixPhoto keeps an index of them, shows the server's previews and writes marks, development, albums
+/// and collections through MatPhoto's API for apps. MatPhoto writes the same XMP sidecars into its storage, so a folder library on the same NAS and a MatPhoto
+/// library see the same marks.
+/// </summary>
+internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSource
+{
+    private const string RevisionKey = "matphoto-revision";
+    private const int PageSize = 500;
+
+    private readonly MatPhotoClient _client = MatPhotoClient.Create(library.ServerUrl, token);
+    private readonly string _downloads = Path.Combine(Path.GetTempPath(), "ThixPhoto", library.Id.ToString("N"));
+
+    public Library Library { get; } = library;
+
+    public string? Root => null;
+
+    public bool CanWrite { get; private set; }
+
+    public string CacheDirectory => Path.Combine(AppPaths.LibraryDirectory(Library.Id), "cache");
+
+    private string RemoteId => Library.RemoteLibraryId;
+
+    public async Task OpenAsync(CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrEmpty(token))
+        {
+            throw new StorageException(StorageErrorKind.Authentication, "ThixPhoto ist bei MatPhoto nicht angemeldet. Bitte in der Bibliothek neu anmelden.");
+        }
+
+        var libraries = await _client.GetLibrariesAsync(cancellationToken);
+        var remote = libraries.FirstOrDefault(item => item.Id == RemoteId)
+            ?? throw new StorageException(StorageErrorKind.Unreachable, "Die Bibliothek gibt es in MatPhoto nicht mehr (oder sie ist nicht mehr freigegeben).");
+        CanWrite = remote.CanWrite;
+    }
+
+    public async Task<ScanResult> ScanAsync(CatalogStore store, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
+    {
+        var known = store.FileStates();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string? cursor = null;
+        long revision = 0;
+        var added = 0;
+        var changed = 0;
+        do
+        {
+            var page = await _client.GetMediaAsync(RemoteId, cursor, PageSize, cancellationToken);
+            revision = Math.Max(revision, page.Revision);
+            var records = new List<(PhotoRecord, DevelopSettings, long)>();
+            foreach (var media in page.Items)
+            {
+                var record = ToRecord(media);
+                seen.Add(record.Photo.Path);
+                if (!known.TryGetValue(record.Photo.Path, out var state))
+                {
+                    added++;
+                }
+                else if (state.Size != record.Photo.Size || state.SidecarModified != record.SidecarModified)
+                {
+                    changed++;
+                }
+
+                records.Add(record);
+            }
+
+            store.Upsert(records);
+            cursor = page.Next;
+            progress?.Report(new WorkProgress(seen.Count, 0, ""));
+        }
+        while (cursor is not null);
+
+        var removed = known.Keys.Where(path => !seen.Contains(path)).ToList();
+        store.Delete(removed);
+        var albums = await _client.GetAlbumsAsync(RemoteId, cancellationToken);
+        store.ReplaceFolders(albums.Select(album => album.Path));
+        store.SetState(RevisionKey, revision.ToString(CultureInfo.InvariantCulture));
+        store.SetState("last-scan", AppClock.Now.ToString("O", CultureInfo.InvariantCulture));
+        return new ScanResult(added, changed, removed.Count, 0, seen.Count);
+    }
+
+    public async Task<bool> PollChangesAsync(CatalogStore store, CancellationToken cancellationToken)
+    {
+        var since = long.TryParse(store.GetState(RevisionKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var known) ? known : 0;
+        var changes = await _client.GetChangesAsync(RemoteId, since, cancellationToken);
+        if (changes.Revision == since)
+        {
+            return false;
+        }
+
+        // a moved photo arrives with its id: the old path leaves the index
+        var moved = changes.Items.Select(media => media.Id).ToHashSet();
+        var all = store.Query(new PhotoQuery()).Items.Where(photo => photo.RemoteId is not null && (moved.Contains(photo.RemoteId) || changes.Deleted.Contains(photo.RemoteId)));
+        store.Delete(all.Select(photo => photo.Path));
+        store.Upsert([.. changes.Items.Select(ToRecord)]);
+        foreach (var album in changes.Albums)
+        {
+            store.AddFolder(album);
+        }
+
+        store.SetState(RevisionKey, changes.Revision.ToString(CultureInfo.InvariantCulture));
+        return true;
+    }
+
+    public async Task<string> GetOriginalAsync(PhotoRecord photo, CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(_downloads);
+        var path = Path.Combine(_downloads, $"{photo.RemoteId}-{photo.Size}{Path.GetExtension(photo.FileName)}");
+        if (!File.Exists(path))
+        {
+            var bytes = await _client.GetFileAsync(RemoteId, photo.RemoteId!, "original", cancellationToken);
+            await File.WriteAllBytesAsync(path, bytes, cancellationToken);
+        }
+
+        return path;
+    }
+
+    public async Task<byte[]?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken) =>
+        photo.RemoteId is null ? null : await _client.GetFileAsync(RemoteId, photo.RemoteId, thumbnail ? "thumb" : "preview", cancellationToken);
+
+    public Task<SidecarContent> ReadMarksAsync(PhotoRecord photo, CancellationToken cancellationToken) =>
+        Task.FromResult(new SidecarContent(photo.Marks, DevelopSettings.Default));
+
+    public async Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
+        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings Develop)> changes, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        var written = new List<(long, PhotoMarks, DevelopSettings, long)>();
+        foreach (var (photo, marks, develop) in changes)
+        {
+            var result = await _client.PutMarksAsync(RemoteId, photo.RemoteId!, marks, cancellationToken);
+            result = await _client.PutDevelopAsync(RemoteId, photo.RemoteId!, develop, cancellationToken);
+            written.Add((photo.Id, marks, develop, VersionStamp(result.Version)));
+        }
+
+        return written;
+    }
+
+    public async Task CreateAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        await _client.CreateAlbumAsync(RemoteId, albumPath, cancellationToken);
+        store.AddFolder(albumPath);
+    }
+
+    public async Task RenameAlbumAsync(CatalogStore store, string albumPath, string newAlbumPath, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        await _client.RenameAlbumAsync(RemoteId, albumPath, newAlbumPath, cancellationToken);
+        store.MoveFolder(albumPath, newAlbumPath);
+    }
+
+    public async Task MovePhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, string albumPath, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        var moved = await _client.MoveMediaAsync(RemoteId, [.. photos.Select(photo => photo.RemoteId!)], albumPath, cancellationToken);
+        store.Delete(photos.Select(photo => photo.Path));
+        store.Upsert([.. moved.Select(ToRecord)]);
+        store.AddFolder(albumPath);
+    }
+
+    public async Task TrashPhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        await _client.TrashMediaAsync(RemoteId, [.. photos.Select(photo => photo.RemoteId!)], cancellationToken);
+        store.Delete(photos.Select(photo => photo.Path));
+    }
+
+    public async Task TrashAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        await _client.TrashAlbumAsync(RemoteId, albumPath, cancellationToken);
+        store.RemoveFolder(albumPath);
+    }
+
+    public async Task<IReadOnlyList<TrashEntry>> ListTrashAsync(CancellationToken cancellationToken) =>
+        [.. (await _client.GetTrashAsync(RemoteId, cancellationToken)).Select(item => new TrashEntry
+        {
+            Id = item.Id,
+            OriginalPath = item.OriginalPath,
+            FileName = item.FileName,
+            Size = item.Size,
+            DeletedDate = item.DeletedDate,
+            Kind = item.Kind == "video" ? MediaKind.Video : MediaKind.Photo,
+        })];
+
+    public async Task RestoreAsync(CatalogStore store, IReadOnlyList<TrashEntry> entries, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        var restored = await _client.RestoreAsync(RemoteId, [.. entries.Select(entry => entry.Id)], cancellationToken);
+        store.Upsert([.. restored.Select(ToRecord)]);
+    }
+
+    public Task EmptyTrashAsync(CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        return _client.EmptyTrashAsync(RemoteId, cancellationToken);
+    }
+
+    public async Task<string> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        var media = await _client.UploadAsync(RemoteId, albumPath, sourcePath, cancellationToken);
+        var record = ToRecord(media);
+        store.Upsert([record]);
+        store.AddFolder(albumPath);
+        if (move)
+        {
+            File.Delete(sourcePath);
+        }
+
+        return record.Photo.Path;
+    }
+
+    public async Task<IReadOnlyList<PhotoCollection>> LoadCollectionsAsync(CancellationToken cancellationToken)
+    {
+        var collections = await _client.GetCollectionsAsync(RemoteId, cancellationToken);
+        return [.. collections.Select(item => new PhotoCollection
+        {
+            Id = Guid.TryParse(item.Id, out var id) ? id : DeterministicId(item.Id),
+            Name = item.Name,
+            Description = item.Description,
+            Items = [.. item.MediaIds.Select(mediaId => "matphoto:" + mediaId)],
+            SmartFilter = item.SmartFilter,
+            UpdateDate = item.UpdateDate,
+        })];
+    }
+
+    public Task SaveCollectionAsync(PhotoCollection collection, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        return _client.PutCollectionAsync(RemoteId, new MatPhotoCollectionDto(collection.Id.ToString("D"), collection.Name, collection.Description,
+            [.. collection.Items.Where(item => item.StartsWith("matphoto:", StringComparison.Ordinal)).Select(item => item["matphoto:".Length..])],
+            collection.SmartFilter, collection.UpdateDate), cancellationToken);
+    }
+
+    public Task DeleteCollectionAsync(Guid id, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        return _client.DeleteCollectionAsync(RemoteId, id.ToString("D"), cancellationToken);
+    }
+
+    public void Dispose()
+    {
+        _client.Dispose();
+        try
+        {
+            if (Directory.Exists(_downloads))
+            {
+                Directory.Delete(_downloads, recursive: true);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // the system cleans its temporary folder
+        }
+    }
+
+    private void EnsureWritable()
+    {
+        if (!CanWrite)
+        {
+            throw new BusinessException($"In MatPhoto darfst du die Bibliothek „{Library.Name}“ nur ansehen.");
+        }
+    }
+
+    private static (PhotoRecord Photo, DevelopSettings Develop, long SidecarModified) ToRecord(MatPhotoMediaDto media) => (new PhotoRecord
+    {
+        Path = LibraryLayout.Join(media.AlbumPath, media.FileName),
+        AlbumPath = media.AlbumPath,
+        FileName = media.FileName,
+        Kind = media.Kind == "video" ? MediaKind.Video : MediaKind.Photo,
+        IsRaw = media.IsRaw,
+        Size = media.Size,
+        Modified = media.Modified,
+        TakenDate = media.TakenDate,
+        Width = media.Width,
+        Height = media.Height,
+        CameraMake = media.CameraMake,
+        CameraModel = media.CameraModel,
+        LensModel = media.LensModel,
+        FNumber = media.FNumber,
+        ExposureTime = media.ExposureTime,
+        Iso = media.Iso,
+        FocalLength = media.FocalLength,
+        Latitude = media.Latitude,
+        Longitude = media.Longitude,
+        Marks = media.Marks?.ToMarks() ?? PhotoMarks.Empty,
+        RemoteId = media.Id,
+    }, media.Develop ?? DevelopSettings.Default, VersionStamp(media.Version));
+
+    /// <summary>The version of MatPhoto as a number for the index (it only compares).</summary>
+    private static long VersionStamp(string version) =>
+        string.IsNullOrEmpty(version) ? 0 : BitConverter.ToInt64(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(version)), 0) & long.MaxValue;
+
+    private static Guid DeterministicId(string text) => new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
+}

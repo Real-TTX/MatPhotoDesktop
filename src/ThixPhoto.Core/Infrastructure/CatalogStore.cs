@@ -1,0 +1,814 @@
+using System.Globalization;
+using System.Text;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using ThixPhoto.Core.Models;
+
+namespace ThixPhoto.Core.Infrastructure;
+
+/// <summary>What the index knows about a file: enough to tell whether it changed since the last scan.</summary>
+internal sealed record FileState(long Id, long Size, long Modified, long SidecarModified);
+
+/// <summary>
+/// The index of ONE library on this computer (SQLite, <c>libraries/&lt;id&gt;/index.db</c>): every photo with its metadata, marks and development, so the grid,
+/// the search and the filters answer at once even when the library is on a slow NAS. It is a cache – the files and their sidecars are the truth, and a scan
+/// makes it again. Only the business layer uses this class.
+///
+/// Tables follow the relational rules of the project (PascalCase, key "Id", audit columns, UpdateState). Dates of files are Unix milliseconds (UTC); the time
+/// a photo was taken is the wall clock of the camera as text (<c>2023-11-09T14:22:33</c>), so it sorts.
+/// </summary>
+internal sealed class CatalogStore : IDisposable
+{
+    private const int SchemaVersion = 1;
+
+    private const string PhotoColumns = """
+        Id, Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber, ExposureTime, Iso,
+        FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId
+        """;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    private readonly Lock _gate = new();
+    private readonly SqliteConnection _connection;
+
+    public CatalogStore(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        _connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, DefaultTimeout = 30 }.ToString());
+        _connection.Open();
+        CreateSchema();
+    }
+
+    // ---- Photos ----------------------------------------------------------------------------------------------------
+
+    /// <summary>The state of every file (path → size, time, sidecar time): what a scan compares.</summary>
+    public Dictionary<string, FileState> FileStates()
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "SELECT Path, Id, Size, Modified, SidecarModified FROM Photo";
+            using var reader = command.ExecuteReader();
+            var states = new Dictionary<string, FileState>(StringComparer.OrdinalIgnoreCase);
+            while (reader.Read())
+            {
+                states[reader.GetString(0)] = new FileState(reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3), reader.GetInt64(4));
+            }
+
+            return states;
+        }
+    }
+
+    /// <summary>Adds or replaces photos (by path) in one transaction.</summary>
+    public void Upsert(IEnumerable<(PhotoRecord Photo, DevelopSettings Develop, long SidecarModified)> photos)
+    {
+        lock (_gate)
+        {
+            using var transaction = _connection.BeginTransaction();
+            using var command = _connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                INSERT INTO Photo (Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber,
+                    ExposureTime, Iso, FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp,
+                    SidecarModified, RemoteId, SearchText, ChangeDate, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState)
+                VALUES ($path, $album, $name, $kind, $raw, $size, $modified, $taken, $width, $height, $make, $model, $lens, $f, $exposure, $iso, $focal, $lat, $lon,
+                    $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $remote, $search, $now, $now, 1, $now, 1, 1)
+                ON CONFLICT (Path) DO UPDATE SET AlbumPath = $album, FileName = $name, Kind = $kind, IsRaw = $raw, Size = $size, Modified = $modified,
+                    TakenDate = $taken, Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f,
+                    ExposureTime = $exposure, Iso = $iso, FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label,
+                    Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp,
+                    SidecarModified = $sidecar, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2
+                """;
+            var parameters = new[] { "$path", "$album", "$name", "$kind", "$raw", "$size", "$modified", "$taken", "$width", "$height", "$make", "$model", "$lens",
+                "$f", "$exposure", "$iso", "$focal", "$lat", "$lon", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright",
+                "$develop", "$stamp", "$sidecar", "$remote", "$search", "$now" }
+                .ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
+            foreach (var (photo, develop, sidecarModified) in photos)
+            {
+                void Set(string name, object? value) => parameters[name].Value = value ?? DBNull.Value;
+                Set("$path", photo.Path);
+                Set("$album", photo.AlbumPath);
+                Set("$name", photo.FileName);
+                Set("$kind", (int)photo.Kind);
+                Set("$raw", photo.IsRaw ? 1 : 0);
+                Set("$size", photo.Size);
+                Set("$modified", photo.Modified.ToUnixTimeMilliseconds());
+                Set("$taken", FormatTaken(photo.TakenDate));
+                Set("$width", photo.Width);
+                Set("$height", photo.Height);
+                Set("$make", photo.CameraMake);
+                Set("$model", photo.CameraModel);
+                Set("$lens", photo.LensModel);
+                Set("$f", photo.FNumber);
+                Set("$exposure", photo.ExposureTime);
+                Set("$iso", photo.Iso);
+                Set("$focal", photo.FocalLength);
+                Set("$lat", photo.Latitude);
+                Set("$lon", photo.Longitude);
+                SetMarks(parameters, photo.Marks);
+                Set("$develop", develop.IsDefault ? null : JsonSerializer.Serialize(develop, Json));
+                Set("$stamp", develop.Stamp());
+                Set("$sidecar", sidecarModified);
+                Set("$remote", photo.RemoteId);
+                Set("$search", SearchTextOf(photo));
+                Set("$now", Now());
+                command.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+    }
+
+    /// <summary>The marks and the development of photos changed (by this computer, another one or another program).</summary>
+    public void UpdateMarks(IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)> changes)
+    {
+        lock (_gate)
+        {
+            using var transaction = _connection.BeginTransaction();
+            using var command = _connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE Photo SET Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator,
+                    Copyright = $copyright, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar, ChangeDate = $now, UpdateDate = $now, UpdateUserId = 1,
+                    UpdateState = 2
+                WHERE Id = $id
+                """;
+            var parameters = new[] { "$id", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright", "$develop", "$stamp",
+                "$sidecar", "$now" }.ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
+            foreach (var (id, marks, develop, sidecarModified) in changes)
+            {
+                parameters["$id"].Value = id;
+                SetMarks(parameters, marks);
+                parameters["$develop"].Value = develop.IsDefault ? DBNull.Value : JsonSerializer.Serialize(develop, Json);
+                parameters["$stamp"].Value = develop.Stamp();
+                parameters["$sidecar"].Value = sidecarModified;
+                parameters["$now"].Value = Now();
+                command.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+            RefreshSearchText(changes.Select(change => change.Id));
+        }
+    }
+
+    public PhotoRecord? Find(long id)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Id = $id";
+            command.Parameters.AddWithValue("$id", id);
+            using var reader = command.ExecuteReader();
+            return reader.Read() ? ReadPhoto(reader) : null;
+        }
+    }
+
+    public PhotoRecord? FindByPath(string path)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Path = $path";
+            command.Parameters.AddWithValue("$path", path);
+            using var reader = command.ExecuteReader();
+            return reader.Read() ? ReadPhoto(reader) : null;
+        }
+    }
+
+    public List<PhotoRecord> FindMany(IReadOnlyCollection<long> ids)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Id IN (SELECT value FROM json_each($ids))";
+            command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids));
+            using var reader = command.ExecuteReader();
+            var photos = new List<PhotoRecord>();
+            while (reader.Read())
+            {
+                photos.Add(ReadPhoto(reader));
+            }
+
+            return photos;
+        }
+    }
+
+    /// <summary>The development of a photo as the index knows it (default when none).</summary>
+    public DevelopSettings DevelopOf(long id)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "SELECT Develop FROM Photo WHERE Id = $id";
+            command.Parameters.AddWithValue("$id", id);
+            return command.ExecuteScalar() is string json ? Deserialize<DevelopSettings>(json) ?? DevelopSettings.Default : DevelopSettings.Default;
+        }
+    }
+
+    public void Delete(IEnumerable<string> paths)
+    {
+        lock (_gate)
+        {
+            using var transaction = _connection.BeginTransaction();
+            using var command = _connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM Photo WHERE Path = $path";
+            var parameter = command.Parameters.Add("$path", SqliteType.Text);
+            foreach (var path in paths)
+            {
+                parameter.Value = path;
+                command.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+    }
+
+    /// <summary>A photo moved: its row keeps its id (and so its place in collections of this computer's views).</summary>
+    public void Move(string from, string to, string album, string fileName)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = """
+                DELETE FROM Photo WHERE Path = $to AND Path <> $from;
+                UPDATE Photo SET Path = $to, AlbumPath = $album, FileName = $name, UpdateDate = $now, UpdateState = 2 WHERE Path = $from;
+                """;
+            command.Parameters.AddWithValue("$from", from);
+            command.Parameters.AddWithValue("$to", to);
+            command.Parameters.AddWithValue("$album", album);
+            command.Parameters.AddWithValue("$name", fileName);
+            command.Parameters.AddWithValue("$now", Now());
+            command.ExecuteNonQuery();
+            RefreshSearchTextWhere("Path = $path", ("$path", to));
+        }
+    }
+
+    /// <summary>A folder was renamed or moved: every photo and folder below it follows.</summary>
+    public void MoveFolder(string from, string to)
+    {
+        lock (_gate)
+        {
+            using var transaction = _connection.BeginTransaction();
+            using var command = _connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = """
+                UPDATE Photo SET Path = $to || substr(Path, length($from) + 1), AlbumPath = $to || substr(AlbumPath, length($from) + 1), UpdateDate = $now, UpdateState = 2
+                    WHERE AlbumPath = $from OR AlbumPath LIKE $prefix ESCAPE '\';
+                UPDATE Folder SET Path = $to || substr(Path, length($from) + 1) WHERE Path = $from OR Path LIKE $prefix ESCAPE '\';
+                """;
+            command.Parameters.AddWithValue("$from", from);
+            command.Parameters.AddWithValue("$to", to);
+            command.Parameters.AddWithValue("$prefix", EscapeLike(from) + "/%");
+            command.Parameters.AddWithValue("$now", Now());
+            command.ExecuteNonQuery();
+            transaction.Commit();
+            RefreshSearchTextWhere("AlbumPath = $album OR AlbumPath LIKE $prefix ESCAPE '\\'", ("$album", to), ("$prefix", EscapeLike(to) + "/%"));
+        }
+    }
+
+    // ---- Queries ---------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// A page of photos. <paramref name="collectionPaths"/>: the paths of a plain collection (scope Collection); <paramref name="smartFilter"/>: the filter
+    /// of a smart collection (scope Collection).
+    /// </summary>
+    public Page<PhotoRecord> Query(PhotoQuery query, IReadOnlyList<string>? collectionPaths = null, PhotoFilter? smartFilter = null)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            var where = new List<string>();
+            switch (query.Scope)
+            {
+                case PhotoScope.Favorites:
+                    where.Add($"Flag = {(int)PhotoFlag.Pick}");
+                    break;
+                case PhotoScope.Rejected:
+                    where.Add($"Flag = {(int)PhotoFlag.Reject}");
+                    break;
+                case PhotoScope.Edited:
+                    where.Add("Develop IS NOT NULL");
+                    break;
+                case PhotoScope.Videos:
+                    where.Add($"Kind = {(int)MediaKind.Video}");
+                    break;
+                case PhotoScope.Raw:
+                    where.Add("IsRaw = 1");
+                    break;
+                case PhotoScope.Album:
+                    if (query.IncludeSubAlbums && query.AlbumPath.Length > 0)
+                    {
+                        where.Add("(AlbumPath = $album OR AlbumPath LIKE $albumPrefix ESCAPE '\\')");
+                        command.Parameters.AddWithValue("$albumPrefix", EscapeLike(query.AlbumPath) + "/%");
+                    }
+                    else if (!query.IncludeSubAlbums)
+                    {
+                        where.Add("AlbumPath = $album");
+                    }
+
+                    command.Parameters.AddWithValue("$album", query.AlbumPath);
+                    break;
+                case PhotoScope.Collection when smartFilter is not null:
+                    AddFilter(command, where, smartFilter, "s");
+                    break;
+                case PhotoScope.Collection:
+                    where.Add("(Path IN (SELECT value FROM json_each($items)) OR ('matphoto:' || RemoteId) IN (SELECT value FROM json_each($items)))");
+                    command.Parameters.AddWithValue("$items", JsonSerializer.Serialize(collectionPaths ?? []));
+                    break;
+            }
+
+            AddFilter(command, where, query.Filter, "f");
+            var condition = where.Count == 0 ? "" : "WHERE " + string.Join(" AND ", where);
+            command.CommandText = $"SELECT COUNT(*) FROM Photo {condition}";
+            var total = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+
+            var order = query.Sort switch
+            {
+                PhotoSort.OldestFirst => "TakenDate ASC, FileName ASC",
+                PhotoSort.Name => "FileName COLLATE NOCASE ASC, Path ASC",
+                PhotoSort.Rating => "Rating DESC, TakenDate DESC",
+                PhotoSort.RecentlyChanged => "ChangeDate DESC, TakenDate DESC",
+                _ => "TakenDate DESC, FileName DESC",
+            };
+            var limit = query.Limit > 0 ? $"LIMIT {query.Limit} OFFSET {Math.Max(0, query.Offset)}" : "";
+            command.CommandText = $"SELECT {PhotoColumns} FROM Photo {condition} ORDER BY {order} {limit}";
+            using var reader = command.ExecuteReader();
+            var photos = new List<PhotoRecord>();
+            while (reader.Read())
+            {
+                photos.Add(ReadPhoto(reader));
+            }
+
+            return new Page<PhotoRecord>(photos, total, query.Offset);
+        }
+    }
+
+    /// <summary>How many photos a scope has (the numbers of the menu).</summary>
+    public int Count(PhotoScope scope)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = scope switch
+            {
+                PhotoScope.Favorites => $"SELECT COUNT(*) FROM Photo WHERE Flag = {(int)PhotoFlag.Pick}",
+                PhotoScope.Rejected => $"SELECT COUNT(*) FROM Photo WHERE Flag = {(int)PhotoFlag.Reject}",
+                PhotoScope.Edited => "SELECT COUNT(*) FROM Photo WHERE Develop IS NOT NULL",
+                PhotoScope.Videos => $"SELECT COUNT(*) FROM Photo WHERE Kind = {(int)MediaKind.Video}",
+                PhotoScope.Raw => "SELECT COUNT(*) FROM Photo WHERE IsRaw = 1",
+                _ => "SELECT COUNT(*) FROM Photo",
+            };
+            return Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
+        }
+    }
+
+    /// <summary>The ids of a scope in the order of the grid (select all, the loupe's next and previous).</summary>
+    public List<long> Ids(PhotoQuery query, IReadOnlyList<string>? collectionPaths = null, PhotoFilter? smartFilter = null) =>
+        [.. Query(query with { Offset = 0, Limit = 0 }, collectionPaths, smartFilter).Items.Select(photo => photo.Id)];
+
+    /// <summary>Every album: the folders with photos and the folders the scan or a person made (empty ones too).</summary>
+    public List<AlbumRecord> Albums()
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = """
+                WITH Counted AS (
+                    SELECT AlbumPath, COUNT(*) AS PhotoCount, MIN(TakenDate) AS FirstTaken, MAX(TakenDate) AS LastTaken,
+                        (SELECT p.Id FROM Photo p WHERE p.AlbumPath = Photo.AlbumPath ORDER BY p.Flag = 1 DESC, p.Rating DESC, p.TakenDate LIMIT 1) AS CoverId
+                    FROM Photo GROUP BY AlbumPath)
+                SELECT f.Path, IFNULL(c.PhotoCount, 0), c.FirstTaken, c.LastTaken, IFNULL(c.CoverId, 0) FROM Folder f LEFT JOIN Counted c ON c.AlbumPath = f.Path
+                UNION
+                SELECT c.AlbumPath, c.PhotoCount, c.FirstTaken, c.LastTaken, c.CoverId FROM Counted c WHERE c.AlbumPath NOT IN (SELECT Path FROM Folder)
+                """;
+            using var reader = command.ExecuteReader();
+            var albums = new List<AlbumRecord>();
+            while (reader.Read())
+            {
+                var path = reader.GetString(0);
+                var name = Files.LibraryLayout.NameOf(path);
+                var (date, title) = Files.AlbumNames.Parse(name);
+                var first = reader.IsDBNull(2) ? (DateTime?)null : ParseTaken(reader.GetString(2));
+                albums.Add(new AlbumRecord
+                {
+                    Path = path,
+                    Name = path.Length == 0 ? "" : name,
+                    Date = date ?? (first is { } taken ? DateOnly.FromDateTime(taken) : null),
+                    Title = date is null ? name : title,
+                    PhotoCount = reader.GetInt32(1),
+                    FirstTaken = first,
+                    LastTaken = reader.IsDBNull(3) ? null : ParseTaken(reader.GetString(3)),
+                    CoverPhotoId = reader.GetInt64(4),
+                });
+            }
+
+            return albums;
+        }
+    }
+
+    /// <summary>Every keyword of the library with how many photos carry it.</summary>
+    public List<(string Keyword, int Count)> Keywords()
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "SELECT Keywords FROM Photo WHERE Keywords <> ''";
+            using var reader = command.ExecuteReader();
+            var counts = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
+            while (reader.Read())
+            {
+                foreach (var keyword in reader.GetString(0).Split('\n', StringSplitOptions.RemoveEmptyEntries))
+                {
+                    counts[keyword] = counts.GetValueOrDefault(keyword) + 1;
+                }
+            }
+
+            return [.. counts.OrderBy(pair => pair.Key, StringComparer.CurrentCultureIgnoreCase).Select(pair => (pair.Key, pair.Value))];
+        }
+    }
+
+    /// <summary>Every camera of the library (for the filter).</summary>
+    public List<string> Cameras()
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "SELECT DISTINCT IFNULL(CameraMake, ''), IFNULL(CameraModel, '') FROM Photo WHERE CameraModel IS NOT NULL OR CameraMake IS NOT NULL";
+            using var reader = command.ExecuteReader();
+            var cameras = new SortedSet<string>(StringComparer.CurrentCultureIgnoreCase);
+            while (reader.Read())
+            {
+                var camera = new PhotoRecord { CameraMake = reader.GetString(0), CameraModel = reader.GetString(1) }.Camera;
+                if (camera.Length > 0)
+                {
+                    cameras.Add(camera);
+                }
+            }
+
+            return [.. cameras];
+        }
+    }
+
+    /// <summary>A photo of the library with this name, size and time taken (the import's duplicate check).</summary>
+    public bool Contains(string fileName, long size, DateTime taken)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "SELECT 1 FROM Photo WHERE FileName = $name COLLATE NOCASE AND Size = $size AND substr(TakenDate, 1, 16) = $taken LIMIT 1";
+            command.Parameters.AddWithValue("$name", fileName);
+            command.Parameters.AddWithValue("$size", size);
+            command.Parameters.AddWithValue("$taken", FormatTaken(taken)[..16]);
+            return command.ExecuteScalar() is not null;
+        }
+    }
+
+    // ---- Folders ---------------------------------------------------------------------------------------------------
+
+    /// <summary>The folders a scan found (replaces what the index had).</summary>
+    public void ReplaceFolders(IEnumerable<string> paths)
+    {
+        lock (_gate)
+        {
+            using var transaction = _connection.BeginTransaction();
+            using var command = _connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "DELETE FROM Folder";
+            command.ExecuteNonQuery();
+            command.CommandText = "INSERT OR IGNORE INTO Folder (Path, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState) VALUES ($path, $now, 1, $now, 1, 1)";
+            var path = command.Parameters.Add("$path", SqliteType.Text);
+            command.Parameters.AddWithValue("$now", Now());
+            foreach (var folder in paths)
+            {
+                path.Value = folder;
+                command.ExecuteNonQuery();
+            }
+
+            transaction.Commit();
+        }
+    }
+
+    public void AddFolder(string path)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "INSERT OR IGNORE INTO Folder (Path, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState) VALUES ($path, $now, 1, $now, 1, 1)";
+            command.Parameters.AddWithValue("$path", path);
+            command.Parameters.AddWithValue("$now", Now());
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public void RemoveFolder(string path)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "DELETE FROM Folder WHERE Path = $path OR Path LIKE $prefix ESCAPE '\\'; DELETE FROM Photo WHERE AlbumPath = $path OR AlbumPath LIKE $prefix ESCAPE '\\';";
+            command.Parameters.AddWithValue("$path", path);
+            command.Parameters.AddWithValue("$prefix", EscapeLike(path) + "/%");
+            command.ExecuteNonQuery();
+        }
+    }
+
+    // ---- State -----------------------------------------------------------------------------------------------------
+
+    public string? GetState(string key)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "SELECT Value FROM State WHERE Key = $key";
+            command.Parameters.AddWithValue("$key", key);
+            return command.ExecuteScalar() as string;
+        }
+    }
+
+    public void SetState(string key, string value)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "INSERT INTO State (Key, Value) VALUES ($key, $value) ON CONFLICT (Key) DO UPDATE SET Value = $value";
+            command.Parameters.AddWithValue("$key", key);
+            command.Parameters.AddWithValue("$value", value);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _connection.Dispose();
+        }
+    }
+
+    // ---- Plumbing --------------------------------------------------------------------------------------------------
+
+    private void CreateSchema()
+    {
+        using var command = _connection.CreateCommand();
+        command.CommandText = $"""
+            PRAGMA journal_mode = WAL;
+            PRAGMA busy_timeout = 10000;
+            CREATE TABLE IF NOT EXISTS Photo (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                Path TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                AlbumPath TEXT NOT NULL COLLATE NOCASE,
+                FileName TEXT NOT NULL,
+                Kind INTEGER NOT NULL DEFAULT 0,
+                IsRaw INTEGER NOT NULL DEFAULT 0,
+                Size INTEGER NOT NULL DEFAULT 0,
+                Modified INTEGER NOT NULL DEFAULT 0,
+                TakenDate TEXT NOT NULL,
+                Width INTEGER NOT NULL DEFAULT 0,
+                Height INTEGER NOT NULL DEFAULT 0,
+                CameraMake TEXT NULL,
+                CameraModel TEXT NULL,
+                LensModel TEXT NULL,
+                FNumber REAL NULL,
+                ExposureTime REAL NULL,
+                Iso INTEGER NULL,
+                FocalLength REAL NULL,
+                Latitude REAL NULL,
+                Longitude REAL NULL,
+                Rating INTEGER NOT NULL DEFAULT 0,
+                Flag INTEGER NOT NULL DEFAULT 0,
+                Label INTEGER NOT NULL DEFAULT 0,
+                Keywords TEXT NOT NULL DEFAULT '',
+                Title TEXT NOT NULL DEFAULT '',
+                Caption TEXT NOT NULL DEFAULT '',
+                Creator TEXT NOT NULL DEFAULT '',
+                Copyright TEXT NOT NULL DEFAULT '',
+                Develop TEXT NULL,
+                EditStamp TEXT NOT NULL DEFAULT '',
+                SidecarModified INTEGER NOT NULL DEFAULT 0,
+                RemoteId TEXT NULL,
+                SearchText TEXT NOT NULL DEFAULT '',
+                ChangeDate INTEGER NOT NULL DEFAULT 0,
+                CreateDate INTEGER NOT NULL,
+                CreateUserId INTEGER NOT NULL,
+                UpdateDate INTEGER NOT NULL,
+                UpdateUserId INTEGER NOT NULL,
+                UpdateState INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE INDEX IF NOT EXISTS IX_Photo_Album ON Photo (AlbumPath);
+            CREATE INDEX IF NOT EXISTS IX_Photo_Taken ON Photo (TakenDate);
+            CREATE TABLE IF NOT EXISTS Folder (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                Path TEXT NOT NULL UNIQUE COLLATE NOCASE,
+                CreateDate INTEGER NOT NULL,
+                CreateUserId INTEGER NOT NULL,
+                UpdateDate INTEGER NOT NULL,
+                UpdateUserId INTEGER NOT NULL,
+                UpdateState INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE TABLE IF NOT EXISTS State (
+                Key TEXT NOT NULL PRIMARY KEY,
+                Value TEXT NOT NULL
+            );
+            PRAGMA user_version = {SchemaVersion};
+            """;
+        command.ExecuteNonQuery();
+    }
+
+    private static void SetMarks(Dictionary<string, SqliteParameter> parameters, PhotoMarks marks)
+    {
+        parameters["$rating"].Value = marks.Rating;
+        parameters["$flag"].Value = (int)marks.Flag;
+        parameters["$label"].Value = (int)marks.Label;
+        parameters["$keywords"].Value = string.Join('\n', marks.Keywords);
+        parameters["$title"].Value = marks.Title;
+        parameters["$caption"].Value = marks.Caption;
+        parameters["$creator"].Value = marks.Creator;
+        parameters["$copyright"].Value = marks.Copyright;
+    }
+
+    /// <summary>The filter of the toolbar or of a smart collection as SQL (parameters named with <paramref name="prefix"/>).</summary>
+    private static void AddFilter(SqliteCommand command, List<string> where, PhotoFilter filter, string prefix)
+    {
+        var words = filter.Search.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        for (var index = 0; index < words.Length; index++)
+        {
+            var name = $"${prefix}w{index}";
+            where.Add($"SearchText LIKE {name} ESCAPE '\\'");
+            command.Parameters.AddWithValue(name, "%" + EscapeLike(words[index].ToLowerInvariant()) + "%");
+        }
+
+        if (filter.MinRating > 0)
+        {
+            where.Add($"Rating >= {Math.Clamp(filter.MinRating, 1, 5)}");
+        }
+
+        if (filter.Flag is { } flag)
+        {
+            where.Add($"Flag = {(int)flag}");
+        }
+
+        if (filter.Label is { } label)
+        {
+            where.Add($"Label = {(int)label}");
+        }
+
+        if (filter.Keyword.Length > 0)
+        {
+            where.Add($"('\n' || Keywords || '\n') LIKE ${prefix}k ESCAPE '\\'");
+            command.Parameters.AddWithValue($"${prefix}k", "%\n" + EscapeLike(filter.Keyword) + "%");
+        }
+
+        if (filter.Camera.Length > 0)
+        {
+            where.Add($"(IFNULL(CameraMake, '') || ' ' || IFNULL(CameraModel, '')) LIKE ${prefix}c ESCAPE '\\'");
+            command.Parameters.AddWithValue($"${prefix}c", "%" + EscapeLike(filter.Camera.Split(' ').Last()) + "%");
+        }
+
+        if (filter.TakenFrom is { } from)
+        {
+            where.Add($"TakenDate >= ${prefix}from");
+            command.Parameters.AddWithValue($"${prefix}from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+
+        if (filter.TakenTo is { } to)
+        {
+            where.Add($"TakenDate < ${prefix}to");
+            command.Parameters.AddWithValue($"${prefix}to", to.AddDays(1).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+        }
+    }
+
+    private void RefreshSearchText(IEnumerable<long> ids)
+    {
+        foreach (var photo in FindManyUnlocked(ids.ToList()))
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "UPDATE Photo SET SearchText = $search WHERE Id = $id";
+            command.Parameters.AddWithValue("$search", SearchTextOf(photo));
+            command.Parameters.AddWithValue("$id", photo.Id);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    private void RefreshSearchTextWhere(string condition, params (string Name, string Value)[] parameters)
+    {
+        using var select = _connection.CreateCommand();
+        select.CommandText = $"SELECT Id FROM Photo WHERE {condition}";
+        foreach (var (name, value) in parameters)
+        {
+            select.Parameters.AddWithValue(name, value);
+        }
+
+        var ids = new List<long>();
+        using (var reader = select.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                ids.Add(reader.GetInt64(0));
+            }
+        }
+
+        RefreshSearchText(ids);
+    }
+
+    private List<PhotoRecord> FindManyUnlocked(List<long> ids)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        using var command = _connection.CreateCommand();
+        command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Id IN (SELECT value FROM json_each($ids))";
+        command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids));
+        using var reader = command.ExecuteReader();
+        var photos = new List<PhotoRecord>();
+        while (reader.Read())
+        {
+            photos.Add(ReadPhoto(reader));
+        }
+
+        return photos;
+    }
+
+    /// <summary>The words the search looks in: name, album, title, caption, keywords, camera, lens (lower case).</summary>
+    private static string SearchTextOf(PhotoRecord photo)
+    {
+        var text = new StringBuilder();
+        text.Append(photo.FileName).Append(' ').Append(photo.AlbumPath).Append(' ').Append(photo.Marks.Title).Append(' ').Append(photo.Marks.Caption).Append(' ')
+            .Append(string.Join(' ', photo.Marks.Keywords)).Append(' ').Append(photo.Camera).Append(' ').Append(photo.LensModel).Append(' ')
+            .Append(photo.Marks.Creator);
+        return text.ToString().ToLowerInvariant();
+    }
+
+    private static PhotoRecord ReadPhoto(SqliteDataReader reader)
+    {
+        string? Text(int index) => reader.IsDBNull(index) ? null : reader.GetString(index);
+        double? Real(int index) => reader.IsDBNull(index) ? null : reader.GetDouble(index);
+        var develop = Text(28);
+        return new PhotoRecord
+        {
+            Id = reader.GetInt64(0),
+            Path = reader.GetString(1),
+            AlbumPath = reader.GetString(2),
+            FileName = reader.GetString(3),
+            Kind = (MediaKind)reader.GetInt32(4),
+            IsRaw = reader.GetInt32(5) != 0,
+            Size = reader.GetInt64(6),
+            Modified = DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(7)),
+            TakenDate = ParseTaken(reader.GetString(8)),
+            Width = reader.GetInt32(9),
+            Height = reader.GetInt32(10),
+            CameraMake = Text(11),
+            CameraModel = Text(12),
+            LensModel = Text(13),
+            FNumber = Real(14),
+            ExposureTime = Real(15),
+            Iso = reader.IsDBNull(16) ? null : reader.GetInt32(16),
+            FocalLength = Real(17),
+            Latitude = Real(18),
+            Longitude = Real(19),
+            Marks = new PhotoMarks
+            {
+                Rating = reader.GetInt32(20),
+                Flag = (PhotoFlag)reader.GetInt32(21),
+                Label = (ColorLabel)reader.GetInt32(22),
+                Keywords = reader.GetString(23).Split('\n', StringSplitOptions.RemoveEmptyEntries),
+                Title = reader.GetString(24),
+                Caption = reader.GetString(25),
+                Creator = reader.GetString(26),
+                Copyright = reader.GetString(27),
+            },
+            IsEdited = develop is not null,
+            EditStamp = reader.GetString(29),
+            RemoteId = Text(30),
+        };
+    }
+
+    private static T? Deserialize<T>(string json)
+        where T : class
+    {
+        try
+        {
+            return JsonSerializer.Deserialize<T>(json, Json);
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    internal static string FormatTaken(DateTime taken) => taken.ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+
+    private static DateTime ParseTaken(string text) =>
+        DateTime.TryParseExact(text, "yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture, DateTimeStyles.None, out var taken) ? taken : DateTime.MinValue;
+
+    private static string EscapeLike(string text) => text.Replace("\\", "\\\\").Replace("%", "\\%").Replace("_", "\\_");
+
+    private static long Now() => AppClock.Now.ToUnixTimeMilliseconds();
+}

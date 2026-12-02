@@ -1,0 +1,205 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using SkiaSharp;
+using ThixPhoto.Core.Models;
+using ThixPhoto.Core.Sources;
+
+namespace ThixPhoto.Tests;
+
+/// <summary>
+/// MatPhoto as ThixPhoto expects it (docs/MATPHOTO-API.md) in memory: the sign-in of a device with a code, one library with photos, the change feed, marks
+/// and development, albums, moving, the trash and collections. A person "confirms" the code with <see cref="Approve"/>; another device changes a photo with
+/// <see cref="ChangeFromElsewhere"/>.
+/// </summary>
+internal sealed class FakeMatPhoto : HttpMessageHandler
+{
+    public const string Token = "matphoto-token";
+    public const string LibraryId = "7";
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
+    };
+
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, MatPhotoMediaDto> _media = [];
+    private readonly Dictionary<string, (MatPhotoMediaDto Media, DateTimeOffset Deleted)> _trash = [];
+    private readonly Dictionary<string, MatPhotoCollectionDto> _collections = [];
+    private readonly HashSet<string> _albums = ["2024/2024.07.14 Sommer am See", "2025/2025.05.03 Wanderung im Harz"];
+    private readonly Dictionary<string, long> _changedAt = [];
+    private bool _approved;
+    private long _revision = 1;
+
+    public FakeMatPhoto()
+    {
+        Add("1", "2024/2024.07.14 Sommer am See", "IMG_2041.JPG", new DateTime(2024, 7, 14, 10, 12, 5), 4);
+        Add("2", "2024/2024.07.14 Sommer am See", "IMG_2047.JPG", new DateTime(2024, 7, 14, 12, 40, 31), 5);
+        Add("3", "2025/2025.05.03 Wanderung im Harz", "P1050101.JPG", new DateTime(2025, 5, 3, 9, 1, 0), 0);
+    }
+
+    /// <summary>The requests ThixPhoto made ("PUT .../media/1/marks").</summary>
+    public List<string> Requests { get; } = [];
+
+    public bool CanWrite { get; set; } = true;
+
+    public MatPhotoMediaDto Media(string id)
+    {
+        lock (_gate)
+        {
+            return _media[id];
+        }
+    }
+
+    public void Approve() => _approved = true;
+
+    /// <summary>Another device of the same account rates a photo.</summary>
+    public void ChangeFromElsewhere(string id, int rating)
+    {
+        lock (_gate)
+        {
+            var media = _media[id];
+            Store(media with { Marks = (media.Marks ?? Marks(0)) with { Rating = rating }, Version = Guid.NewGuid().ToString("N") });
+        }
+    }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var path = request.RequestUri!.AbsolutePath["/api/apps/v1/".Length..];
+        var parts = path.Split('/').Select(Uri.UnescapeDataString).ToArray();
+        var query = System.Web.HttpUtility.ParseQueryString(request.RequestUri.Query);
+        lock (_gate)
+        {
+            Requests.Add($"{request.Method} {path}");
+        }
+
+        if (parts[0] == "device")
+        {
+            return parts[1] == "start"
+                ? Ok(new MatPhotoDeviceStart("device-code", "WXYZ-1234", "https://photo.example.com/apps/link?code=WXYZ-1234", 1, 120))
+                : _approved ? Ok(new MatPhotoDeviceToken(Token, "anna@example.com")) : new HttpResponseMessage(HttpStatusCode.PreconditionRequired);
+        }
+
+        if (request.Headers.Authorization?.Parameter != Token)
+        {
+            return new HttpResponseMessage(HttpStatusCode.Unauthorized);
+        }
+
+        if (parts is ["libraries"])
+        {
+            return Ok(new[] { new MatPhotoLibraryDto(LibraryId, "Familie", _media.Count, CanWrite, "yyyy.MM.dd") });
+        }
+
+        var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+        lock (_gate)
+        {
+            switch (parts[2..])
+            {
+                case ["media"] when request.Method == HttpMethod.Get:
+                    return Ok(new MatPhotoMediaPage([.. _media.Values.OrderBy(media => media.Id)], null, _revision));
+                case ["changes"]:
+                {
+                    var since = long.Parse(query["since"]!);
+                    var items = _media.Values.Where(media => _changedAt.GetValueOrDefault(media.Id) > since).ToList();
+                    var deleted = _changedAt.Where(entry => entry.Value > since && !_media.ContainsKey(entry.Key)).Select(entry => entry.Key).ToList();
+                    return Ok(new MatPhotoChanges(items, deleted, [.. _albums], _revision, false));
+                }
+
+                case ["albums"] when request.Method == HttpMethod.Get:
+                    return Ok(_albums.Select(album => new MatPhotoAlbumDto(album, _media.Values.Count(media => media.AlbumPath == album))).ToList());
+                case ["albums"]:
+                    _albums.Add(JsonDocument.Parse(body!).RootElement.GetProperty("path").GetString()!);
+                    return Ok(new { });
+                case ["media", var id, "thumb" or "preview" or "original"]:
+                    return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Jpeg(_media[id].Width, _media[id].Height)) };
+                case ["media", var id, "marks"]:
+                {
+                    var marks = JsonSerializer.Deserialize<MatPhotoMarksDto>(body!, Json)!;
+                    return CanWrite ? Ok(Store(_media[id] with { Marks = marks, Version = Guid.NewGuid().ToString("N") })) : new HttpResponseMessage(HttpStatusCode.Forbidden);
+                }
+
+                case ["media", var id, "develop"]:
+                {
+                    var develop = JsonSerializer.Deserialize<DevelopSettings>(body!, Json)!;
+                    return Ok(Store(_media[id] with { Develop = develop, Version = Guid.NewGuid().ToString("N") }));
+                }
+
+                case ["media", "move"]:
+                {
+                    var move = JsonDocument.Parse(body!).RootElement;
+                    var album = move.GetProperty("albumPath").GetString()!;
+                    var moved = move.GetProperty("ids").EnumerateArray().Select(id => Store(_media[id.GetString()!] with { AlbumPath = album })).ToList();
+                    _albums.Add(album);
+                    return Ok(moved);
+                }
+
+                case ["media", "trash"]:
+                    foreach (var id in JsonDocument.Parse(body!).RootElement.GetProperty("ids").EnumerateArray().Select(id => id.GetString()!))
+                    {
+                        _trash[id] = (_media[id], DateTimeOffset.UtcNow);
+                        _media.Remove(id);
+                        _changedAt[id] = ++_revision;
+                    }
+
+                    return Ok(new { });
+                case ["trash"]:
+                    return Ok(_trash.Select(entry => new MatPhotoTrashDto(entry.Key, $"{entry.Value.Media.AlbumPath}/{entry.Value.Media.FileName}", entry.Value.Media.FileName,
+                        entry.Value.Media.Size, entry.Value.Deleted, "photo")).ToList());
+                case ["trash", "restore"]:
+                {
+                    var restored = JsonDocument.Parse(body!).RootElement.GetProperty("ids").EnumerateArray().Select(id => id.GetString()!).ToList();
+                    var media = restored.Select(id => Store(_trash[id].Media)).ToList();
+                    restored.ForEach(id => _trash.Remove(id));
+                    return Ok(media);
+                }
+
+                case ["collections"]:
+                    return Ok(_collections.Values.ToList());
+                case ["collections", var id] when request.Method == HttpMethod.Put:
+                    _collections[id] = JsonSerializer.Deserialize<MatPhotoCollectionDto>(body!, Json)!;
+                    return Ok(new { });
+                case ["collections", var id]:
+                    _collections.Remove(id);
+                    return Ok(new { });
+            }
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.NotFound);
+    }
+
+    private static MatPhotoMarksDto Marks(int rating) => new(rating, "none", "none", [], "", "", "", "");
+
+    private static byte[] Jpeg(int width, int height)
+    {
+        using var bitmap = new SKBitmap(Math.Max(1, width / 10), Math.Max(1, height / 10));
+        bitmap.Erase(new SKColor(80, 140, 200));
+        using var data = bitmap.Encode(SKEncodedImageFormat.Jpeg, 80);
+        return data.ToArray();
+    }
+
+    private static HttpResponseMessage Ok<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: Json) };
+
+    private void Add(string id, string album, string name, DateTime taken, int rating) => Store(new MatPhotoMediaDto
+    {
+        Id = id,
+        AlbumPath = album,
+        FileName = name,
+        Size = 100_000 + int.Parse(id),
+        Modified = new DateTimeOffset(taken),
+        TakenDate = taken,
+        Width = 3000,
+        Height = 2000,
+        CameraMake = "Canon",
+        CameraModel = "Canon EOS R6",
+        Marks = Marks(rating),
+        Version = "v1",
+    });
+
+    private MatPhotoMediaDto Store(MatPhotoMediaDto media)
+    {
+        _media[media.Id] = media;
+        _changedAt[media.Id] = ++_revision;
+        return media;
+    }
+}

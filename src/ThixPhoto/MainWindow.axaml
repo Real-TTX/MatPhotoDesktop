@@ -1,0 +1,43 @@
+<mat:MatWindow xmlns="https://github.com/avaloniaui"
+               xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+               xmlns:mat="using:MatDesktop"
+               xmlns:controls="using:ThixPhoto.Controls"
+               x:Class="ThixPhoto.MainWindow"
+               Title="ThixPhoto" Width="1320" Height="860" MinWidth="960" MinHeight="600"
+               WindowStartupLocation="CenterScreen">
+  <!--
+    The one window of ThixPhoto in MatDesktop's chrome: the title bar (logo and word mark, in the middle the open library with its state, the caption buttons on
+    Windows, the traffic lights on macOS), the menu (PhotoSidebar: the views, the albums, the collections, Importieren, Bibliotheken, Vorgaben, Einstellungen; at its
+    foot the state of the library and the cloud, the version = About and the fold to a rail) and the page.
+  -->
+  <Grid RowDefinitions="Auto,*">
+    <mat:MatTitleBar x:Name="TitleBar" AppName="ThixPhoto">
+      <mat:MatTitleBar.WordMark>
+        <TextBlock VerticalAlignment="Center" FontSize="{DynamicResource Mat.FontSizeXl}" FontWeight="SemiBold">
+          <Run Text="Thix" /><Run Text="Photo" Foreground="{DynamicResource Mat.AccentText}" />
+        </TextBlock>
+      </mat:MatTitleBar.WordMark>
+      <mat:MatTitleBar.Center>
+        <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center">
+          <!-- The open library: a click lists the others -->
+          <Button x:Name="LibraryButton" Theme="{StaticResource MatButton.Ghost}" AutomationProperties.Name="Bibliothek wechseln">
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Ellipse x:Name="LibraryDot" Width="8" Height="8" VerticalAlignment="Center" />
+              <TextBlock x:Name="LibraryText" VerticalAlignment="Center" FontWeight="SemiBold" MaxWidth="300" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Mat.Text}" />
+              <mat:MatIcon Icon="chevron-down" Size="14" VerticalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <StackPanel x:Name="ScanStatus" Orientation="Horizontal" Spacing="8" IsVisible="False" VerticalAlignment="Center">
+            <controls:Spinner Width="14" Height="14" VerticalAlignment="Center" />
+            <TextBlock x:Name="ScanText" VerticalAlignment="Center" MaxWidth="340" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Mat.TextMuted}" />
+          </StackPanel>
+        </StackPanel>
+      </mat:MatTitleBar.Center>
+    </mat:MatTitleBar>
+
+    <Grid Grid.Row="1" x:Name="BodyGrid" ColumnDefinitions="Auto,*">
+      <controls:PhotoSidebar x:Name="Sidebar" />
+      <ContentControl Grid.Column="1" x:Name="PageHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch" />
+    </Grid>
+  </Grid>
+</mat:MatWindow>

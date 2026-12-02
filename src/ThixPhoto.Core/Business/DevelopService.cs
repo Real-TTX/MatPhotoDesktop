@@ -1,0 +1,130 @@
+using SkiaSharp;
+using ThixPhoto.Core.Imaging;
+using ThixPhoto.Core.Models;
+
+namespace ThixPhoto.Core.Business;
+
+/// <summary>A developed preview and its histogram.</summary>
+public sealed record DevelopResult(SKBitmap Image, Histogram Histogram);
+
+/// <summary>
+/// The development of photos (Entwickeln): non-destructive – the settings go into the photo's XMP sidecar (Lightroom's names for the tone, ThixPhoto's for
+/// crop and turn), the file itself is never changed. Presets, copy and paste of settings, turning from the grid.
+/// </summary>
+public static class DevelopService
+{
+    public static DevelopSettings Get(long id) => LibraryService.Session?.Store.DevelopOf(id) ?? DevelopSettings.Default;
+
+    /// <summary>Saves the settings of one photo (after the sliders stopped).</summary>
+    public static Task SaveAsync(long id, DevelopSettings settings, CancellationToken cancellationToken = default) =>
+        ChangeAsync([id], _ => settings, cancellationToken);
+
+    public static Task ResetAsync(IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default) =>
+        ChangeAsync(ids, _ => DevelopSettings.Default, cancellationToken);
+
+    /// <summary>Pastes the tone of copied settings onto photos (their crop and turn stay).</summary>
+    public static Task PasteAsync(IReadOnlyCollection<long> ids, DevelopSettings copied, CancellationToken cancellationToken = default) =>
+        ChangeAsync(ids, settings => settings.WithToneOf(copied), cancellationToken);
+
+    public static Task ApplyPresetAsync(IReadOnlyCollection<long> ids, Guid presetId, CancellationToken cancellationToken = default)
+    {
+        var preset = PresetService.FindDevelop(presetId) ?? throw new BusinessException("Diese Vorgabe gibt es nicht mehr.");
+        return PasteAsync(ids, preset.Settings, cancellationToken);
+    }
+
+    /// <summary>Turns photos by quarter turns (positive: to the right).</summary>
+    public static Task RotateAsync(IReadOnlyCollection<long> ids, int quarterTurns, CancellationToken cancellationToken = default) =>
+        ChangeAsync(ids, settings => settings with
+        {
+            Rotation = ((settings.Rotation + quarterTurns) % 4 + 4) % 4,
+            CropLeft = 0,
+            CropTop = 0,
+            CropRight = 1,
+            CropBottom = 1,
+        }, cancellationToken);
+
+    public static async Task ChangeAsync(IReadOnlyCollection<long> ids, Func<DevelopSettings, DevelopSettings> change, CancellationToken cancellationToken = default)
+    {
+        var session = LibraryService.RequireSession();
+        session.EnsureWritable();
+        var changed = await session.ChangeOneByOneAsync(async () =>
+        {
+            var photos = session.Store.FindMany(ids);
+            var changes = new List<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings Develop)>();
+            foreach (var photo in photos)
+            {
+                if (photo.Kind == MediaKind.Video)
+                {
+                    continue;
+                }
+
+                var current = session.Store.DevelopOf(photo.Id);
+                var next = Validate(change(current));
+                if (next != current)
+                {
+                    changes.Add((photo, photo.Marks, next));
+                }
+            }
+
+            if (changes.Count == 0)
+            {
+                return false;
+            }
+
+            var written = await session.Source.WriteMarksAsync(changes, cancellationToken);
+            session.Store.UpdateMarks(written);
+            return true;
+        }, cancellationToken);
+        if (changed)
+        {
+            LibraryService.RaiseChanged();
+        }
+    }
+
+    /// <summary>Develops the photo with these settings at the size of the develop view (from the photo as it is, kept in memory).</summary>
+    public static async Task<DevelopResult> RenderAsync(PhotoRecord photo, DevelopSettings settings, CancellationToken cancellationToken = default)
+    {
+        var original = await ThumbnailService.GetBaseAsync(photo, cancellationToken);
+        return await Task.Run(() =>
+        {
+            SKBitmap image;
+            lock (original)
+            {
+                image = DevelopEngine.Render(original, Validate(settings));
+            }
+
+            return new DevelopResult(image, DevelopEngine.ComputeHistogram(image));
+        }, cancellationToken);
+    }
+
+    /// <summary>The settings within their ranges (a broken sidecar, a value of a newer program).</summary>
+    public static DevelopSettings Validate(DevelopSettings settings)
+    {
+        static double Clamp(double value, double min, double max) => double.IsFinite(value) ? Math.Clamp(value, min, max) : 0;
+        var left = Clamp(settings.CropLeft, 0, 0.99);
+        var top = Clamp(settings.CropTop, 0, 0.99);
+        return settings with
+        {
+            Exposure = Math.Round(Clamp(settings.Exposure, -5, 5), 2),
+            Contrast = Math.Round(Clamp(settings.Contrast, -100, 100)),
+            Highlights = Math.Round(Clamp(settings.Highlights, -100, 100)),
+            Shadows = Math.Round(Clamp(settings.Shadows, -100, 100)),
+            Whites = Math.Round(Clamp(settings.Whites, -100, 100)),
+            Blacks = Math.Round(Clamp(settings.Blacks, -100, 100)),
+            Temperature = Math.Round(Clamp(settings.Temperature, -100, 100)),
+            Tint = Math.Round(Clamp(settings.Tint, -100, 100)),
+            Vibrance = Math.Round(Clamp(settings.Vibrance, -100, 100)),
+            Saturation = Math.Round(Clamp(settings.Saturation, -100, 100)),
+            Clarity = Math.Round(Clamp(settings.Clarity, -100, 100)),
+            Dehaze = Math.Round(Clamp(settings.Dehaze, -100, 100)),
+            Sharpness = Math.Round(Clamp(settings.Sharpness, 0, 150)),
+            Vignette = Math.Round(Clamp(settings.Vignette, -100, 100)),
+            Rotation = ((settings.Rotation % 4) + 4) % 4,
+            Angle = Math.Round(Clamp(settings.Angle, -45, 45), 2),
+            CropLeft = left,
+            CropTop = top,
+            CropRight = Clamp(settings.CropRight, left + 0.01, 1),
+            CropBottom = Clamp(settings.CropBottom, top + 0.01, 1),
+        };
+    }
+}

@@ -1,0 +1,137 @@
+using System.Globalization;
+using ImageMagick;
+using ThixPhoto.Core.Imaging;
+using ThixPhoto.Core.Infrastructure;
+using ThixPhoto.Core.Models;
+
+namespace ThixPhoto.Core.Business;
+
+/// <summary>
+/// Exports photos developed into a folder (JPEG, PNG or WebP, a size, a quality, names from a pattern, a watermark). The date, the camera and the place of
+/// the original go along into a JPEG.
+/// </summary>
+public static class ExportService
+{
+    public static async Task<ExportResult> ExportAsync(IReadOnlyCollection<long> ids, ExportPreset preset, string folder, IProgress<WorkProgress>? progress = null,
+        CancellationToken cancellationToken = default)
+    {
+        var session = LibraryService.RequireSession();
+        if (!Path.IsPathFullyQualified(folder))
+        {
+            throw new BusinessException("Wähle einen Ordner für den Export.", "Folder");
+        }
+
+        try
+        {
+            Directory.CreateDirectory(folder);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new BusinessException($"In den Ordner „{folder}“ kann nicht geschrieben werden.", "Folder");
+        }
+
+        var photos = session.Store.FindMany(ids).Where(photo => photo.Kind == MediaKind.Photo).OrderBy(photo => photo.TakenDate).ToList();
+        if (photos.Count == 0)
+        {
+            throw new BusinessException("Wähle Fotos für den Export (Videos werden nicht exportiert).");
+        }
+
+        var errors = new List<string>();
+        var exported = 0;
+        for (var index = 0; index < photos.Count; index++)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var photo = photos[index];
+            progress?.Report(new WorkProgress(index, photos.Count, photo.FileName));
+            try
+            {
+                var original = await session.Source.GetOriginalAsync(photo, cancellationToken);
+                var develop = session.Store.DevelopOf(photo.Id);
+                var name = FileNameOf(preset, photo, index + 1, photos.Count);
+                var target = Sources.FolderSource.UniquePath(Path.Combine(folder, name + preset.Extension));
+                var bytes = await Task.Run(() => Render(original, develop, preset), cancellationToken);
+                await File.WriteAllBytesAsync(target, bytes, cancellationToken);
+                exported++;
+            }
+            catch (Exception ex) when (ex is ImageDecodeException or IOException or UnauthorizedAccessException or Platform.StorageException or MagickException)
+            {
+                errors.Add($"{photo.FileName}: {ex.Message}");
+            }
+        }
+
+        progress?.Report(new WorkProgress(photos.Count, photos.Count, ""));
+        SettingsService.Remember(settings => settings with { ExportFolder = folder, ExportPresetId = preset.Id });
+        return new ExportResult(exported, errors.Count, folder, errors);
+    }
+
+    /// <summary>The name of an exported file without its extension (the placeholders of <see cref="ExportPreset.FileNamePattern"/>).</summary>
+    public static string FileNameOf(ExportPreset preset, PhotoRecord photo, int number, int total)
+    {
+        var digits = Math.Max(3, total.ToString(CultureInfo.InvariantCulture).Length);
+        var name = preset.FileNamePattern
+            .Replace("{name}", Path.GetFileNameWithoutExtension(photo.FileName), StringComparison.OrdinalIgnoreCase)
+            .Replace("{album}", Files.LibraryLayout.NameOf(photo.AlbumPath), StringComparison.OrdinalIgnoreCase)
+            .Replace("{date}", photo.TakenDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase)
+            .Replace("{n}", number.ToString(new string('0', digits), CultureInfo.InvariantCulture), StringComparison.OrdinalIgnoreCase);
+        name = Files.AlbumNames.Clean(name);
+        return name.Length == 0 ? Path.GetFileNameWithoutExtension(photo.FileName) : name;
+    }
+
+    private static byte[] Render(string original, DevelopSettings develop, ExportPreset preset)
+    {
+        using var decoded = ImageDecoder.Decode(original, 0);
+        var developed = develop.IsDefault ? decoded.Copy() : DevelopEngine.Render(decoded, develop);
+        using var fitted = ImageDecoder.Fit(developed, preset.LongEdge);
+        ImageEncoder.DrawWatermark(fitted, preset.Watermark);
+        var bytes = ImageEncoder.Encode(fitted, preset.Format, preset.Quality);
+        return preset.Format == ExportFormat.Jpeg ? WithMetadata(bytes, original) : bytes;
+    }
+
+    /// <summary>The EXIF of the original (date, camera, lens, place) in the exported JPEG; upright, without the camera's small preview.</summary>
+    private static byte[] WithMetadata(byte[] jpeg, string original)
+    {
+        try
+        {
+            using var source = new MagickImage();
+            source.Ping(original);
+            var exif = source.GetExifProfile();
+            if (exif is null)
+            {
+                return jpeg;
+            }
+
+            exif.SetValue(ExifTag.Orientation, (ushort)1);
+            exif.RemoveThumbnail();
+            exif.SetValue(ExifTag.Software, $"{AppInfo.ProductName} {AppInfo.Version}");
+
+            // writing the JPEG with ImageMagick would encode it again: the profile goes into the bytes of Skia instead
+            return InsertExif(jpeg, exif.ToByteArray()) ?? jpeg;
+        }
+        catch (MagickException)
+        {
+            return jpeg;
+        }
+    }
+
+    /// <summary>Puts an EXIF segment (APP1) right after the start of a JPEG.</summary>
+    private static byte[]? InsertExif(byte[] jpeg, byte[]? exif)
+    {
+        if (exif is null || exif.Length == 0 || exif.Length > 65000 || jpeg.Length < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8)
+        {
+            return null;
+        }
+
+        var header = "Exif\0\0"u8.ToArray();
+        var payload = exif.AsSpan().StartsWith(header) ? exif : [.. header, .. exif];
+        var length = payload.Length + 2;
+        using var output = new MemoryStream(jpeg.Length + length + 4);
+        output.Write(jpeg, 0, 2);
+        output.WriteByte(0xFF);
+        output.WriteByte(0xE1);
+        output.WriteByte((byte)(length >> 8));
+        output.WriteByte((byte)(length & 0xFF));
+        output.Write(payload);
+        output.Write(jpeg, 2, jpeg.Length - 2);
+        return output.ToArray();
+    }
+}

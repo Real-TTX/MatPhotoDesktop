@@ -1,0 +1,190 @@
+namespace ThixPhoto.Core.Models;
+
+/// <summary>Photo or video.</summary>
+public enum MediaKind
+{
+    Photo = 0,
+    Video = 1,
+}
+
+/// <summary>The flag of a photo (like Lightroom's pick and reject): a favourite is picked, a rejected photo is a candidate for the trash.</summary>
+public enum PhotoFlag
+{
+    None = 0,
+    Pick = 1,
+    Reject = 2,
+}
+
+/// <summary>The colour label of a photo (the five labels of Lightroom and Bridge, written as <c>xmp:Label</c>).</summary>
+public enum ColorLabel
+{
+    None = 0,
+    Red = 1,
+    Yellow = 2,
+    Green = 3,
+    Blue = 4,
+    Purple = 5,
+}
+
+/// <summary>What a person marks on a photo. Written into its XMP sidecar, so every computer and every program that reads XMP sees it.</summary>
+public sealed record PhotoMarks
+{
+    public static readonly PhotoMarks Empty = new();
+
+    /// <summary>0 (none) to 5 stars.</summary>
+    public int Rating { get; init; }
+
+    public PhotoFlag Flag { get; init; }
+
+    public ColorLabel Label { get; init; }
+
+    /// <summary>Keywords; a hierarchy is written with <c>|</c> (<c>Familie|Julius</c>).</summary>
+    public IReadOnlyList<string> Keywords { get; init; } = [];
+
+    public string Title { get; init; } = "";
+
+    public string Caption { get; init; } = "";
+
+    public string Creator { get; init; } = "";
+
+    public string Copyright { get; init; } = "";
+
+    public bool Equals(PhotoMarks? other) =>
+        other is not null && Rating == other.Rating && Flag == other.Flag && Label == other.Label && Title == other.Title && Caption == other.Caption
+        && Creator == other.Creator && Copyright == other.Copyright && Keywords.SequenceEqual(other.Keywords, StringComparer.Ordinal);
+
+    public override int GetHashCode() => HashCode.Combine(Rating, Flag, Label, Title, Caption, Keywords.Count);
+}
+
+/// <summary>A photo as the index of a library knows it (one row of the catalog on this computer; the files are the truth).</summary>
+public sealed record PhotoRecord
+{
+    public long Id { get; init; }
+
+    /// <summary>The path in the library with <c>/</c> (<c>2023/2023.11.09 Hochzeit/IMG_0001.JPG</c>); for MatPhoto the server's id as <c>matphoto:&lt;id&gt;</c>.</summary>
+    public string Path { get; init; } = "";
+
+    /// <summary>The album (folder) path, <c>""</c> for the top of the library.</summary>
+    public string AlbumPath { get; init; } = "";
+
+    public string FileName { get; init; } = "";
+
+    public MediaKind Kind { get; init; }
+
+    public bool IsRaw { get; init; }
+
+    public long Size { get; init; }
+
+    /// <summary>When the file was last written (UTC); with the size it says whether the file changed.</summary>
+    public DateTimeOffset Modified { get; init; }
+
+    /// <summary>When it was taken (the wall clock of the camera), or the time of the file.</summary>
+    public DateTime TakenDate { get; init; }
+
+    public int Width { get; init; }
+
+    public int Height { get; init; }
+
+    public string? CameraMake { get; init; }
+
+    public string? CameraModel { get; init; }
+
+    public string? LensModel { get; init; }
+
+    public double? FNumber { get; init; }
+
+    public double? ExposureTime { get; init; }
+
+    public int? Iso { get; init; }
+
+    public double? FocalLength { get; init; }
+
+    public double? Latitude { get; init; }
+
+    public double? Longitude { get; init; }
+
+    public PhotoMarks Marks { get; init; } = PhotoMarks.Empty;
+
+    /// <summary>The photo has development settings (it is shown developed).</summary>
+    public bool IsEdited { get; init; }
+
+    /// <summary>A short fingerprint of the development settings (empty: none); thumbnails are kept per fingerprint.</summary>
+    public string EditStamp { get; init; } = "";
+
+    /// <summary>For MatPhoto: the id on the server.</summary>
+    public string? RemoteId { get; init; }
+
+    /// <summary>The camera in words: the model, with the make in front when the model does not name it (<c>Canon EOS R6</c>, <c>NIKON Z 6</c>).</summary>
+    public string Camera
+    {
+        get
+        {
+            var make = CameraMake?.Trim() ?? "";
+            var model = CameraModel?.Trim() ?? "";
+            if (model.Length == 0)
+            {
+                return make;
+            }
+
+            return make.Length == 0 || model.StartsWith(make.Split(' ')[0], StringComparison.OrdinalIgnoreCase) ? model : $"{make} {model}";
+        }
+    }
+}
+
+/// <summary>An album: a folder of the library with photos in it (the album IS the folder; renaming it renames the folder).</summary>
+public sealed record AlbumRecord
+{
+    /// <summary>The folder path in the library (<c>2023/2023.11.09 Hochzeit</c>).</summary>
+    public string Path { get; init; } = "";
+
+    /// <summary>The folder name.</summary>
+    public string Name { get; init; } = "";
+
+    /// <summary>The date in the name (<c>2023.11.09</c>), or the date of the first photo.</summary>
+    public DateOnly? Date { get; init; }
+
+    /// <summary>The name without its date (<c>Hochzeit</c>).</summary>
+    public string Title { get; init; } = "";
+
+    public int PhotoCount { get; init; }
+
+    public long CoverPhotoId { get; init; }
+
+    public DateTime? FirstTaken { get; init; }
+
+    public DateTime? LastTaken { get; init; }
+}
+
+/// <summary>The metadata of a file (all optional: a screenshot has no camera, a scan no date).</summary>
+public sealed class PhotoMetadata
+{
+    public DateTime? TakenDate { get; set; }
+
+    public int Width { get; set; }
+
+    public int Height { get; set; }
+
+    /// <summary>The EXIF orientation (1 = as stored; 5 to 8 = turned by 90 degrees).</summary>
+    public int Orientation { get; set; } = 1;
+
+    public string? CameraMake { get; set; }
+
+    public string? CameraModel { get; set; }
+
+    public string? LensModel { get; set; }
+
+    public double? FNumber { get; set; }
+
+    public double? ExposureTime { get; set; }
+
+    public int? Iso { get; set; }
+
+    public double? FocalLength { get; set; }
+
+    public double? Latitude { get; set; }
+
+    public double? Longitude { get; set; }
+
+    /// <summary>Marks the file carries itself (XMP written into the JPEG by a camera or another program).</summary>
+    public PhotoMarks? EmbeddedMarks { get; set; }
+}
