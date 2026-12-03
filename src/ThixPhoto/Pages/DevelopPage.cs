@@ -1750,7 +1750,11 @@ public sealed class DevelopPage : UserControl
 
     private static ToggleButton IconToggle(string icon, string tip)
     {
-        var toggle = new ToggleButton { Content = new MatIcon { Icon = icon, Size = 18 }, Padding = new Thickness(8, 6) };
+        // quiet while off, the accent while on (the plain toggle is grey while off and looks pressed)
+        var toggle = new ToggleButton { Content = new MatIcon { Icon = icon, Size = 18 } }.Themed("MatRibbon.Toggle");
+        toggle.Padding = new Thickness(8, 6);
+        toggle.MinHeight = 34;
+        toggle.HorizontalContentAlignment = HorizontalAlignment.Center;
         ToolTip.SetTip(toggle, tip);
         AutomationProperties.SetName(toggle, tip);
         return toggle;
