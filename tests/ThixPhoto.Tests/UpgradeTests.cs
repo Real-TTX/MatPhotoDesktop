@@ -108,6 +108,33 @@ public sealed class UpgradeTests : IDisposable
     }
 
     [Fact]
+    public async Task While_the_index_is_outdated_the_development_is_read_from_the_sidecar_and_a_change_keeps_lightrooms_values()
+    {
+        var root = LightroomLibrary();
+        await TestData.OpenFolderAsync(root);
+        var photo = TestData.Photo("IMG_0001.JPG");
+        var store = LibraryService.Session!.Store;
+
+        // the index as an older ThixPhoto read it, until the first scan reads the sidecars again
+        store.UpdateMarks([(photo.Id, photo.Marks, new DevelopSettings { Exposure = 0.5 }, store.FileStates()[photo.Path].SidecarModified)]);
+        store.SetState("develop-outdated", "1");
+        Assert.True(store.DevelopOutdated);
+
+        // the photo view opens with what the file has; a slider moved there keeps the rest of it
+        var shown = await DevelopService.GetAsync(photo.Id);
+        Assert.Equal((0.5, 30.0, 210.0, 20.0), (shown.Exposure, shown.Texture, shown.ShadowHue, shown.NoiseReduction));
+        await DevelopService.SaveAsync(photo.Id, shown with { Exposure = 0.8 });
+        var file = XmpSidecar.Read(Path.Combine(root, photo.Path.Replace('/', Path.DirectorySeparatorChar)))!.Develop;
+        Assert.Equal((0.8, 30.0, 210.0, 20.0), (file.Exposure, file.Texture, file.ShadowHue, file.NoiseReduction));
+
+        // a change from the grid starts from the file too
+        store.UpdateMarks([(photo.Id, photo.Marks, new DevelopSettings { Exposure = 0.8 }, store.FileStates()[photo.Path].SidecarModified)]);
+        await DevelopService.RotateAsync([photo.Id], 1);
+        file = XmpSidecar.Read(Path.Combine(root, photo.Path.Replace('/', Path.DirectorySeparatorChar)))!.Develop;
+        Assert.Equal((1, 30.0, 20.0), (file.Rotation, file.Texture, file.NoiseReduction));
+    }
+
+    [Fact]
     public async Task Matphoto_gets_the_development_only_when_it_changed_and_never_with_a_star()
     {
         var server = await OpenMatPhotoAsync();

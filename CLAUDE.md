@@ -36,7 +36,11 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     setup/autostart/updates (`PlatformTests`). No internet, no accounts.
   - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
     view writing sliders, album form, smart collection, the KI tab with describing and the search by meaning, the photo view (a look and its
-    strength, the crop frame, Esc out of cropping, before | after, zoom, E, the assistant, undo), every page light/dark).
+    strength, the crop frame, Esc out of cropping, before | after, zoom, E, the assistant, undo; the crop as a mode of its own – leaving it
+    or switching the library writes nothing, never into another library –, the crop frame by pointer with and without a ratio, Enter in the
+    crop bar and in the wish, the assistant's answer on the settings of now and dropped after leaving, undo per slider, turning with the
+    crop, the full size kept while zoomed and never over the before view, wheel and zoom limits, the looks redrawn, a read-only library,
+    "Nur das Foto" folding the menu, a photo whose size the index did not know), every page light/dark).
   `THIXPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
   changing the engine or a look.
   Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`). `SamplePhotos` (Core) draws 17 photos in five
@@ -88,7 +92,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database,
                        LookService (the 22 looks in six groups, Apply with a strength via DevelopSettings.Blend, ApplyAsync for many
                        photos, Recommend by words and ImageStatistics, RenderPreviewsAsync), ExportService.SaveCopyAsync ("Kopie
-                       speichern": a developed JPEG beside the original), DevelopService.RenderFullAsync (100 % zoom),
+                       speichern": a developed JPEG beside the original), DevelopService.RenderFullAsync (100 % zoom), DevelopService.GetAsync (the
+                       development the library has: the sidecar's while the index is outdated – ChangeAsync and the exports start from
+                       it too), DevelopSettings.Turned/Mirrored (a turn or mirror as seen: the crop and the straightening go with it),
                        AiService (settings + API key in the token store, AdjustAsync = the assistant of the photo view (a wish → slider
                        values; ApplyAdjustment puts only what it changed on the settings of when the answer arrives), check/suggest models, DescribeAsync: developed preview ≤ 1024 px
                        → JSON {title, description, keywords} → marks as the settings say; DescribeInBackground after an import;
@@ -99,7 +105,9 @@ src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, t
                        LibraryPages, PresetPages, ImportPage, TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
                        rows), PhotoSidebar, PageFrame, EntryList, DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
                        that open and close), PhotoStage (fit/zoom/pan, before | after divider), CropOverlay (the crop frame on the
-                       photo), LookGallery, MarkEditors, PhotoImages, …). DevelopPage is the photo view: viewer and editor in one;
+                       photo), LookGallery, MarkEditors, PhotoImages, …). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to
+                       its library id; cropping is modal and keeps frame and straightening apart until "Fertig"; PhotoStage.Show takes a
+                       picture together with its size, so nothing is stretched);
                        Dialogs/ (ChooseDialog, ExportDialog, ConfirmDialog, FolderPicker), Tray/, Setup/, SelfTest, Snapshot
 tests/                 ThixPhoto.Tests, ThixPhoto.UiTests
 docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what MatPhoto provides), images/ (snapshots)

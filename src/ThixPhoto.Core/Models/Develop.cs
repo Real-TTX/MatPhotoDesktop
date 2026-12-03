@@ -135,6 +135,38 @@ public sealed record DevelopSettings
     };
 
     /// <summary>
+    /// Turned by quarter turns as the photo is seen (positive: to the right): the crop stays on the same part of the photo. The straightening stays as it is
+    /// (it turns about the middle as the quarter turns do, and its enlargement is the same upright and across); with a mirror a turn to the right is a stored turn
+    /// to the left, because the quarter turns come before the mirror.
+    /// </summary>
+    public DevelopSettings Turned(int quarters)
+    {
+        var result = this;
+        for (var turn = 0; turn < ((quarters % 4) + 4) % 4; turn++)
+        {
+            result = result with
+            {
+                Rotation = (((result.Rotation + (result.FlipHorizontal ? 3 : 1)) % 4) + 4) % 4,
+                CropLeft = 1 - result.CropBottom,
+                CropTop = result.CropLeft,
+                CropRight = 1 - result.CropTop,
+                CropBottom = result.CropRight,
+            };
+        }
+
+        return result;
+    }
+
+    /// <summary>Mirrored as the photo is seen: the crop mirrors with it, and the straightening turns the other way (the mirror comes before it).</summary>
+    public DevelopSettings Mirrored() => this with
+    {
+        FlipHorizontal = !FlipHorizontal,
+        Angle = Angle == 0 ? 0 : -Angle,
+        CropLeft = 1 - CropRight,
+        CropRight = 1 - CropLeft,
+    };
+
+    /// <summary>
     /// Lightroom's colour noise reduction of raw data: Lightroom and Camera Raw write <c>crs:ColorNoiseReduction="25"</c> into the sidecar of every RAW they saw.
     /// </summary>
     public const double AdobeRawColorNoiseReduction = 25;

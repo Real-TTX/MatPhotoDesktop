@@ -18,34 +18,37 @@ internal sealed record LookChoice(string Key, string Name, string Group, string 
 /// <summary>
 /// The looks of the photo view (like Luminar's presets): the photo itself with every look – first the ones for this photo (by its words and by what the analysis
 /// finds), then ThixPhoto's groups, then the person's own presets – and, for the look put on last, its strength. A click puts a look on; the strength fades it.
+/// The strength stays above the gallery, which scrolls under it (always there, so the tiles never move under the pointer; without a look it rests).
 /// </summary>
-internal sealed class LookGallery : StackPanel
+internal sealed class LookGallery : DockPanel
 {
     public const string OwnGroup = "Eigene Vorgaben";
     private const int PreviewEdge = 240;
 
     private readonly StackPanel _sections = new() { Spacing = 6 };
-    private readonly Border _strengthCard = new() { IsVisible = false, Padding = new Thickness(12, 10), CornerRadius = new CornerRadius(10) };
+    private readonly Border _strengthCard = new() { Padding = new Thickness(12, 10), CornerRadius = new CornerRadius(10), Margin = new Thickness(0, 0, 10, 8) };
     private readonly TextBlock _strengthTitle = new() { FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _strengthValue = new() { FontSize = MatTokens.Type.FsSm };
     private readonly Slider _strength = new() { Minimum = 0, Maximum = 100, Value = 100, SmallChange = 1, LargeChange = 10, TickFrequency = 1, IsSnapToTickEnabled = true };
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4) };
+    private readonly StackPanel _list = new() { Spacing = 10 };
+    private readonly ContentControl _footer = new();
     private readonly Dictionary<string, Border> _frames = [];
     private bool _isShowingStrength;
+    private bool _canApply = true;
     private int _version;
 
     public LookGallery()
     {
-        Spacing = 10;
         _status.Themed("MatText.Muted");
         _strengthValue.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _strengthCard.Use(Border.BackgroundProperty, "Mat.Surface2");
         AutomationProperties.SetName(_strength, "Stärke des Looks");
         _strength.ValueChanged += (_, _) =>
         {
-            _strengthValue.Text = $"{_strength.Value:0} %";
             if (!_isShowingStrength)
             {
+                _strengthValue.Text = $"{_strength.Value:0} %";
                 StrengthChanged?.Invoke(this, _strength.Value / 100);
             }
         };
@@ -58,9 +61,12 @@ internal sealed class LookGallery : StackPanel
                 _strength,
             },
         };
-        Children.Add(_strengthCard);
-        Children.Add(_status);
-        Children.Add(_sections);
+        _list.Children.Add(_status);
+        _list.Children.Add(_sections);
+        _list.Children.Add(_footer);
+        Children.Add(Ui.Docked(_strengthCard, Dock.Top));
+        Children.Add(new ScrollViewer { Content = _list, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Padding = new Thickness(0, 0, 10, 0) });
+        ShowActive(null);
     }
 
     /// <summary>A look was clicked.</summary>
@@ -80,6 +86,25 @@ internal sealed class LookGallery : StackPanel
 
     internal Slider Strength => _strength;
 
+    /// <summary>What stands below the looks, at the end of the list (the page's "Als Vorgabe speichern …").</summary>
+    public Control? Footer
+    {
+        get => _footer.Content as Control;
+        set => _footer.Content = value;
+    }
+
+    /// <summary>Looks can be put on (a library without write access only shows them: tiles and strength rest, the list still scrolls).</summary>
+    public bool CanApply
+    {
+        get => _canApply;
+        set
+        {
+            _canApply = value;
+            _sections.IsEnabled = value;
+            _strength.IsEnabled = value && ActiveKey is not null;
+        }
+    }
+
     /// <summary>Marks a look as put on, with its strength.</summary>
     public void ShowActive(LookChoice? choice, double strength = 1)
     {
@@ -89,15 +114,17 @@ internal sealed class LookGallery : StackPanel
             frame.Use(Border.BorderBrushProperty, ActiveKey is not null && (key == ActiveKey || key == ActiveKey + "#for") ? "Mat.Accent" : "Mat.Border");
         }
 
-        _strengthCard.IsVisible = choice is not null;
+        _isShowingStrength = true;
+        _strength.IsEnabled = _canApply && choice is not null;
+        _strengthTitle.Text = choice?.Name ?? "Stärke: erst einen Look wählen";
+        _strengthTitle.Use(TextBlock.ForegroundProperty, choice is null ? "Mat.TextMuted" : "Mat.Text");
         if (choice is not null)
         {
-            _isShowingStrength = true;
-            _strengthTitle.Text = choice.Name;
             _strength.Value = Math.Round(strength * 100);
-            _strengthValue.Text = $"{_strength.Value:0} %";
-            _isShowingStrength = false;
         }
+
+        _strengthValue.Text = choice is null ? "" : $"{_strength.Value:0} %";
+        _isShowingStrength = false;
     }
 
     /// <summary>Draws the looks on the photo (its crop and turn) and shows them, the ones for this photo first.</summary>

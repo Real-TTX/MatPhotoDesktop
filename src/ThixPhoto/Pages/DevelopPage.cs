@@ -7,6 +7,7 @@ using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using MatDesktop;
 using ThixPhoto.Controls;
@@ -19,11 +20,13 @@ namespace ThixPhoto.Pages;
 
 /// <summary>
 /// The photo view (viewer and editor in one, like Luminar's and Fotos'): the photo as large as the window allows – zoomed with the wheel, a double click or Z,
-/// moved by dragging –, a slim bar above it with turning, mirroring and cropping on the photo, comparing before | after and whether the development is saved, a
-/// slim bar below with the marks and the zoom, the filmstrip of the view (it can go), and the panel "Bearbeiten" at the right (it can go too: then it is a viewer)
-/// with the tools in groups, the looks and the AI assistant. Every change shows at once and is written to the XMP file beside the photo a moment later
-/// (non-destructive: the original stays as it is; Exportieren and "Kopie speichern" make developed pictures). Keys: ← → photos, \ before while held, Y compare,
-/// Z zoom, + − zoom, R crop, E panel, F photo only, Ctrl/Cmd+Z/Y undo/redo, Ctrl/Cmd+[ ] turn, 0–5, P, X, U, 6–9 marks, Esc back (or out of cropping).
+/// moved by dragging –, a slim bar above it with undo, turning, mirroring and cropping on the photo, comparing before | after and where the development is
+/// saved, a slim bar below with the marks and the zoom, the filmstrip of the view (it can go), and the panel "Bearbeiten" at the right (it can go too: then it is
+/// a viewer) with the tools in groups, the looks and the AI assistant. Every change shows at once and is written to the XMP file beside the photo a moment later
+/// (non-destructive: the original stays as it is; Exportieren and "Kopie speichern" make developed pictures); what happens shows over the photo as well, also
+/// without the panel. Cropping is a mode of its own: only the crop bar works, nothing is saved before "Fertig", and leaving the view or the photo drops it.
+/// Keys: ← → photos, V or \ before while held, Y compare, Z zoom, + − zoom, R crop (in it: Enter Fertig, Esc Abbrechen, X Hoch/Quer), E panel, F photo only,
+/// Ctrl/Cmd+Z/Y undo/redo, Ctrl/Cmd+← → (or [ ]) turn, 0–5, P, X, U, 6–9 marks, Esc back.
 /// </summary>
 public sealed class DevelopPage : UserControl
 {
@@ -59,20 +62,34 @@ public sealed class DevelopPage : UserControl
     private readonly TabItem _editTab = new() { Header = "Bearbeiten" };
     private readonly TabItem _looksTab = new() { Header = "Looks" };
     private readonly TabItem _assistantTab = new() { Header = "Assistent" };
-    private readonly ToggleButton _compare = IconToggle("columns", "Vergleichen (Y): vorher | nachher");
-    private readonly ToggleButton _panelToggle = new() { Content = new IconLabel { Icon = "sliders", Text = "Bearbeiten" } };
-    private readonly ToggleButton _filmstripToggle = IconToggle("more-horizontal", "Filmstreifen zeigen oder ausblenden");
+    private readonly Button _previous = IconButton("chevron-left", "Vorheriges Foto (←)");
+    private readonly Button _next = IconButton("chevron-right", "Nächstes Foto (→)");
+    private readonly Button _undo = IconButton("undo", $"Rückgängig ({Ui.CommandKey.Name}+Z)");
+    private readonly Button _redo = IconButton("redo", $"Wiederholen ({Ui.CommandKey.Name}+Y)");
+    private readonly Button _rotateLeft = IconButton(Ui.TurnIcon(right: false, 18), $"Nach links drehen ({Ui.CommandKey.Name}+←)");
+    private readonly Button _rotateRight = IconButton(Ui.TurnIcon(right: true, 18), $"Nach rechts drehen ({Ui.CommandKey.Name}+→)");
+    private readonly ToggleButton _flip = IconToggle("orientation", "Spiegeln");
     private readonly Button _crop = IconButton("crop", "Zuschneiden und ausrichten am Foto (R)");
+    private readonly ToggleButton _compare = IconToggle("columns", "Vergleichen (Y): vorher | nachher – nur vorher, solange V gedrückt ist");
+    private readonly Button _copy = IconButton("save-as", "Kopie speichern: das entwickelte Foto als JPEG neben das Original ins Album legen – für Programme, die die Entwicklung nicht lesen");
+    private readonly ToggleButton _panelToggle = new() { Content = new IconLabel { Icon = "sliders", Text = "Bearbeiten" } };
+    private readonly ToggleButton _filmstripToggle = IconToggle("footer", "Filmstreifen zeigen oder ausblenden");
     private readonly Button _zoomText = new() { MinWidth = 86 };
     private readonly Border _saveChip = new() { Padding = new Thickness(10, 5), CornerRadius = new CornerRadius(14), VerticalAlignment = VerticalAlignment.Center };
     private readonly MatIcon _saveIcon = new() { Size = 14 };
     private readonly TextBlock _saveText = new() { FontSize = MatTokens.Type.FsSm };
     private readonly Border _side = new() { Width = 340, BorderThickness = new Thickness(1, 0, 0, 0) };
-    private readonly InfoBar _message = new();
+    private readonly Button _reset = Ui.Button("restore", "Zurücksetzen");
+    private readonly TextBlock _saveWhere = new() { FontSize = MatTokens.Type.FsSm, TextWrapping = TextWrapping.Wrap };
+    private readonly Border _toast = new() { IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(16, 14, 16, 0), Padding = new Thickness(14, 10), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), MaxWidth = 560 };
+    private readonly MatIcon _toastIcon = new() { Size = 18, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 10, 0) };
+    private readonly TextBlock _toastText = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly Border _fullLoading = new() { IsVisible = false, IsHitTestVisible = false, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, 14, 14), Padding = new Thickness(10, 5), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1) };
     private readonly Border _cropBar = new() { IsVisible = false, Padding = new Thickness(12, 6), CornerRadius = new CornerRadius(10), Margin = new Thickness(12, 6, 12, 6) };
     private readonly DockPanel _bottom = new() { Margin = new Thickness(14, 6, 12, 6) };
     private readonly ComboBox _ratio = new() { MinWidth = 110 };
-    private readonly Slider _angle = new() { Minimum = -45, Maximum = 45, Width = 180, SmallChange = 0.1, LargeChange = 1, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Button _swapRatio = new() { Content = "Hoch/Quer", Padding = new Thickness(10, 6) };
+    private readonly Slider _angle = new() { Minimum = -45, Maximum = 45, Width = 150, SmallChange = 0.1, LargeChange = 1, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _angleValue = new() { MinWidth = 44, VerticalAlignment = VerticalAlignment.Center, FontSize = MatTokens.Type.FsSm };
     private readonly TextBox _wish = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 76, Watermark = "Was soll sich ändern? Zum Beispiel: wärmer und etwas dramatischer" };
     private readonly Button _ask = Ui.Button("sparkles", "Anwenden", "MatButton.Primary");
@@ -81,27 +98,42 @@ public sealed class DevelopPage : UserControl
     private readonly InfoBar _assistantMessage = new();
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private readonly DispatcherTimer _fullTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
+    private readonly DispatcherTimer _looksTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
+    private readonly DispatcherTimer _toastTimer = new();
     private readonly Stopwatch _sinceChange = Stopwatch.StartNew();
     private readonly List<DevelopSettings> _history = [];
     private IReadOnlyList<PhotoRecord> _photos = [];
     private PhotoRecord? _photo;
+
+    /// <summary>The library the photo shown belongs to: photo ids are the library's own, so nothing is ever written while another library is open.</summary>
+    private Guid? _photoLibrary;
+
+    private Size? _pixelSize;
     private DevelopSettings _settings = DevelopSettings.Default;
     private DevelopSettings _saved = DevelopSettings.Default;
-    private DevelopSettings _beforeCrop = DevelopSettings.Default;
     private DevelopSettings _lookBase = DevelopSettings.Default;
+    private DevelopSettings? _beforeSettings;
     private LookChoice? _look;
-    private string _beforeStamp = "-";
-    private string _fullStamp = "";
+    private FullPicture? _full;
+    private MainWindow? _main;
+    private string? _mergeKey;
+    private string? _saveError;
+    private double _cropAngle;
+    private bool _isCropPortrait;
+    private int _previewWidth;
     private int _historyIndex = -1;
-    private bool _canMerge;
+    private int _showVersion;
     private bool _isRendering;
     private bool _renderPending;
+    private bool _isRenderingFull;
+    private bool _fullPending;
     private bool _isSelecting;
     private bool _isSaving;
+    private bool _isCopying;
+    private bool _isShowingFlip;
     private bool _looksStale = true;
     private bool _isHoldingBefore;
-    private string? _saveError;
-    private int _showVersion;
+    private bool _toastIsSaveError;
     private CancellationTokenSource? _asking;
 
     public DevelopPage()
@@ -117,7 +149,7 @@ public sealed class DevelopPage : UserControl
         Content = BuildLayout();
         Focusable = true;
 
-        _panel.Changed += (_, settings) => OnChanged(settings);
+        _panel.Changed += (_, change) => OnChanged(change.Settings, immediate: change.Slider is null, mergeKey: change.Slider);
         _panel.CropRequested += (_, _) => StartCrop();
         _looks.Chosen += (_, choice) => PutOnLook(choice);
         _looks.StrengthChanged += (_, strength) => StrengthOfLook(strength);
@@ -151,11 +183,38 @@ public sealed class DevelopPage : UserControl
             _fullTimer.Stop();
             _ = RenderFullAsync();
         };
+        _looksTimer.Tick += (_, _) =>
+        {
+            _looksTimer.Stop();
+            if (_looksStale && IsLooksShown)
+            {
+                _ = ShowLooksAsync();
+            }
+        };
+        _toastTimer.Tick += (_, _) =>
+        {
+            _toastTimer.Stop();
+            _toast.IsVisible = false;
+        };
         AddHandler(KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         AddHandler(KeyUpEvent, OnKeyUp, Avalonia.Interactivity.RoutingStrategies.Tunnel);
-        DetachedFromVisualTree += async (_, _) => await FlushAsync();
+        AttachedToVisualTree += (_, _) =>
+        {
+            _main = Ui.MainOf(this);
+            _main?.SetPhotoOnly(!_isPanelOpen && !_isFilmstripOpen);
+        };
+        DetachedFromVisualTree += (_, _) =>
+        {
+            _main?.SetPhotoOnly(false);
+            _main = null;
+            _ = LeaveAsync();
+        };
+
+        // a preset saved from here ("Als Vorgabe speichern …"), in the presets page or by ThixCloud shows among the looks
+        Ui.WhileShown(this, () => PresetService.Changed += OnPresetsChanged, () => PresetService.Changed -= OnPresetsChanged, LooksChanged);
         ShowPanels(_isPanelOpen, _isFilmstripOpen);
         ShowSaveState();
+        ShowEditing();
     }
 
     public PhotoRecord? Photo => _photo;
@@ -187,17 +246,58 @@ public sealed class DevelopPage : UserControl
 
     internal ToggleButton PanelToggle => _panelToggle;
 
+    internal Button UndoButton => _undo;
+
+    internal Button RotateRightButton => _rotateRight;
+
+    internal Button CopyButton => _copy;
+
+    /// <summary>The straightening of the crop bar.</summary>
+    internal Slider CropAngle => _angle;
+
+    internal ComboBox CropRatio => _ratio;
+
+    internal Button SwapRatio => _swapRatio;
+
+    /// <summary>The crop bar (its buttons: Abbrechen, Fertig, Ganzes Foto …).</summary>
+    internal Border CropBar => _cropBar;
+
     /// <summary>The text of the save state (tests).</summary>
     internal string SaveState => _saveText.Text ?? "";
 
+    /// <summary>What the view says over the photo (null: nothing).</summary>
+    internal string? Feedback => _toast.IsVisible ? _toastText.Text : null;
+
+    /// <summary>The stage shows the photo developed at its full size with the current settings.</summary>
+    internal bool ShowsFullSize => _full is { } full && full.Settings == _settings && ReferenceEquals(_stage.Source, full.Bitmap);
+
+    /// <summary>"Volle Auflösung wird gerechnet …" shows.</summary>
+    internal bool IsLoadingFullSize => _fullLoading.IsVisible;
+
+    /// <summary>The photo the picture on the stage was developed from (tests).</summary>
+    internal long? DevelopedId { get; private set; }
+
+    /// <summary>The last showing of a photo (tests wait for it).</summary>
+    internal Task Showing { get; private set; } = Task.CompletedTask;
+
     /// <summary>The last develop task (tests wait for it).</summary>
     internal Task Rendering { get; private set; } = Task.CompletedTask;
+
+    /// <summary>The last develop at full size (tests wait for it).</summary>
+    internal Task FullRendering { get; private set; } = Task.CompletedTask;
 
     /// <summary>The last computing of the looks (tests wait for it).</summary>
     internal Task LooksShown { get; private set; } = Task.CompletedTask;
 
     /// <summary>The last question to the assistant (tests wait for it).</summary>
     internal Task Asking { get; private set; } = Task.CompletedTask;
+
+    /// <summary>The photo shown belongs to the library that is open (after a switch of the library nothing of it is developed or written).</summary>
+    private bool IsOwnLibrary => _photoLibrary is not null && LibraryService.Current?.Id == _photoLibrary;
+
+    private bool IsLooksShown => _photo is not null && _isPanelOpen && _tabs.SelectedItem == _looksTab;
+
+    private bool IsAssistantShown => _isPanelOpen && _tabs.SelectedItem == _assistantTab;
 
     /// <summary>Opens a photo of the view; the filmstrip shows the view.</summary>
     public void Load(long photoId, IReadOnlyList<PhotoRecord> photos)
@@ -209,17 +309,17 @@ public sealed class DevelopPage : UserControl
         var photo = photos.FirstOrDefault(each => each.Id == photoId) ?? CatalogService.Find(photoId);
         if (photo is not null)
         {
-            _ = ShowPhotoAsync(photo);
+            Showing = ShowPhotoAsync(photo);
         }
 
         Dispatcher.UIThread.Post(() => Focus(), DispatcherPriority.Loaded);
     }
 
-    /// <summary>Waits until the changes are written to the XMP file of the photo.</summary>
+    /// <summary>Waits until the changes are written to the XMP file of the photo – of the library the photo belongs to, never of another one.</summary>
     public async Task FlushAsync()
     {
         _saveTimer.Stop();
-        if (_photo is not { } photo || _settings == _saved || !LibraryService.CanWrite)
+        if (_photo is not { } photo || _settings == _saved || !LibraryService.CanWrite || !IsOwnLibrary)
         {
             ShowSaveState();
             return;
@@ -233,17 +333,20 @@ public sealed class DevelopPage : UserControl
             await DevelopService.SaveAsync(photo.Id, settings);
             _saved = settings;
             _saveError = null;
-            _message.Hide();
+            if (_toastIsSaveError)
+            {
+                HideToast();
+            }
         }
         catch (BusinessException exception)
         {
             _saveError = exception.Message;
-            _message.Show(exception.Message, InfoSeverity.Error);
+            Toast(exception.Message, InfoSeverity.Error, isSaveError: true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Core.Platform.StorageException)
         {
             _saveError = exception.Message;
-            _message.Show($"Die Entwicklung konnte nicht gespeichert werden: {exception.Message}", InfoSeverity.Error);
+            Toast($"Die Entwicklung konnte nicht gespeichert werden: {exception.Message}", InfoSeverity.Error, isSaveError: true);
         }
         finally
         {
@@ -252,45 +355,60 @@ public sealed class DevelopPage : UserControl
         }
     }
 
+    /// <summary>The view is left (another page, another library): a crop not taken is dropped, a question to the assistant is cancelled, the changes are written.</summary>
+    public async Task LeaveAsync()
+    {
+        EndCrop(apply: false, render: false);
+        _asking?.Cancel();
+        _fullTimer.Stop();
+        _looksTimer.Stop();
+        await FlushAsync();
+    }
+
     // ---------------------------------------------------------------------------------------------------------------- layout
 
     private Control BuildLayout()
     {
-        // the bar above: back, photos, name | turn, mirror, crop, compare | saved | panel
+        // the bar above: back, photos, name | undo, redo | turn, mirror, crop | compare, copy | saved | panel
         var back = IconButton("back", "Zurück zum Raster (Esc)");
         back.Click += (_, _) => Ui.MainOf(this)?.GoBack();
-        var previous = IconButton("chevron-left", "Vorheriges Foto (←)");
-        var next = IconButton("chevron-right", "Nächstes Foto (→)");
-        previous.Click += (_, _) => Step(-1);
-        next.Click += (_, _) => Step(1);
-        var rotateLeft = IconButton("undo", "Nach links drehen (Strg+[)");
-        var rotateRight = IconButton("redo", "Nach rechts drehen (Strg+])");
-        var flip = IconButton("orientation", "Spiegeln");
-        rotateLeft.Click += (_, _) => Turn(-1);
-        rotateRight.Click += (_, _) => Turn(1);
-        flip.Click += (_, _) => ChangeNow(_settings with { FlipHorizontal = !_settings.FlipHorizontal });
+        _previous.Click += (_, _) => Step(-1);
+        _next.Click += (_, _) => Step(1);
+        _undo.Click += (_, _) => Undo(-1);
+        _redo.Click += (_, _) => Undo(1);
+        _rotateLeft.Click += (_, _) => Turn(-1);
+        _rotateRight.Click += (_, _) => Turn(1);
+        _flip.IsCheckedChanged += (_, _) =>
+        {
+            if (!_isShowingFlip && (_flip.IsChecked == true) != _settings.FlipHorizontal && !_stage.IsCropping)
+            {
+                ChangeNow(_settings.Mirrored());
+            }
+
+            ShowFlip();
+        };
         _crop.Click += (_, _) => StartCrop();
-        var copy = IconButton("save-as", "Kopie speichern: das entwickelte Foto als JPEG neben das Original ins Album legen – für Programme, die die Entwicklung nicht lesen");
-        copy.Click += async (_, _) => await SaveCopyAsync();
+        _copy.Click += async (_, _) => await SaveCopyAsync();
         _saveChip.Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _saveIcon, _saveText } };
         AutomationProperties.SetName(_saveChip, "Gespeichert");
 
         var top = new DockPanel { Margin = new Thickness(10, 8, 12, 8) };
-        top.Children.Add(Ui.Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { back, previous, next } }, Dock.Left));
+        top.Children.Add(Ui.Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { back, _previous, _next } }, Dock.Left));
         top.Children.Add(Ui.Docked(new StackPanel
         {
             Orientation = Orientation.Horizontal,
             Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { rotateLeft, rotateRight, flip, _crop, Separator(), _compare, Separator(), _saveChip, copy, Spacer(4), _panelToggle },
+            Children = { _undo, _redo, Separator(), _rotateLeft, _rotateRight, _flip, _crop, Separator(), _compare, _copy, Separator(), _saveChip, Spacer(4), _panelToggle },
         }, Dock.Right));
         top.Children.Add(new StackPanel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _detail } });
 
-        // the stage: the photo with the crop bar over it
+        // the stage: the photo with what the view says over it
         var stageFrame = new Border { Margin = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(10), ClipToBounds = true };
         stageFrame.Use(Border.BackgroundProperty, "Mat.Bg2");
         BuildCropBar();
-        stageFrame.Child = new Panel { Children = { _stage, _status } };
+        BuildToast();
+        stageFrame.Child = new Panel { Children = { _stage, _status, _fullLoading, _toast } };
 
         // the bar below: marks | filmstrip, zoom
         var zoomOut = IconButton("zoom-out", "Verkleinern (−)");
@@ -314,14 +432,14 @@ public sealed class DevelopPage : UserControl
         {
             if (!_isSelecting && _filmstrip.SelectedItem is PhotoRecord photo && photo.Id != _photo?.Id)
             {
-                _ = ShowPhotoAsync(photo);
+                Showing = ShowPhotoAsync(photo);
             }
         };
         _filmstripHost.Child = _filmstrip;
 
         var left = new DockPanel();
         left.Children.Add(Ui.Docked(_filmstripHost, Dock.Bottom));
-        left.Children.Add(Ui.Docked(bottom, Dock.Bottom));
+        left.Children.Add(Ui.Docked(_bottom, Dock.Bottom));
         left.Children.Add(Ui.Docked(_cropBar, Dock.Bottom));
         left.Children.Add(stageFrame);
 
@@ -338,9 +456,8 @@ public sealed class DevelopPage : UserControl
 
     private void BuildSide()
     {
-        var reset = Ui.Button("restore", "Zurücksetzen");
-        ToolTip.SetTip(reset, "Die ganze Entwicklung zurücksetzen (Zuschnitt und Drehung bleiben)");
-        reset.Click += (_, _) => ChangeNow(_settings.WithToneOf(DevelopSettings.Default));
+        ToolTip.SetTip(_reset, "Die ganze Entwicklung zurücksetzen (Zuschnitt und Drehung bleiben)");
+        _reset.Click += (_, _) => ChangeNow(_settings.WithToneOf(DevelopSettings.Default));
         var export = Ui.Button("export", "Exportieren …");
         export.Click += async (_, _) =>
         {
@@ -351,16 +468,18 @@ public sealed class DevelopPage : UserControl
             }
         };
 
-        var hint = Ui.Text("Nicht-destruktiv: Das Original bleibt, wie es ist. Jede Änderung steht sofort in der XMP-Datei neben dem Foto – Lightroom, MatPhoto und deine anderen Computer sehen sie. Ein entwickeltes Bild machen „Exportieren“ und „Kopie speichern“.",
+        var hint = Ui.Text("Nicht-destruktiv: Das Original bleibt, wie es ist. Jede Änderung steht sofort in der XMP-Datei neben dem Foto – MatPhoto und ThixPhoto auf deinen anderen Computern sehen sie. Ein entwickeltes Bild machen „Exportieren“ und „Kopie speichern“.",
             "MatText.Muted", MatTokens.Type.FsSm);
         hint.TextWrapping = TextWrapping.Wrap;
         hint.Margin = new Thickness(6, 12, 6, 16);
         _editTab.Content = Scroll(new StackPanel { Children = { _panel, hint } });
 
         var savePreset = Ui.Button("save", "Als Vorgabe speichern …");
+        savePreset.Margin = new Thickness(0, 4, 0, 12);
         ToolTip.SetTip(savePreset, "Die Entwicklung dieses Fotos als eigene Vorgabe speichern (ohne Zuschnitt) – sie steht dann bei den Looks und in der ThixCloud");
         savePreset.Click += (_, _) => Ui.MainOf(this)?.ShowDevelopPresetForm(null, _settings.ToneOnly());
-        _looksTab.Content = Scroll(new StackPanel { Spacing = 8, Children = { _looks, savePreset } });
+        _looks.Footer = savePreset;
+        _looksTab.Content = _looks;
 
         BuildAssistant();
         _tabs.Items.Add(_editTab);
@@ -368,11 +487,13 @@ public sealed class DevelopPage : UserControl
         _tabs.Items.Add(_assistantTab);
         _tabs.SelectedItem = _editTab;
 
+        // where it is saved, in words – not only in the tool tip of the chip
+        _saveWhere.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         var head = new StackPanel { Spacing = 8, Margin = new Thickness(14, 12, 10, 0) };
         head.Children.Add(new Border { Child = _histogram, CornerRadius = new CornerRadius(8), ClipToBounds = true }.Use(Border.BackgroundProperty, "Mat.Surface2"));
-        head.Children.Add(_message);
+        head.Children.Add(_saveWhere);
         var foot = new WrapPanel { Margin = new Thickness(14, 8, 10, 10) };
-        foreach (var button in new[] { reset, export })
+        foreach (var button in new[] { _reset, export })
         {
             button.Margin = new Thickness(0, 0, 6, 6);
             foot.Children.Add(button);
@@ -394,14 +515,16 @@ public sealed class DevelopPage : UserControl
         _stopAsking.IsVisible = false;
         _ask.Click += (_, _) => AskAssistant(_wish.Text ?? "");
         _stopAsking.Click += (_, _) => _asking?.Cancel();
-        _wish.KeyDown += (_, e) =>
+
+        // Enter asks, Shift+Enter makes a new line: in the tunnel, before the text box takes Enter for a new line
+        _wish.AddHandler(KeyDownEvent, (_, e) =>
         {
             if (e.Key == Key.Enter && !e.KeyModifiers.HasFlag(KeyModifiers.Shift))
             {
                 e.Handled = true;
                 AskAssistant(_wish.Text ?? "");
             }
-        };
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         var ideas = new WrapPanel();
         foreach (var idea in new[] { "Wärmer", "Mehr Drama", "Himmel betonen", "Wie ein alter Film", "Heller und freundlicher", "Kühle Abendstimmung", "Schwarzweiß mit Kontrast" })
         {
@@ -416,7 +539,7 @@ public sealed class DevelopPage : UserControl
 
         _thinking.Children.Add(new Controls.Spinner { Width = 18, Height = 18 });
         _thinking.Children.Add(Ui.Text("Die KI schaut sich das Foto an … (ohne Grafikkarte bis zu einer Minute)", "MatText.Muted", MatTokens.Type.FsSm));
-        var intro = Ui.Text("Sag in eigenen Worten, wie das Foto werden soll. Die KI sieht das Foto, wie es gerade entwickelt ist, und stellt die Regler – alles bleibt mit Strg+Z zurücknehmbar.",
+        var intro = Ui.Text("Sag in eigenen Worten, wie das Foto werden soll (Enter fragt, Umschalt+Enter macht eine neue Zeile). Die KI sieht das Foto, wie es gerade entwickelt ist, und stellt die Regler – was du inzwischen änderst, bleibt; alles ist mit Strg+Z zurücknehmbar.",
             "MatText.Muted", MatTokens.Type.FsSm);
         intro.TextWrapping = TextWrapping.Wrap;
         _assistantTab.Content = Scroll(new StackPanel
@@ -442,65 +565,102 @@ public sealed class DevelopPage : UserControl
         _ratio.SelectedIndex = 0;
         AutomationProperties.SetName(_ratio, "Seitenverhältnis");
         AutomationProperties.SetName(_angle, "Ausrichten");
-        _ratio.SelectionChanged += (_, _) =>
-        {
-            if (_stage.IsCropping && _ratio.SelectedIndex >= 0)
-            {
-                _stage.Crop.CentreRatio(Ratios[_ratio.SelectedIndex].Ratio is { } ratio ? ratio == 0 ? _stage.Crop.PhotoAspect : ratio : null);
-            }
-        };
+        _ratio.SelectionChanged += (_, _) => ApplyRatio();
+        _swapRatio.Themed("MatButton.Ghost");
+        ToolTip.SetTip(_swapRatio, "Das Seitenverhältnis drehen: hoch statt quer und zurück (X)");
+        AutomationProperties.SetName(_swapRatio, "Hoch/Quer");
+        _swapRatio.Click += (_, _) => SwapCropRatio();
         _angle.ValueChanged += (_, _) =>
         {
             _angleValue.Text = $"{_angle.Value.ToString("0.0", Formats.German)}°";
-            if (_stage.IsCropping && Math.Abs(_angle.Value - _settings.Angle) > 0.01)
+            if (_stage.IsCropping && Math.Abs(_angle.Value - _cropAngle) > 0.001)
             {
-                _settings = DevelopService.Validate(_settings with { Angle = _angle.Value });
+                // the straightening is part of the crop: kept apart from the settings until "Fertig"
+                _cropAngle = _angle.Value;
                 _ = RenderAsync();
             }
         };
-        var straight = IconButton("restore", "Gerade (0°)");
+        var straight = new Button { Content = "0°", Padding = new Thickness(8, 6) }.Themed("MatButton.Ghost");
+        ToolTip.SetTip(straight, "Gerade (0°)");
+        AutomationProperties.SetName(straight, "Gerade (0°)");
         straight.Click += (_, _) => _angle.Value = 0;
-        var cancel = Ui.Button("x", "Abbrechen");
-        cancel.Click += (_, _) => EndCrop(apply: false);
-        var done = Ui.Button("check", "Fertig", "MatButton.Primary");
-        done.Click += (_, _) => EndCrop(apply: true);
-        var wholeIcon = IconButton("x", "Ganzes Foto (kein Zuschnitt)");
-        wholeIcon.Click += (_, _) =>
+        var whole = new Button { Content = "Ganzes Foto", Padding = new Thickness(10, 6) }.Themed("MatButton.Ghost");
+        ToolTip.SetTip(whole, "Kein Zuschnitt: der Rahmen über das ganze Foto");
+        AutomationProperties.SetName(whole, "Ganzes Foto (kein Zuschnitt)");
+        whole.Click += (_, _) =>
         {
             _ratio.SelectedIndex = 0;
             _stage.Crop.Ratio = null;
             _stage.Crop.Frame = new Rect(0, 0, 1, 1);
         };
-        _angle.Width = 150;
+        var cancel = Ui.Button("x", "Abbrechen");
+        cancel.Click += (_, _) => EndCrop(apply: false);
+        var done = Ui.Button("check", "Fertig", "MatButton.Primary");
+        done.Click += (_, _) => EndCrop(apply: true);
+        ToolTip.SetTip(cancel, "Den Zuschnitt lassen, wie er war (Esc)");
+        ToolTip.SetTip(done, "Den Rahmen und das Ausrichten übernehmen (Enter)");
+        // the shape and the straightening wrap into two lines when the photo view is narrow; Abbrechen and Fertig stay at the right
         _cropBar.Child = new DockPanel
         {
             Children =
             {
-                Ui.Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Children = { cancel, done } }, Dock.Right),
-                new StackPanel
+                Ui.Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(8, 0, 0, 0), Children = { cancel, done } }, Dock.Right),
+                new WrapPanel
                 {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 6,
                     VerticalAlignment = VerticalAlignment.Center,
                     Children =
                     {
-                        new MatIcon { Icon = "crop", Size = 16, VerticalAlignment = VerticalAlignment.Center }.Use(MatIcon.ForegroundProperty, "Mat.AccentText"),
-                        _ratio,
-                        Spacer(8),
-                        new MatIcon { Icon = "orientation", Size = 16, VerticalAlignment = VerticalAlignment.Center },
-                        _angle,
-                        _angleValue,
-                        straight,
-                        wholeIcon,
+                        new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 6,
+                            Margin = new Thickness(0, 2, 16, 2),
+                            Children =
+                            {
+                                new MatIcon { Icon = "crop", Size = 16, VerticalAlignment = VerticalAlignment.Center }.Use(MatIcon.ForegroundProperty, "Mat.AccentText"),
+                                _ratio,
+                                _swapRatio,
+                                whole,
+                            },
+                        },
+                        new StackPanel
+                        {
+                            Orientation = Orientation.Horizontal,
+                            Spacing = 6,
+                            Margin = new Thickness(0, 2, 0, 2),
+                            Children =
+                            {
+                                new MatIcon { Icon = "ruler", Size = 16, VerticalAlignment = VerticalAlignment.Center },
+                                _angle,
+                                _angleValue,
+                                straight,
+                            },
+                        },
                     },
                 },
             },
         };
         _cropBar.Use(Border.BackgroundProperty, "Mat.Surface2");
-
     }
 
-    /// <summary>Shows or hides the panel "Bearbeiten" and the filmstrip (both hidden: the photo only).</summary>
+    /// <summary>What the view says over the photo – with or without the panel: saved a copy, an error, the assistant done.</summary>
+    private void BuildToast()
+    {
+        _toast.Use(Border.BackgroundProperty, "Mat.Surface");
+        _toast.Use(Border.BorderBrushProperty, "Mat.BorderStrong");
+        _toastText.Use(TextBlock.ForegroundProperty, "Mat.Text");
+        _toast.Child = new DockPanel { Children = { Ui.Docked(_toastIcon, Dock.Left), _toastText } };
+        _toast.PointerPressed += (_, _) => HideToast();
+        ToolTip.SetTip(_toast, "Klicken zum Schließen");
+
+        var loading = Ui.Text("Volle Auflösung wird gerechnet …", null, MatTokens.Type.FsSm);
+        loading.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+        _fullLoading.Use(Border.BackgroundProperty, "Mat.Surface");
+        _fullLoading.Use(Border.BorderBrushProperty, "Mat.Border");
+        _fullLoading.Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new Controls.Spinner { Width = 14, Height = 14 }, loading } };
+    }
+
+    /// <summary>Shows or hides the panel "Bearbeiten" and the filmstrip (both hidden: the photo only, and the menu of the app folds for the moment).</summary>
     internal void ShowPanels(bool panel, bool filmstrip)
     {
         _isPanelOpen = panel;
@@ -509,6 +669,7 @@ public sealed class DevelopPage : UserControl
         _filmstripHost.IsVisible = filmstrip;
         _panelToggle.IsChecked = panel;
         _filmstripToggle.IsChecked = filmstrip;
+        _main?.SetPhotoOnly(!panel && !filmstrip);
         if (panel && _tabs.SelectedItem == _looksTab && _looksStale)
         {
             _ = ShowLooksAsync();
@@ -519,41 +680,64 @@ public sealed class DevelopPage : UserControl
 
     private async Task ShowPhotoAsync(PhotoRecord photo)
     {
-        if (_stage.IsCropping)
-        {
-            EndCrop(apply: true);
-        }
-
+        // another photo: a crop that was not taken and a question about the photo before are dropped, its changes are written
+        EndCrop(apply: false, render: false);
+        _asking?.Cancel();
         await FlushAsync();
         var version = ++_showVersion;
-        _photo = CatalogService.Find(photo.Id) ?? photo;
-        _settings = _saved = DevelopService.Get(photo.Id);
+        var record = CatalogService.Find(photo.Id) ?? photo;
+        DevelopSettings settings;
+        try
+        {
+            settings = await DevelopService.GetAsync(record.Id);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Core.Platform.StorageException)
+        {
+            Log.Warning($"Development of {record.Path}: {exception.Message}");
+            settings = DevelopService.Get(record.Id);
+        }
+
+        if (version != _showVersion)
+        {
+            return;
+        }
+
+        _photo = record;
+        _photoLibrary = LibraryService.Current?.Id;
+        _pixelSize = null;
+        _settings = _saved = settings;
         _saveError = null;
         _history.Clear();
         _history.Add(_settings);
         _historyIndex = 0;
-        _canMerge = false;
+        _mergeKey = null;
         _look = null;
         _looks.ShowActive(null);
         _looksStale = true;
-        _beforeStamp = "-";
-        _fullStamp = "";
-        _panel.ImageAspect = Aspect(_photo, _settings);
+        _beforeSettings = null;
+        _stage.BeforeSource = null;
+        _histogram.Show(null);
+        DevelopedId = null;
+        _full = null;
+        _previewWidth = 0;
+        _fullTimer.Stop();
+        _fullLoading.IsVisible = false;
+        _assistantMessage.Hide();
         _panel.Settings = _settings;
-        _panel.IsEnabled = LibraryService.CanWrite;
-        _crop.IsEnabled = LibraryService.CanWrite;
         _assistantTab.IsVisible = AiService.CanDescribe && LibraryService.CanWrite;
         if (!_assistantTab.IsVisible && _tabs.SelectedItem == _assistantTab)
         {
             _tabs.SelectedItem = _editTab;
         }
 
-        _name.Text = _photo.FileName;
-        _detail.Text = $"{_photo.TakenDate.ToString("dd.MM.yyyy HH:mm", Formats.German)} · {_photo.AlbumPath}";
+        _name.Text = record.FileName;
+        _detail.Text = $"{record.TakenDate.ToString("dd.MM.yyyy HH:mm", Formats.German)} · {record.AlbumPath}";
+        ShowFlip();
         ShowMarks();
         ShowSaveState();
+        ShowEditing();
         _isSelecting = true;
-        _filmstrip.SelectedItem = _photos.FirstOrDefault(each => each.Id == photo.Id);
+        _filmstrip.SelectedItem = _photos.FirstOrDefault(each => each.Id == record.Id);
         if (_filmstrip.SelectedItem is not null)
         {
             _filmstrip.ScrollIntoView(_filmstrip.SelectedItem);
@@ -561,25 +745,49 @@ public sealed class DevelopPage : UserControl
 
         _isSelecting = false;
 
-        // the preview of the cache comes first; the develop of the original follows
+        // the preview of the cache comes first; the size of the original's pixels and its develop follow
         _status.Text = "Lädt …";
         _status.IsVisible = true;
-        _stage.SetPhotoSize(PhotoSizeOf(_photo, _settings));
-        _stage.Source = PhotoImages.Cached(_photo);
-        var preview = await PhotoImages.PreviewAsync(_photo, CancellationToken.None);
+        _stage.Show(PhotoImages.Cached(record), PhotoSizeOf(_settings), fit: true);
+        var preview = await PhotoImages.PreviewAsync(record, CancellationToken.None);
         if (version == _showVersion && preview is not null)
         {
-            _stage.Source = preview;
+            _stage.Show(preview, PhotoSizeOf(_settings));
             _status.IsVisible = false;
         }
 
-        if (version == _showVersion)
+        if (version != _showVersion)
         {
-            await RenderAsync();
-            if (_isPanelOpen && _tabs.SelectedItem == _looksTab)
-            {
-                await ShowLooksAsync();
-            }
+            return;
+        }
+
+        var pixelSize = await PixelSizeAsync(record);
+        if (version != _showVersion)
+        {
+            return;
+        }
+
+        _pixelSize = pixelSize;
+        await RenderAsync();
+        if (version == _showVersion && IsLooksShown)
+        {
+            await ShowLooksAsync();
+        }
+    }
+
+    /// <summary>The size of the original's pixels, upright (null: it cannot be read – the index's size is taken).</summary>
+    private static async Task<Size?> PixelSizeAsync(PhotoRecord photo)
+    {
+        try
+        {
+            var (width, height) = await ThumbnailService.GetPixelSizeAsync(photo);
+            return width > 0 && height > 0 ? new Size(width, height) : null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BusinessException or Core.Platform.StorageException
+                                              or Core.Imaging.ImageDecodeException)
+        {
+            Log.Warning($"Size of {photo.Path}: {exception.Message}");
+            return null;
         }
     }
 
@@ -596,16 +804,23 @@ public sealed class DevelopPage : UserControl
         _rating.IsEnabled = _flag.IsEnabled = _label.IsEnabled = LibraryService.CanWrite;
     }
 
-    /// <summary>Where the development is: saved in the XMP file beside the photo (in MatPhoto on the server), being saved, or not saved.</summary>
+    /// <summary>
+    /// Where the development is – in words, not only in the tool tip: saved in the XMP file beside the photo (in MatPhoto on the server) with the original
+    /// unchanged, being saved, or not saved.
+    /// </summary>
     private void ShowSaveState()
     {
         var file = _photo is null ? "der XMP-Datei" : $"{_photo.FileName}.xmp";
         var inMatPhoto = LibraryService.Current?.Kind == LibraryKind.MatPhoto;
+        var where = inMatPhoto
+            ? "Automatisch gespeichert in MatPhoto (in der XMP-Datei neben dem Foto auf dem Server). Das Original bleibt unverändert."
+            : $"Automatisch gespeichert in „{file}“ neben dem Foto. Das Original bleibt unverändert.";
         string icon, text, state, tip;
         if (!LibraryService.CanWrite)
         {
             (icon, text, state) = ("lock", "Nur lesen", "Info");
-            tip = "Diese Bibliothek ist schreibgeschützt: du kannst das Foto ansehen, aber nicht entwickeln.";
+            tip = "Diese Bibliothek ist schreibgeschützt: du kannst das Foto ansehen, aber nicht entwickeln, drehen, zuschneiden, mit einem Look versehen oder als Kopie speichern.";
+            where = "Nur lesen: Diese Bibliothek ist schreibgeschützt.";
         }
         else if (_saveError is not null)
         {
@@ -619,38 +834,106 @@ public sealed class DevelopPage : UserControl
         }
         else
         {
-            (icon, text, state) = ("check", "Gespeichert", "Success");
+            (icon, text, state) = ("check", "Gespeichert · Original unverändert", "Success");
             tip = inMatPhoto
-                ? "Gespeichert in MatPhoto – in der XMP-Datei neben dem Foto auf dem Server. Das Original bleibt unverändert; MatPhoto zeigt das Foto entwickelt."
-                : $"Gespeichert in {file} neben dem Foto. Das Original bleibt unverändert – Lightroom, MatPhoto und deine anderen Computer sehen die Entwicklung.";
+                ? "Gespeichert in MatPhoto – in der XMP-Datei neben dem Foto auf dem Server. Das Original bleibt unverändert; MatPhoto und deine anderen Computer zeigen das Foto entwickelt."
+                : $"Gespeichert in {file} neben dem Foto. Das Original bleibt unverändert – MatPhoto und ThixPhoto auf deinen anderen Computern sehen die Entwicklung.";
         }
 
         _saveIcon.Icon = icon;
         _saveText.Text = text;
+        _saveWhere.Text = where;
         _saveChip.Use(Border.BackgroundProperty, $"Mat.{state}Bg");
         _saveIcon.Use(MatIcon.ForegroundProperty, $"Mat.{state}Text");
         _saveText.Use(TextBlock.ForegroundProperty, $"Mat.{state}Text");
         ToolTip.SetTip(_saveChip, tip + "\nEin entwickeltes Bild machen „Exportieren“ und „Kopie speichern“.");
     }
 
+    /// <summary>
+    /// What can be used now: a library without write access only shows (every control that would change something rests); while the crop frame is on the photo
+    /// only the crop bar and leaving work.
+    /// </summary>
+    private void ShowEditing()
+    {
+        var canWrite = LibraryService.CanWrite && _photo is not null;
+        var cropping = _stage.IsCropping;
+        _side.IsEnabled = !cropping;
+        _panel.IsEnabled = canWrite;
+        _looks.CanApply = canWrite;
+        _reset.IsEnabled = canWrite;
+        _copy.IsEnabled = canWrite && !cropping && !_isCopying && _photo?.Kind == MediaKind.Photo;
+        _rotateLeft.IsEnabled = _rotateRight.IsEnabled = _flip.IsEnabled = _crop.IsEnabled = canWrite && !cropping;
+        _undo.IsEnabled = canWrite && !cropping && _historyIndex > 0;
+        _redo.IsEnabled = canWrite && !cropping && _historyIndex < _history.Count - 1;
+        _compare.IsEnabled = !cropping;
+        _previous.IsEnabled = _next.IsEnabled = _filmstripHost.IsEnabled = !cropping;
+    }
+
+    /// <summary>The mirror button says whether the photo is mirrored.</summary>
+    private void ShowFlip()
+    {
+        _isShowingFlip = true;
+        _flip.IsChecked = _settings.FlipHorizontal;
+        _isShowingFlip = false;
+    }
+
+    private void Toast(string message, InfoSeverity severity, bool isSaveError = false)
+    {
+        var (state, icon) = severity switch
+        {
+            InfoSeverity.Success => ("Success", "check-circle"),
+            InfoSeverity.Warning => ("Warning", "alert"),
+            InfoSeverity.Error => ("Danger", "x-circle"),
+            _ => ("Info", "info"),
+        };
+        _toastIcon.Icon = icon;
+        _toastIcon.Use(MatIcon.ForegroundProperty, $"Mat.{state}Text");
+        _toastText.Text = message;
+        _toast.IsVisible = true;
+        _toastIsSaveError = isSaveError;
+        _toastTimer.Stop();
+
+        // a note of work in progress stays until the result replaces it; a result goes after a moment, an error after a longer one
+        if (severity != InfoSeverity.Info || !message.EndsWith('…'))
+        {
+            _toastTimer.Interval = TimeSpan.FromSeconds(severity is InfoSeverity.Error or InfoSeverity.Warning ? 10 : 4);
+            _toastTimer.Start();
+        }
+    }
+
+    private void HideToast()
+    {
+        _toastTimer.Stop();
+        _toast.IsVisible = false;
+        _toastIsSaveError = false;
+    }
+
     // ---------------------------------------------------------------------------------------------------------------- changes
 
-    /// <summary>A change of the settings: shown at once, written a moment later. Steps of one slider within a moment are one step of the history.</summary>
-    private void OnChanged(DevelopSettings settings, bool immediate = false, bool keepsLook = false)
+    /// <summary>
+    /// A change of the settings: shown at once, written a moment later (<paramref name="immediate"/>: at once). Consecutive steps of the same slider
+    /// (<paramref name="mergeKey"/>) within a moment are one step of the history; a button, a switch or another slider is a step of its own.
+    /// </summary>
+    private void OnChanged(DevelopSettings settings, bool immediate = false, bool keepsLook = false, string? mergeKey = null)
     {
-        if (_photo is null)
+        if (_photo is null || !IsOwnLibrary || !LibraryService.CanWrite)
         {
             return;
         }
 
-        var geometryBefore = _settings;
+        var before = _settings;
         _settings = DevelopService.Validate(settings);
+        if (_settings == before)
+        {
+            return;
+        }
+
         if (_historyIndex < _history.Count - 1)
         {
             _history.RemoveRange(_historyIndex + 1, _history.Count - _historyIndex - 1);
         }
 
-        if (!immediate && _canMerge && _sinceChange.ElapsedMilliseconds < 800 && _history.Count > 1)
+        if (!immediate && mergeKey is not null && mergeKey == _mergeKey && _sinceChange.ElapsedMilliseconds < 800 && _history.Count > 1)
         {
             _history[^1] = _settings;
         }
@@ -660,7 +943,7 @@ public sealed class DevelopPage : UserControl
         }
 
         _historyIndex = _history.Count - 1;
-        _canMerge = !immediate;
+        _mergeKey = immediate ? null : mergeKey;
         _sinceChange.Restart();
         if (!keepsLook && _look is not null)
         {
@@ -668,13 +951,12 @@ public sealed class DevelopPage : UserControl
             _looks.ShowActive(null);
         }
 
-        _panel.ImageAspect = Aspect(_photo, _settings);
-        if (!SameGeometry(geometryBefore, _settings))
+        if (!SameGeometry(before, _settings))
         {
-            _stage.SetPhotoSize(PhotoSizeOf(_photo, _settings));
-            _looksStale = true;
+            LooksChanged();
         }
 
+        ShowFlip();
         _ = RenderAsync();
         _saveTimer.Stop();
         if (immediate)
@@ -687,6 +969,7 @@ public sealed class DevelopPage : UserControl
         }
 
         ShowSaveState();
+        ShowEditing();
     }
 
     /// <summary>A change of a button or a key: a step of its own, saved at once, shown in the panel.</summary>
@@ -701,7 +984,14 @@ public sealed class DevelopPage : UserControl
         _panel.Settings = _settings;
     }
 
-    private void Turn(int quarters) => ChangeNow(_settings with { Rotation = (_settings.Rotation + quarters + 4) % 4 });
+    /// <summary>Turns the photo as it is seen; the crop stays on the same part of it.</summary>
+    private void Turn(int quarters)
+    {
+        if (!_stage.IsCropping)
+        {
+            ChangeNow(_settings.Turned(quarters));
+        }
+    }
 
     private void PutOnLook(LookChoice choice)
     {
@@ -728,14 +1018,14 @@ public sealed class DevelopPage : UserControl
             return;
         }
 
-        OnChanged(LookService.Apply(_lookBase, _look.Settings, strength), keepsLook: true);
+        OnChanged(LookService.Apply(_lookBase, _look.Settings, strength), keepsLook: true, mergeKey: "look-strength");
         _panel.Settings = _settings;
     }
 
     private void Undo(int delta)
     {
         var index = _historyIndex + delta;
-        if (index < 0 || index >= _history.Count || _photo is null)
+        if (index < 0 || index >= _history.Count || _photo is null || _stage.IsCropping || !IsOwnLibrary)
         {
             return;
         }
@@ -743,28 +1033,33 @@ public sealed class DevelopPage : UserControl
         var before = _settings;
         _historyIndex = index;
         _settings = _history[index];
-        _canMerge = false;
+        _mergeKey = null;
         _look = null;
         _looks.ShowActive(null);
         _panel.Settings = _settings;
         if (!SameGeometry(before, _settings))
         {
-            _stage.SetPhotoSize(PhotoSizeOf(_photo, _settings));
-            _looksStale = true;
+            LooksChanged();
         }
 
+        ShowFlip();
         _ = RenderAsync();
         _saveTimer.Stop();
         _saveTimer.Start();
         ShowSaveState();
+        ShowEditing();
     }
 
     // ---------------------------------------------------------------------------------------------------------------- rendering
 
-    /// <summary>Develops the photo with the current settings; while one develop runs the next waits, and only the newest settings are developed.</summary>
+    /// <summary>
+    /// Develops the photo shown with the current settings; while one develop runs the next waits, and only the newest settings are developed – also of a photo
+    /// shown meanwhile. The picture comes with its size, so the stage never stretches an older picture to a new shape.
+    /// </summary>
     private async Task RenderAsync()
     {
-        if (_photo is not { } photo)
+        _fullTimer.Stop();
+        if (_photo is null || !IsOwnLibrary)
         {
             return;
         }
@@ -778,28 +1073,54 @@ public sealed class DevelopPage : UserControl
         _isRendering = true;
         var done = new TaskCompletionSource();
         Rendering = done.Task;
+        PhotoRecord? photo = null;
         try
         {
             do
             {
                 _renderPending = false;
-                var settings = Shown();
-                var result = await DevelopService.RenderAsync(photo, settings);
-                if (!ReferenceEquals(photo, _photo))
+                if (_photo is not { } shown || !IsOwnLibrary)
                 {
-                    result.Image.Dispose();
                     break;
                 }
 
-                var bitmap = PhotoImages.ToBitmap(result.Image);
-                result.Image.Dispose();
-                _stage.Source = bitmap;
-                _fullStamp = "";
+                photo = shown;
+                var version = _showVersion;
+                var settings = Shown();
+                var cropView = _stage.IsCropping;
+                var before = _isHoldingBefore;
+                var result = await DevelopService.RenderAsync(photo, settings);
+                if (version != _showVersion)
+                {
+                    // the photo changed while this develop ran: the one shown now is developed next
+                    result.Image.Dispose();
+                    _renderPending = true;
+                    continue;
+                }
+
+                var size = PhotoSizeOf(settings);
+                if (!cropView && !before)
+                {
+                    _previewWidth = result.Image.Width;
+                }
+
+                if (KeepsFullPicture(settings, result.Image.Width, cropView || before))
+                {
+                    result.Image.Dispose();
+                }
+                else
+                {
+                    var bitmap = PhotoImages.ToBitmap(result.Image);
+                    result.Image.Dispose();
+                    _stage.Show(bitmap, size, cropFrame: cropView);
+                }
+
                 _histogram.Show(result.Histogram);
+                DevelopedId = photo.Id;
                 _status.IsVisible = false;
                 if (_stage.IsComparing && !_stage.IsCropping)
                 {
-                    await RenderBeforeAsync(photo);
+                    await RenderBeforeAsync(photo, version);
                 }
 
                 ScheduleFull();
@@ -809,7 +1130,7 @@ public sealed class DevelopPage : UserControl
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BusinessException or Core.Platform.StorageException
                                               or Core.Imaging.ImageDecodeException)
         {
-            Log.Warning($"Develop of {photo.Path}: {exception.Message}");
+            Log.Warning($"Develop of {photo?.Path}: {exception.Message}");
             _status.Text = $"Das Foto kann nicht gelesen werden: {exception.Message}";
             _status.IsVisible = true;
         }
@@ -820,29 +1141,48 @@ public sealed class DevelopPage : UserControl
         }
     }
 
-    /// <summary>What the stage shows: the photo before its development while \ is held, the whole photo while cropping, else the development.</summary>
+    /// <summary>
+    /// Zoomed in past the pixels of the preview, a change keeps the sharp picture of the full size (of the same crop and turn) until the full size of the new
+    /// settings is there – "Volle Auflösung wird gerechnet …" says so; the before view and the crop frame always show the preview.
+    /// </summary>
+    private bool KeepsFullPicture(DevelopSettings settings, int previewWidth, bool isOtherView)
+    {
+        if (isOtherView || _stage.IsFitted || _full is not { } full || !SameGeometry(full.Settings, settings)
+            || previewWidth >= _stage.PictureRect.Width * _stage.DeviceScale * 0.95)
+        {
+            return false;
+        }
+
+        if (!ReferenceEquals(_stage.Source, full.Bitmap))
+        {
+            _stage.Show(full.Bitmap, PhotoSizeOf(full.Settings));
+        }
+
+        return true;
+    }
+
+    /// <summary>What the stage shows: the photo before its development while V or \ is held, the whole photo (with the straightening of the crop bar) while cropping, else the development.</summary>
     private DevelopSettings Shown()
     {
         if (_isHoldingBefore)
         {
-            return _settings.WithToneOf(DevelopSettings.Default) with { };
+            return _settings.WithToneOf(DevelopSettings.Default);
         }
 
-        return _stage.IsCropping ? _settings with { CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 } : _settings;
+        return _stage.IsCropping ? _settings with { Angle = _cropAngle, CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 } : _settings;
     }
 
     /// <summary>The photo without its tone on the same crop and turn (comparing); developed again only when the crop or turn changed.</summary>
-    private async Task RenderBeforeAsync(PhotoRecord photo)
+    private async Task RenderBeforeAsync(PhotoRecord photo, int version)
     {
         var before = _settings.WithToneOf(DevelopSettings.Default);
-        var stamp = before.Stamp();
-        if (stamp == _beforeStamp && _stage.BeforeSource is not null)
+        if (before == _beforeSettings && _stage.BeforeSource is not null)
         {
             return;
         }
 
         var result = await DevelopService.RenderAsync(photo, before);
-        if (!ReferenceEquals(photo, _photo))
+        if (version != _showVersion)
         {
             result.Image.Dispose();
             return;
@@ -850,64 +1190,98 @@ public sealed class DevelopPage : UserControl
 
         _stage.BeforeSource = PhotoImages.ToBitmap(result.Image);
         result.Image.Dispose();
-        _beforeStamp = stamp;
+        _beforeSettings = before;
     }
 
     private void OnZoomChanged()
     {
-        _zoomText.Content = _stage.IsFitted ? "Einpassen" : $"{Math.Round(_stage.Scale * 100):0} %";
+        _zoomText.Content = _stage.IsFitted ? "Einpassen" : $"{Math.Round(_stage.PixelScale * 100):0} %";
+
+        // zoomed in again: the full size of these settings, when it is there already, comes back at once
+        if (!_stage.IsFitted && !_stage.IsCropping && !_isHoldingBefore && _full is { } full && full.Settings == _settings
+            && !ReferenceEquals(_stage.Source, full.Bitmap))
+        {
+            _stage.Show(full.Bitmap, PhotoSizeOf(full.Settings));
+        }
+
         ScheduleFull();
     }
 
-    /// <summary>Zoomed in further than the preview has pixels: the photo is developed at its full size a moment later.</summary>
+    /// <summary>The full size of the current settings is wanted: zoomed in further than the preview has pixels of the screen, and not shown yet.</summary>
+    private bool WantsFull() =>
+        _photo is not null && IsOwnLibrary && !_stage.IsFitted && !_stage.IsCropping && !_isHoldingBefore && _full?.Settings != _settings
+        && _previewWidth > 0 && _previewWidth < _stage.PictureRect.Width * _stage.DeviceScale * 0.95;
+
+    /// <summary>Zoomed in further than the preview has pixels: the photo is developed at its full size a moment later (one at a time, the newest settings win).</summary>
     private void ScheduleFull()
     {
         _fullTimer.Stop();
-        if (_photo is null || _stage.IsFitted || _stage.IsCropping || _isHoldingBefore || _stage.Source is not Avalonia.Media.Imaging.Bitmap shown)
+        var wanted = WantsFull();
+        _fullLoading.IsVisible = wanted;
+        if (wanted)
         {
-            return;
+            _fullTimer.Start();
         }
-
-        var needed = _stage.PictureRect.Width;
-        if (shown.PixelSize.Width >= needed * 0.95 || _fullStamp == _settings.Stamp() + "|" + _photo.Id)
-        {
-            return;
-        }
-
-        _fullTimer.Start();
     }
 
     private async Task RenderFullAsync()
     {
-        if (_photo is not { } photo || _isRendering || _stage.IsFitted)
+        if (_isRenderingFull)
         {
+            _fullPending = true;
             return;
         }
 
-        var settings = _settings;
+        _isRenderingFull = true;
+        var done = new TaskCompletionSource();
+        FullRendering = done.Task;
+        PhotoRecord? photo = null;
         try
         {
-            var result = await DevelopService.RenderFullAsync(photo, settings);
-            if (!ReferenceEquals(photo, _photo) || settings != _settings || _stage.IsFitted || _isRendering)
+            do
             {
-                result.Image.Dispose();
-                return;
-            }
+                _fullPending = false;
+                if (_photo is not { } shown || !WantsFull())
+                {
+                    break;
+                }
 
-            _stage.Source = PhotoImages.ToBitmap(result.Image);
-            result.Image.Dispose();
-            _fullStamp = settings.Stamp() + "|" + photo.Id;
+                photo = shown;
+                var version = _showVersion;
+                var settings = _settings;
+                var result = await DevelopService.RenderFullAsync(photo, settings);
+
+                // only what the stage should show now: the same photo and settings, zoomed in, not cropping, not the before view
+                if (version != _showVersion || settings != _settings || !WantsFull())
+                {
+                    result.Image.Dispose();
+                    continue;
+                }
+
+                var bitmap = PhotoImages.ToBitmap(result.Image);
+                result.Image.Dispose();
+                _full = new FullPicture(bitmap, settings);
+                _stage.Show(bitmap, PhotoSizeOf(settings));
+                _fullLoading.IsVisible = false;
+            }
+            while (_fullPending);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BusinessException or Core.Platform.StorageException
                                               or Core.Imaging.ImageDecodeException or OutOfMemoryException)
         {
-            Log.Warning($"Full size develop of {photo.Path}: {exception.Message}");
+            Log.Warning($"Full size develop of {photo?.Path}: {exception.Message}");
+            _fullLoading.IsVisible = false;
+        }
+        finally
+        {
+            _isRenderingFull = false;
+            done.TrySetResult();
         }
     }
 
     private async Task ShowLooksAsync()
     {
-        if (_photo is not { } photo)
+        if (_photo is not { } photo || !IsOwnLibrary)
         {
             return;
         }
@@ -918,37 +1292,59 @@ public sealed class DevelopPage : UserControl
         await shown;
     }
 
+    /// <summary>The looks need drawing again (another turn or crop, the own presets changed): a moment later when they show, else when their tab opens.</summary>
+    private void LooksChanged()
+    {
+        _looksStale = true;
+        if (IsLooksShown)
+        {
+            _looksTimer.Stop();
+            _looksTimer.Start();
+        }
+    }
+
+    private void OnPresetsChanged(object? sender, EventArgs e) => Ui.Post(LooksChanged);
+
     // ---------------------------------------------------------------------------------------------------------------- crop
 
-    /// <summary>Lays the crop frame on the whole photo (R, "Zuschneiden …").</summary>
+    /// <summary>
+    /// Lays the crop frame on the whole photo (R, "Zuschneiden …"). Until "Fertig" nothing is saved – the frame and the straightening of the crop bar are kept
+    /// apart from the settings –, and everything else that would change the development or the photo rests.
+    /// </summary>
     internal void StartCrop()
     {
-        if (_photo is null || _stage.IsCropping || !LibraryService.CanWrite)
+        if (_photo is null || _stage.IsCropping || !LibraryService.CanWrite || !IsOwnLibrary)
         {
             return;
         }
 
-        _beforeCrop = _settings;
+        _fullTimer.Stop();
+        _fullLoading.IsVisible = false;
         _compare.IsChecked = false;
-        var full = _settings with { CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 };
-        var size = PhotoSizeOf(_photo, full);
-        _stage.Crop.PhotoAspect = size.Height > 0 ? size.Width / size.Height : 1.5;
+        _cropAngle = _settings.Angle;
+        var whole = PhotoSizeOf(_settings with { CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 });
+        _stage.Crop.PhotoAspect = whole.Width / whole.Height;
         _stage.Crop.Ratio = null;
         _stage.Crop.Frame = new Rect(_settings.CropLeft, _settings.CropTop, _settings.CropRight - _settings.CropLeft, _settings.CropBottom - _settings.CropTop);
+        _isCropPortrait = _stage.Crop.PhotoAspect < 1;
         _ratio.SelectedIndex = 0;
+        _swapRatio.IsEnabled = false;
         _angle.Value = _settings.Angle;
         _angleValue.Text = $"{_settings.Angle.ToString("0.0", Formats.German)}°";
         _stage.IsCropping = true;
-        _stage.SetPhotoSize(size);
         _cropBar.IsVisible = true;
         _bottom.IsVisible = false;
+        ShowEditing();
         _ = RenderAsync();
     }
 
-    /// <summary>Takes the frame (Fertig, Enter) or leaves the crop as it was (Abbrechen, Esc).</summary>
-    internal void EndCrop(bool apply)
+    /// <summary>
+    /// Takes the frame and the straightening (Fertig, Enter) or leaves the crop as it was (Abbrechen, Esc, leaving the view or the photo – then without
+    /// <paramref name="render"/>ing the photo again).
+    /// </summary>
+    internal void EndCrop(bool apply, bool render = true)
     {
-        if (!_stage.IsCropping || _photo is null)
+        if (!_stage.IsCropping)
         {
             return;
         }
@@ -957,28 +1353,71 @@ public sealed class DevelopPage : UserControl
         _stage.IsCropping = false;
         _cropBar.IsVisible = false;
         _bottom.IsVisible = true;
-        var cropped = apply
-            ? _settings with { CropLeft = frame.Left, CropTop = frame.Top, CropRight = frame.Right, CropBottom = frame.Bottom }
-            : _beforeCrop;
-        _settings = _beforeCrop;
-        if (cropped != _beforeCrop)
+        ShowEditing();
+        var cropped = DevelopService.Validate(_settings with
+        {
+            Angle = _cropAngle,
+            CropLeft = frame.Left,
+            CropTop = frame.Top,
+            CropRight = frame.Right,
+            CropBottom = frame.Bottom,
+        });
+        if (apply && cropped != _settings)
         {
             ChangeNow(cropped);
         }
-        else
+        else if (render)
         {
-            _stage.SetPhotoSize(PhotoSizeOf(_photo, _settings));
             _ = RenderAsync();
         }
 
-        Focus();
+        if (TopLevel.GetTopLevel(this) is not null)
+        {
+            Focus();
+        }
+    }
+
+    /// <summary>The aspect ratio chosen in the crop bar, upright or across as "Hoch/Quer" says.</summary>
+    private void ApplyRatio()
+    {
+        if (!_stage.IsCropping || _ratio.SelectedIndex < 0)
+        {
+            return;
+        }
+
+        var chosen = Ratios[_ratio.SelectedIndex].Ratio;
+        _swapRatio.IsEnabled = chosen is { } fixedRatio && fixedRatio != 1;
+        double? ratio = chosen switch
+        {
+            null => null,
+            0 => _stage.Crop.PhotoAspect,
+            var value => value,
+        };
+        if (ratio is { } shape && Math.Abs(shape - 1) > 0.001 && shape > 1 == _isCropPortrait)
+        {
+            ratio = 1 / shape;
+        }
+
+        _stage.Crop.CentreRatio(ratio);
+    }
+
+    /// <summary>"Hoch/Quer" (X): the aspect ratio stands upright instead of across, and back.</summary>
+    private void SwapCropRatio()
+    {
+        if (!_stage.IsCropping || !_swapRatio.IsEnabled)
+        {
+            return;
+        }
+
+        _isCropPortrait = !_isCropPortrait;
+        ApplyRatio();
     }
 
     // ---------------------------------------------------------------------------------------------------------------- assistant, copy, marks
 
     private void AskAssistant(string wish)
     {
-        if (_photo is not { } photo || _asking is not null || wish.Trim().Length == 0)
+        if (_photo is not { } photo || _asking is not null || wish.Trim().Length == 0 || _stage.IsCropping || !IsOwnLibrary)
         {
             return;
         }
@@ -986,81 +1425,132 @@ public sealed class DevelopPage : UserControl
         Asking = AskAssistantAsync(photo, wish);
     }
 
+    /// <summary>
+    /// Asks the assistant about the photo as it is developed now. The answer comes late: it puts only the sliders the model changed on the settings the photo has
+    /// then (what was changed meanwhile, a star too, stays). It counts only while the view still shows that photo of that library; leaving cancels the question.
+    /// </summary>
     private async Task AskAssistantAsync(PhotoRecord photo, string wish)
     {
-        _asking = new CancellationTokenSource();
+        var asking = _asking = new CancellationTokenSource();
+        var version = _showVersion;
+        var library = _photoLibrary;
         _assistantMessage.Hide();
         _ask.IsEnabled = false;
         _stopAsking.IsVisible = _thinking.IsVisible = true;
+        bool StillShown() => !asking.IsCancellationRequested && version == _showVersion && library == LibraryService.Current?.Id && TopLevel.GetTopLevel(this) is not null;
         try
         {
-            var adjustment = await AiService.AdjustAsync(photo, _settings, wish, _asking.Token);
-            if (ReferenceEquals(photo, _photo))
+            var adjustment = await AiService.AdjustAsync(photo, _settings, wish, asking.Token);
+            if (!StillShown())
             {
-                ChangeNow(_settings.WithToneOf(adjustment.Settings));
-                _assistantMessage.Show((adjustment.Note.Length > 0 ? adjustment.Note + "\n" : "") + string.Join(" · ", adjustment.Changes), InfoSeverity.Success);
+                return;
+            }
+
+            ChangeNow(AiService.ApplyAdjustment(_settings, adjustment));
+            var text = (adjustment.Note.Length > 0 ? adjustment.Note + "\n" : "") + string.Join(" · ", adjustment.Changes);
+            _assistantMessage.Show(text, InfoSeverity.Success);
+            if (!IsAssistantShown)
+            {
+                Toast($"Der Assistent hat das Foto bearbeitet: {string.Join(" · ", adjustment.Changes)}", InfoSeverity.Success);
             }
         }
         catch (OperationCanceledException)
         {
-            _assistantMessage.Show("Abgebrochen.", InfoSeverity.Info);
+            if (version == _showVersion)
+            {
+                _assistantMessage.Show("Abgebrochen.", InfoSeverity.Info);
+            }
         }
-        catch (Exception exception) when (exception is BusinessException or IOException or System.Text.Json.JsonException or Core.Imaging.ImageDecodeException)
+        catch (Exception exception) when (exception is BusinessException or IOException or System.Text.Json.JsonException or Core.Imaging.ImageDecodeException
+                                              or HttpRequestException)
         {
-            _assistantMessage.Show(exception.Message, InfoSeverity.Error);
+            if (StillShown())
+            {
+                _assistantMessage.Show(exception.Message, InfoSeverity.Error);
+                if (!IsAssistantShown)
+                {
+                    Toast($"Der Assistent konnte nicht helfen: {exception.Message}", InfoSeverity.Error);
+                }
+            }
         }
         finally
         {
-            _asking.Dispose();
-            _asking = null;
-            _ask.IsEnabled = true;
-            _stopAsking.IsVisible = _thinking.IsVisible = false;
+            asking.Dispose();
+            if (ReferenceEquals(_asking, asking))
+            {
+                _asking = null;
+                _ask.IsEnabled = true;
+                _stopAsking.IsVisible = _thinking.IsVisible = false;
+            }
         }
     }
 
+    /// <summary>"Kopie speichern": one copy at a time; it shows in the filmstrip beside the original, and over the photo where it is.</summary>
     private async Task SaveCopyAsync()
     {
-        if (_photo is not { } photo)
+        if (_photo is not { } photo || _isCopying || !LibraryService.CanWrite || !IsOwnLibrary || _stage.IsCropping)
         {
             return;
         }
 
-        await FlushAsync();
-        _message.Show("Die Kopie wird gerechnet …", InfoSeverity.Info);
+        _isCopying = true;
+        ShowEditing();
         try
         {
+            await FlushAsync();
+            Toast("Die Kopie wird gerechnet …", InfoSeverity.Info);
             var copy = await ExportService.SaveCopyAsync(photo.Id);
-            _message.Show($"„{copy.FileName}“ liegt jetzt im Album neben dem Original.", InfoSeverity.Success);
+            Toast($"„{copy.FileName}“ liegt jetzt im Album neben dem Original.", InfoSeverity.Success);
+            var index = _photos.ToList().FindIndex(each => each.Id == photo.Id);
+            if (index >= 0 && IsOwnLibrary)
+            {
+                _photos = [.. _photos.Take(index + 1), copy, .. _photos.Skip(index + 1)];
+                _isSelecting = true;
+                _filmstrip.ItemsSource = _photos;
+                _filmstrip.SelectedItem = _photos.FirstOrDefault(each => each.Id == _photo?.Id);
+                _isSelecting = false;
+            }
         }
         catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException
                                               or Core.Imaging.ImageDecodeException)
         {
-            _message.Show($"Die Kopie konnte nicht gespeichert werden: {exception.Message}", InfoSeverity.Error);
+            Toast($"Die Kopie konnte nicht gespeichert werden: {exception.Message}", InfoSeverity.Error);
+        }
+        finally
+        {
+            _isCopying = false;
+            ShowEditing();
         }
     }
 
     private async Task MarkAsync(Func<IReadOnlyCollection<long>, Task> change)
     {
-        if (_photo is not { } photo || !LibraryService.CanWrite)
+        if (_photo is not { } photo || !LibraryService.CanWrite || !IsOwnLibrary)
         {
             return;
         }
 
+        var version = _showVersion;
         try
         {
             await change([photo.Id]);
-            _photo = CatalogService.Find(photo.Id) ?? photo;
-            ShowMarks();
+
+            // still the same photo shown (the record is new, the photo is the same – its development and a question to the assistant go on)
+            if (version == _showVersion)
+            {
+                _photo = CatalogService.Find(photo.Id) ?? photo;
+                ShowMarks();
+            }
         }
         catch (BusinessException exception)
         {
-            _message.Show(exception.Message, InfoSeverity.Error);
+            Toast(exception.Message, InfoSeverity.Error);
         }
     }
 
     private void Step(int delta)
     {
-        if (_photo is null || _photos.Count == 0)
+        if (_photo is null || _photos.Count == 0 || _stage.IsCropping)
         {
             return;
         }
@@ -1069,7 +1559,7 @@ public sealed class DevelopPage : UserControl
         var next = Math.Clamp(index + delta, 0, _photos.Count - 1);
         if (next != index)
         {
-            _ = ShowPhotoAsync(_photos[next]);
+            Showing = ShowPhotoAsync(_photos[next]);
         }
     }
 
@@ -1077,7 +1567,8 @@ public sealed class DevelopPage : UserControl
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Source is TextBox)
+        // a text box keeps its keys; Alt and AltGr (Ctrl+Alt) type characters on many keyboards – AltGr+ß is a backslash – and are never a shortcut here
+        if (e.Source is TextBox || e.KeyModifiers.HasFlag(KeyModifiers.Alt))
         {
             return;
         }
@@ -1086,17 +1577,20 @@ public sealed class DevelopPage : UserControl
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         if (_stage.IsCropping)
         {
-            if (e.Key is Key.Escape or Key.Enter or Key.Return)
-            {
-                e.Handled = true;
-                EndCrop(apply: e.Key != Key.Escape);
-            }
-
+            OnCropKey(e, command);
             return;
         }
 
         switch (e.Key)
         {
+            case Key.Left when command:
+                e.Handled = true;
+                Turn(-1);
+                return;
+            case Key.Right when command:
+                e.Handled = true;
+                Turn(1);
+                return;
             case Key.Left when e.Source is not Slider:
                 e.Handled = true;
                 Step(-1);
@@ -1105,10 +1599,14 @@ public sealed class DevelopPage : UserControl
                 e.Handled = true;
                 Step(1);
                 return;
-            case Key.OemBackslash or Key.Oem5 when !_isHoldingBefore:
+            case Key.OemBackslash or Key.Oem5 or Key.V when !command:
                 e.Handled = true;
-                _isHoldingBefore = true;
-                _ = RenderAsync();
+                if (!_isHoldingBefore)
+                {
+                    _isHoldingBefore = true;
+                    _ = RenderAsync();
+                }
+
                 return;
             case Key.Z when command:
                 e.Handled = true;
@@ -1189,9 +1687,27 @@ public sealed class DevelopPage : UserControl
         }
     }
 
+    /// <summary>The keys of the crop: Enter Fertig, Esc Abbrechen, X Hoch/Quer – Enter on a button reached with Tab does that button instead.</summary>
+    private void OnCropKey(KeyEventArgs e, bool command)
+    {
+        switch (e.Key)
+        {
+            case Key.Enter when e.Source is Button { IsFocused: true } button && button.Classes.Contains(":focus-visible"):
+                return;
+            case Key.Enter or Key.Escape:
+                e.Handled = true;
+                EndCrop(apply: e.Key == Key.Enter);
+                return;
+            case Key.X when !command:
+                e.Handled = true;
+                SwapCropRatio();
+                return;
+        }
+    }
+
     private void OnKeyUp(object? sender, KeyEventArgs e)
     {
-        if (e.Key is Key.OemBackslash or Key.Oem5 && _isHoldingBefore)
+        if (e.Key is Key.OemBackslash or Key.Oem5 or Key.V && _isHoldingBefore)
         {
             e.Handled = true;
             _isHoldingBefore = false;
@@ -1205,22 +1721,15 @@ public sealed class DevelopPage : UserControl
         a.Rotation == b.Rotation && a.FlipHorizontal == b.FlipHorizontal && a.Angle == b.Angle && a.CropLeft == b.CropLeft && a.CropTop == b.CropTop
         && a.CropRight == b.CropRight && a.CropBottom == b.CropBottom;
 
-    private static double Aspect(PhotoRecord photo, DevelopSettings settings)
+    /// <summary>
+    /// The size of the photo as developed at full resolution (turned and cropped) – what 100 % shows pixel for pixel and what the ratio of a crop is measured in:
+    /// from the original's pixels, else from the index.
+    /// </summary>
+    private Size PhotoSizeOf(DevelopSettings settings)
     {
-        if (photo.Width <= 0 || photo.Height <= 0)
-        {
-            return 1.5;
-        }
-
-        var aspect = (double)photo.Width / photo.Height;
-        return settings.Rotation % 2 == 1 ? 1 / aspect : aspect;
-    }
-
-    /// <summary>The size of the photo as developed at full resolution (turned and cropped) – what 100 % shows pixel for pixel.</summary>
-    private static Size PhotoSizeOf(PhotoRecord photo, DevelopSettings settings)
-    {
-        double width = photo.Width > 0 ? photo.Width : 3000;
-        double height = photo.Height > 0 ? photo.Height : 2000;
+        var (width, height) = _pixelSize is { } pixels ? (pixels.Width, pixels.Height)
+            : _photo is { Width: > 0, Height: > 0 } photo ? ((double)photo.Width, (double)photo.Height)
+            : (3000.0, 2000.0);
         if (settings.Rotation % 2 == 1)
         {
             (width, height) = (height, width);
@@ -1229,9 +1738,11 @@ public sealed class DevelopPage : UserControl
         return new Size(Math.Max(1, width * (settings.CropRight - settings.CropLeft)), Math.Max(1, height * (settings.CropBottom - settings.CropTop)));
     }
 
-    private static Button IconButton(string icon, string tip)
+    private static Button IconButton(string icon, string tip) => IconButton(new MatIcon { Icon = icon, Size = 18 }, tip);
+
+    private static Button IconButton(Control icon, string tip)
     {
-        var button = new Button { Content = new MatIcon { Icon = icon, Size = 18 }, Padding = new Thickness(8, 6) }.Themed("MatButton.Ghost");
+        var button = new Button { Content = icon, Padding = new Thickness(8, 6) }.Themed("MatButton.Ghost");
         ToolTip.SetTip(button, tip);
         AutomationProperties.SetName(button, tip);
         return button;
@@ -1260,6 +1771,9 @@ public sealed class DevelopPage : UserControl
         HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
         Padding = new Thickness(0, 0, 10, 0),
     };
+
+    /// <summary>The photo developed at its full size, with the settings it was developed with.</summary>
+    private sealed record FullPicture(Bitmap Bitmap, DevelopSettings Settings);
 
     /// <summary>A photo in the filmstrip.</summary>
     private sealed class FilmstripTile : Border

@@ -577,8 +577,11 @@ public sealed class PhotosPage : UserControl
         menu.Items.Add(Item("Entwicklung kopieren", "copy", CopyDevelop, $"{command}+Shift+C"));
         menu.Items.Add(Item("Entwicklung einfügen", "paste", () => _ = PasteDevelopAsync(), $"{command}+Shift+V"));
         menu.Items.Add(Item("Entwicklung zurücksetzen", "restore", () => _ = ChangeMarksAsync(ids => DevelopService.ResetAsync(ids))));
-        menu.Items.Add(Item("Nach links drehen", "undo", () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, -1)), $"{command}+OemOpenBrackets"));
-        menu.Items.Add(Item("Nach rechts drehen", "redo", () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, 1)), $"{command}+OemCloseBrackets"));
+        var turnLeft = Item("Nach links drehen", Ui.TurnIconName, () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, -1)), $"{command}+OemOpenBrackets");
+        var turnRight = Item("Nach rechts drehen", Ui.TurnIconName, () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, 1)), $"{command}+OemCloseBrackets");
+        turnRight.Icon = Ui.TurnIcon(right: true, 16);
+        menu.Items.Add(turnLeft);
+        menu.Items.Add(turnRight);
         menu.Items.Add(new Separator());
         var describe = Item("Mit KI beschreiben", "sparkles", () => _ = DescribeAsync());
         menu.Items.Add(describe);
@@ -639,6 +642,9 @@ public sealed class PhotosPage : UserControl
 
         var command = e.KeyModifiers.HasFlag(Ui.CommandKey.Modifier);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
+
+        // AltGr (Ctrl+Alt) types characters on a German keyboard – AltGr+ß is a backslash – and never turns a photo
+        var turns = command && !e.KeyModifiers.HasFlag(KeyModifiers.Alt);
         Func<IReadOnlyCollection<long>, Task>? change = e.Key switch
         {
             >= Key.D0 and <= Key.D5 when !command => ids => CatalogService.SetRatingAsync(ids, e.Key - Key.D0),
@@ -650,8 +656,8 @@ public sealed class PhotosPage : UserControl
             Key.P when !command => ids => CatalogService.SetFlagAsync(ids, PhotoFlag.Pick),
             Key.X when !command => ids => CatalogService.SetFlagAsync(ids, PhotoFlag.Reject),
             Key.U when !command => ids => CatalogService.SetFlagAsync(ids, PhotoFlag.None),
-            Key.OemOpenBrackets when command => ids => DevelopService.RotateAsync(ids, -1),
-            Key.OemCloseBrackets when command => ids => DevelopService.RotateAsync(ids, 1),
+            Key.OemOpenBrackets when turns => ids => DevelopService.RotateAsync(ids, -1),
+            Key.OemCloseBrackets when turns => ids => DevelopService.RotateAsync(ids, 1),
             _ => null,
         };
         if (change is not null)

@@ -63,6 +63,32 @@ public sealed class DevelopTests : IDisposable
     }
 
     [Fact]
+    public void Turning_and_mirroring_keep_the_crop_and_the_straightening_on_the_same_part_of_the_photo()
+    {
+        using var source = Gradient(120, 80);
+        foreach (var settings in new[]
+                 {
+                     new DevelopSettings { CropLeft = 0, CropRight = 0.5, Angle = 3 },
+                     new DevelopSettings { CropLeft = 0.1, CropTop = 0.2, CropRight = 0.7, CropBottom = 0.9, Angle = -4, FlipHorizontal = true },
+                     new DevelopSettings { CropLeft = 0.3, CropTop = 0, CropRight = 1, CropBottom = 0.6, Rotation = 1 },
+                 })
+        {
+            Assert.Equal(settings, DevelopService.Validate(settings.Turned(4)));
+            Assert.Equal(settings, DevelopService.Validate(settings.Turned(1).Turned(-1)));
+            Assert.Equal(settings, DevelopService.Validate(settings.Mirrored().Mirrored()));
+
+            using var developed = DevelopEngine.ApplyGeometry(source, settings);
+            using var turned = DevelopEngine.ApplyGeometry(source, settings.Turned(1));
+            using var expectedTurn = TurnedRight(developed);
+            Assert.True(Difference(expectedTurn, turned) < 2, $"turned to the right: the same part of the photo ({settings})");
+
+            using var mirrored = DevelopEngine.ApplyGeometry(source, settings.Mirrored());
+            using var expectedMirror = MirroredOf(developed);
+            Assert.True(Difference(expectedMirror, mirrored) < 2, $"mirrored: the same part, straightened the same way ({settings})");
+        }
+    }
+
+    [Fact]
     public void The_histogram_counts_every_pixel()
     {
         using var source = Gray(128, 50, 40);
@@ -134,6 +160,69 @@ public sealed class DevelopTests : IDisposable
         var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
         bitmap.Erase(colour);
         return bitmap;
+    }
+
+    /// <summary>Red grows to the right, green downwards: every part of the photo has its own colour.</summary>
+    private static SKBitmap Gradient(int width, int height)
+    {
+        var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        for (var y = 0; y < height; y++)
+        {
+            for (var x = 0; x < width; x++)
+            {
+                bitmap.SetPixel(x, y, new SKColor((byte)(x * 255 / (width - 1)), (byte)(y * 255 / (height - 1)), 128));
+            }
+        }
+
+        return bitmap;
+    }
+
+    private static SKBitmap TurnedRight(SKBitmap source)
+    {
+        var turned = new SKBitmap(new SKImageInfo(source.Height, source.Width, SKColorType.Rgba8888, SKAlphaType.Premul));
+        for (var y = 0; y < source.Height; y++)
+        {
+            for (var x = 0; x < source.Width; x++)
+            {
+                turned.SetPixel(source.Height - 1 - y, x, source.GetPixel(x, y));
+            }
+        }
+
+        return turned;
+    }
+
+    private static SKBitmap MirroredOf(SKBitmap source)
+    {
+        var mirrored = new SKBitmap(new SKImageInfo(source.Width, source.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        for (var y = 0; y < source.Height; y++)
+        {
+            for (var x = 0; x < source.Width; x++)
+            {
+                mirrored.SetPixel(source.Width - 1 - x, y, source.GetPixel(x, y));
+            }
+        }
+
+        return mirrored;
+    }
+
+    /// <summary>The mean difference of red and green inside the pictures (their outer pixels left out: the edge of a straightened photo is sampled).</summary>
+    private static double Difference(SKBitmap expected, SKBitmap actual)
+    {
+        Assert.InRange(actual.Width, expected.Width - 1, expected.Width + 1);
+        Assert.InRange(actual.Height, expected.Height - 1, expected.Height + 1);
+        double sum = 0;
+        var count = 0;
+        for (var y = 2; y < Math.Min(expected.Height, actual.Height) - 2; y++)
+        {
+            for (var x = 2; x < Math.Min(expected.Width, actual.Width) - 2; x++)
+            {
+                var (a, b) = (expected.GetPixel(x, y), actual.GetPixel(x, y));
+                sum += Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green);
+                count++;
+            }
+        }
+
+        return sum / (2 * count);
     }
 
     private static double Luma(SKBitmap bitmap)

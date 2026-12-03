@@ -2,14 +2,17 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Rendering;
 
 namespace ThixPhoto.Controls;
 
 /// <summary>
 /// The crop frame on the photo (Zuschneiden): outside it the photo is dimmed, thirds help with the composition; corners and edges are dragged, the frame is moved
-/// from inside. With an aspect ratio the frame keeps its shape. <see cref="Frame"/> is in shares of the photo as shown (0 to 1), as <c>CropLeft</c>… are.
+/// from inside – the whole photo and a band around it take the pointer, not only the lines drawn. With an aspect ratio the frame keeps its shape: the edge or
+/// corner dragged leads, the edges across from it stay, and at the border of the photo the frame stops growing. <see cref="Frame"/> is in shares of the photo as
+/// shown (0 to 1), as <c>CropLeft</c>… are.
 /// </summary>
-internal sealed class CropOverlay : Control
+internal sealed class CropOverlay : Control, ICustomHitTest
 {
     private const double MinimumShare = 0.05;
     private const double Grip = 14;
@@ -61,6 +64,9 @@ internal sealed class CropOverlay : Control
     /// <summary>The width of the photo divided by its height (for the aspect ratio).</summary>
     public double PhotoAspect { get; set; } = 1.5;
 
+    /// <summary>The photo and the band of the grips around it take the pointer (Avalonia hits a control only where it drew, and inside the frame nothing is drawn).</summary>
+    public bool HitTest(Point point) => new Rect(Bounds.Size).Inflate(Grip).Contains(point);
+
     public override void Render(DrawingContext context)
     {
         var bounds = new Rect(Bounds.Size);
@@ -94,13 +100,14 @@ internal sealed class CropOverlay : Control
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
+        EndDrag();
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
         {
             return;
         }
 
         var point = e.GetPosition(this);
-        _edges = HitTest(point);
+        _edges = EdgesAt(point);
         if (_edges == Edges.None)
         {
             return;
@@ -115,10 +122,16 @@ internal sealed class CropOverlay : Control
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
+        if (_dragFrom is not null && !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+        {
+            // the release went elsewhere (another window took the mouse): the frame no longer follows
+            EndDrag();
+        }
+
         var point = e.GetPosition(this);
         if (_dragFrom is not { } from)
         {
-            Cursor = CursorFor(HitTest(point));
+            Cursor = CursorFor(EdgesAt(point));
             return;
         }
 
@@ -155,7 +168,8 @@ internal sealed class CropOverlay : Control
                 bottom = Math.Clamp(start.Bottom + dy, top + MinimumShare, 1);
             }
 
-            _frame = Ratio is { } ratio ? KeepRatio(new Rect(left, top, right - left, bottom - top), ratio) : new Rect(left, top, right - left, bottom - top);
+            var dragged = new Rect(left, top, right - left, bottom - top);
+            _frame = Ratio is { } ratio ? KeepRatio(start, dragged, ratio) : dragged;
         }
 
         InvalidateVisual();
@@ -165,14 +179,19 @@ internal sealed class CropOverlay : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        _dragFrom = null;
-        _edges = Edges.None;
+        EndDrag();
     }
 
-    /// <summary>The largest frame of the aspect ratio in the middle of the photo (the ratio turns with a portrait photo: 3 : 2 becomes 2 : 3).</summary>
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        EndDrag();
+    }
+
+    /// <summary>The largest frame of the aspect ratio in the middle of the photo (the page decides whether it stands upright or lies across).</summary>
     public void CentreRatio(double? ratio)
     {
-        Ratio = ratio is { } wanted && PhotoAspect < 1 && wanted > 1 ? 1 / wanted : ratio;
+        Ratio = ratio;
         if (Ratio is not { } shape)
         {
             InvalidateVisual();
@@ -193,25 +212,48 @@ internal sealed class CropOverlay : Control
         FrameChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>The frame with the aspect ratio: the height follows the width (as far as the photo reaches, else the width follows the height).</summary>
-    private Rect KeepRatio(Rect frame, double ratio)
+    private void EndDrag()
     {
-        var height = frame.Width * PhotoAspect / ratio;
-        var width = frame.Width;
-        if (height > 1)
-        {
-            height = 1;
-            width = height * ratio / PhotoAspect;
-        }
-
-        var top = _edges.HasFlag(Edges.Top) ? frame.Bottom - height : frame.Top;
-        var left = _edges.HasFlag(Edges.Left) ? frame.Right - width : frame.Left;
-        top = Math.Clamp(top, 0, 1 - height);
-        left = Math.Clamp(left, 0, 1 - width);
-        return new Rect(left, top, width, height);
+        _dragFrom = null;
+        _edges = Edges.None;
     }
 
-    private Edges HitTest(Point point)
+    /// <summary>
+    /// The frame with the aspect ratio after a drag from <paramref name="start"/>: the dimension dragged leads (a corner: the one that moved more), the edges
+    /// across from the drag stay where they were, an edge dragged alone keeps the frame centred the other way, and the size stops at the border of the photo
+    /// instead of pushing the edges that stay.
+    /// </summary>
+    private Rect KeepRatio(Rect start, Rect dragged, double ratio)
+    {
+        var shape = ratio / PhotoAspect;
+        bool left = _edges.HasFlag(Edges.Left), right = _edges.HasFlag(Edges.Right), top = _edges.HasFlag(Edges.Top), bottom = _edges.HasFlag(Edges.Bottom);
+        var horizontal = left || right;
+        var vertical = top || bottom;
+        var widthLeads = horizontal
+            && (!vertical || Math.Abs(dragged.Width - start.Width) / start.Width >= Math.Abs(dragged.Height - start.Height) / start.Height);
+        var width = widthLeads ? dragged.Width : dragged.Height * shape;
+        var height = width / shape;
+
+        var centreX = start.Left + start.Width / 2;
+        var centreY = start.Top + start.Height / 2;
+        var roomX = left ? start.Right : right ? 1 - start.Left : 2 * Math.Min(centreX, 1 - centreX);
+        var roomY = top ? start.Bottom : bottom ? 1 - start.Top : 2 * Math.Min(centreY, 1 - centreY);
+        var fit = Math.Min(1, Math.Min(roomX / width, roomY / height));
+        width *= fit;
+        height *= fit;
+        if (width < MinimumShare || height < MinimumShare)
+        {
+            var grow = Math.Max(MinimumShare / width, MinimumShare / height);
+            width *= grow;
+            height *= grow;
+        }
+
+        var x = left ? start.Right - width : right ? start.Left : centreX - width / 2;
+        var y = top ? start.Bottom - height : bottom ? start.Top : centreY - height / 2;
+        return new Rect(x, y, width, height);
+    }
+
+    private Edges EdgesAt(Point point)
     {
         var frame = ToScreen(_frame);
         var edges = Edges.None;

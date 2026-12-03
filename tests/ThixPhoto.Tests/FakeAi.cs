@@ -44,6 +44,9 @@ internal sealed partial class FakeAi : HttpMessageHandler
     /// <summary>The answer of the chat for a prompt (null: the description of the album).</summary>
     public Func<string, string?>? Answer { get; set; }
 
+    /// <summary>The chat answers only when this is done – a slow model (null: at once).</summary>
+    public Task? Gate { get; set; }
+
     public static float[] Vector(string text)
     {
         var lower = text.ToLowerInvariant();
@@ -88,6 +91,11 @@ internal sealed partial class FakeAi : HttpMessageHandler
             {
                 Prompts.Add(prompt);
                 PictureEdges.Add(Math.Max(picture.Width, picture.Height));
+            }
+
+            if (Gate is { } gate)
+            {
+                await gate.WaitAsync(cancellationToken);
             }
 
             var answer = Answer?.Invoke(prompt) ?? Describe(prompt);

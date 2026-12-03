@@ -8,12 +8,14 @@ using MatDesktop;
 namespace ThixPhoto.Controls;
 
 /// <summary>
-/// The photo of the photo view, as large as it goes: fitted to the stage or zoomed – the mouse wheel zooms around the pointer, a double click switches between
-/// "Einpassen" and 100 % (one pixel of the photo on one pixel of the screen), a zoomed photo is moved by dragging. Comparing shows the photo before its
-/// development left of a divider that is dragged; cropping lays the crop frame over the whole photo.
+/// The photo of the photo view, as large as it goes: fitted to the stage or zoomed – the mouse wheel zooms around the pointer (a touchpad as smoothly as it
+/// scrolls, a pinch too; scrolling sideways moves a zoomed photo), a double click switches between "Einpassen" and 100 % (one pixel of the photo on one pixel of
+/// the screen), a zoomed photo is moved by dragging. Comparing shows the photo before its development left of a divider that is dragged; cropping lays the crop
+/// frame over the whole photo. A picture and the size of the photo it shows come together (<see cref="Show"/>), so nothing is ever stretched to another shape.
 /// </summary>
 internal sealed class PhotoStage : Panel
 {
+    /// <summary>The largest zoom: four pixels of the screen for one of the photo (a photo smaller than that fitted: twice its fitted size).</summary>
     private const double MaxZoom = 4;
     private const double DividerGrip = 16;
 
@@ -24,13 +26,16 @@ internal sealed class PhotoStage : Panel
     private readonly Border _grip = new() { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), IsVisible = false, IsHitTestVisible = false };
     private readonly Border _beforeLabel = Badge("Vorher");
     private readonly Border _afterLabel = Badge("Nachher");
+    private TopLevel? _topLevel;
     private double? _zoom;
     private Vector _offset;
     private double _split = 0.5;
+    private double _dividerX;
     private Point? _dragFrom;
     private Vector _offsetAtDrag;
     private bool _dragsDivider;
     private bool _isComparing;
+    private bool _isCropping;
 
     public PhotoStage()
     {
@@ -50,30 +55,24 @@ internal sealed class PhotoStage : Panel
         _canvas.Children.Add(_afterLabel);
         Children.Add(_canvas);
         _beforeLabel.IsVisible = _afterLabel.IsVisible = false;
-        SizeChanged += (_, _) => Relayout();
+        SizeChanged += (_, _) => OnSizeChanged();
         PointerWheelChanged += OnWheel;
         PointerPressed += OnPressed;
         PointerMoved += OnMoved;
         PointerReleased += (_, _) => EndDrag();
         PointerCaptureLost += (_, _) => EndDrag();
         DoubleTapped += OnDoubleTapped;
+        AddHandler(Gestures.PointerTouchPadGestureMagnifyEvent, OnPinch);
     }
 
     /// <summary>The zoom changed (the page shows it).</summary>
     public event EventHandler? ZoomChanged;
 
-    /// <summary>The crop frame on the photo (shown while cropping).</summary>
+    /// <summary>The crop frame on the photo (shown while cropping, once the whole photo is on the stage).</summary>
     public CropOverlay Crop { get; } = new();
 
-    public IImage? Source
-    {
-        get => _image.Source;
-        set
-        {
-            _image.Source = value;
-            Relayout();
-        }
-    }
+    /// <summary>The picture on the stage (<see cref="Show"/> puts one there).</summary>
+    public IImage? Source => _image.Source;
 
     /// <summary>The photo before its development (comparing).</summary>
     public IImage? BeforeSource
@@ -87,8 +86,14 @@ internal sealed class PhotoStage : Panel
 
     public bool IsFitted => _zoom is null;
 
-    /// <summary>Screen pixels per pixel of the photo (also when fitted).</summary>
+    /// <summary>Units of the layout per pixel of the photo (also when fitted).</summary>
     public double Scale => _zoom ?? FitScale;
+
+    /// <summary>Pixels of the screen per pixel of the photo: what the zoom says in per cent.</summary>
+    public double PixelScale => Scale * DeviceScale;
+
+    /// <summary>Pixels of the screen per unit of the layout (the display scaling of the system: 1.5 at 150 %).</summary>
+    public double DeviceScale => _topLevel?.RenderScaling ?? TopLevel.GetTopLevel(this)?.RenderScaling ?? 1;
 
     /// <summary>Where the photo is on the stage.</summary>
     public Rect PictureRect { get; private set; }
@@ -104,16 +109,19 @@ internal sealed class PhotoStage : Panel
         }
     }
 
+    /// <summary>The crop frame is on the photo: the photo is fitted (with room for the handles) and neither zooms nor moves.</summary>
     public bool IsCropping
     {
-        get => Crop.IsVisible;
+        get => _isCropping;
         set
         {
-            Crop.IsVisible = value;
-            if (value)
+            _isCropping = value;
+            if (!value)
             {
-                Fit();
+                Crop.IsVisible = false;
             }
+
+            Fit();
         }
     }
 
@@ -128,23 +136,41 @@ internal sealed class PhotoStage : Panel
             }
 
             // a little air around a fitted photo; while cropping more, for the handles
-            var margin = IsCropping ? 28 : 6;
-            return Math.Min((size.Width - 2 * margin) / PhotoSize.Width, (size.Height - 2 * margin) / PhotoSize.Height);
+            var margin = _isCropping ? 28 : 6;
+            return Math.Max(0.0001, Math.Min((size.Width - 2 * margin) / PhotoSize.Width, (size.Height - 2 * margin) / PhotoSize.Height));
         }
     }
 
-    /// <summary>A new photo (or a new crop): fitted again unless <paramref name="keepZoom"/>.</summary>
-    public void SetPhotoSize(Size size, bool keepZoom = false)
+    /// <summary>
+    /// A picture of the photo with the size of the photo it shows at full resolution. A picture of another shape than that size (an index that knew the size
+    /// wrongly) keeps its own shape. A new photo (<paramref name="fit"/>) or another size is fitted again; the same size keeps the zoom (a full-size picture for a
+    /// preview). <paramref name="cropFrame"/>: the picture is the whole photo for the crop frame, which shows from now on while cropping.
+    /// </summary>
+    public void Show(IImage? source, Size photoSize, bool fit = false, bool cropFrame = false)
     {
-        PhotoSize = size;
-        if (!keepZoom)
+        if (source is { Size: { Width: > 0, Height: > 0 } picture } && photoSize.Width > 0 && photoSize.Height > 0)
+        {
+            var aspect = picture.Width / picture.Height;
+            if (Math.Abs(aspect * photoSize.Height / photoSize.Width - 1) > 0.005)
+            {
+                photoSize = new Size(photoSize.Width, Math.Max(1, photoSize.Width / aspect));
+            }
+        }
+
+        var sameSize = Math.Abs(photoSize.Width - PhotoSize.Width) < 0.5 && Math.Abs(photoSize.Height - PhotoSize.Height) < 0.5;
+        _image.Source = source;
+        PhotoSize = photoSize;
+        Crop.IsVisible = _isCropping && cropFrame;
+        if (fit || !sameSize)
         {
             _zoom = null;
             _offset = default;
+            Relayout();
+            ZoomChanged?.Invoke(this, EventArgs.Empty);
+            return;
         }
 
         Relayout();
-        ZoomChanged?.Invoke(this, EventArgs.Empty);
     }
 
     public void Fit()
@@ -155,22 +181,26 @@ internal sealed class PhotoStage : Panel
         ZoomChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Zooms to <paramref name="scale"/> (1 = 100 %) keeping the point <paramref name="around"/> of the stage where it is (default: the middle).</summary>
+    /// <summary>
+    /// Zooms to <paramref name="scale"/> (units of the layout per pixel of the photo) keeping the point <paramref name="around"/> of the stage where it is (default:
+    /// the middle). Never smaller than fitted, never larger than <see cref="MaxZoom"/> pixels of the screen per pixel – a photo that is fitted larger than that
+    /// zooms to twice its fitted size.
+    /// </summary>
     public void ZoomTo(double scale, Point? around = null)
     {
-        if (IsCropping || PhotoSize.Width <= 0)
+        if (_isCropping || PhotoSize.Width <= 0)
         {
             return;
         }
 
         var fit = FitScale;
+        scale = Math.Min(scale, Math.Max(MaxZoom / DeviceScale, fit * 2));
         if (scale <= fit * 1.001)
         {
             Fit();
             return;
         }
 
-        scale = Math.Min(scale, MaxZoom);
         var point = around ?? new Point(Bounds.Width / 2, Bounds.Height / 2);
         var rect = PictureRect;
         var old = Scale;
@@ -188,18 +218,58 @@ internal sealed class PhotoStage : Panel
 
     public void ZoomBy(double factor, Point? around = null) => ZoomTo(Scale * factor, around);
 
-    /// <summary>Between "Einpassen" and 100 % (a photo smaller than the stage: twice its fitted size).</summary>
+    /// <summary>Between "Einpassen" and 100 % – one pixel of the photo on one pixel of the screen (a photo smaller than the stage: twice its fitted size).</summary>
     public void ToggleZoom(Point? around = null)
     {
         if (IsFitted)
         {
-            // 100 %; a photo smaller than the stage twice its fitted size
-            ZoomTo(FitScale < 0.999 ? 1 : FitScale * 2, around);
+            var actual = 1 / DeviceScale;
+            ZoomTo(FitScale < actual * 0.999 ? actual : FitScale * 2, around);
         }
         else
         {
             Fit();
         }
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _topLevel = TopLevel.GetTopLevel(this);
+        if (_topLevel is not null)
+        {
+            _topLevel.ScalingChanged += OnScalingChanged;
+        }
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        if (_topLevel is not null)
+        {
+            _topLevel.ScalingChanged -= OnScalingChanged;
+            _topLevel = null;
+        }
+
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    /// <summary>The window went to a screen of another scaling: 100 % is another number of layout units.</summary>
+    private void OnScalingChanged(object? sender, EventArgs e)
+    {
+        Relayout();
+        ZoomChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>The stage got larger or smaller: a zoom that is now no larger than fitted becomes "Einpassen".</summary>
+    private void OnSizeChanged()
+    {
+        if (_zoom is { } zoom && zoom <= FitScale * 1.001)
+        {
+            Fit();
+            return;
+        }
+
+        Relayout();
     }
 
     private void Relayout()
@@ -229,6 +299,7 @@ internal sealed class PhotoStage : Panel
             var visibleLeft = Math.Max(0, left);
             var visibleRight = Math.Min(view.Width, left + width);
             var x = Math.Clamp(left + _split * width, visibleLeft, visibleRight);
+            _dividerX = x;
             _before.Clip = new RectangleGeometry(new Rect(0, 0, Math.Max(0, x - left), height));
             var visibleTop = Math.Max(0, top);
             var visibleHeight = Math.Min(view.Height, top + height) - visibleTop;
@@ -262,27 +333,61 @@ internal sealed class PhotoStage : Panel
         return centred + shift;
     }
 
+    /// <summary>
+    /// The wheel zooms in proportion to how far it turned: a notch of a mouse is one step of 25 %, a touchpad sends small parts of a notch and zooms smoothly.
+    /// Scrolling sideways (a swipe, a tilted wheel) moves a zoomed photo and never zooms.
+    /// </summary>
     private void OnWheel(object? sender, PointerWheelEventArgs e)
     {
-        if (IsCropping)
+        if (_isCropping)
+        {
+            return;
+        }
+
+        var (dx, dy) = (e.Delta.X, e.Delta.Y);
+        if (Math.Abs(dx) > Math.Abs(dy))
+        {
+            if (!IsFitted)
+            {
+                e.Handled = true;
+                _offset += new Vector(dx * 50, 0);
+                Relayout();
+            }
+
+            return;
+        }
+
+        if (dy == 0)
         {
             return;
         }
 
         e.Handled = true;
-        ZoomBy(e.Delta.Y > 0 ? 1.25 : 1 / 1.25, e.GetPosition(this));
+        ZoomBy(Math.Pow(1.25, Math.Clamp(dy, -3, 3)), e.GetPosition(this));
     }
 
-    private void OnPressed(object? sender, PointerPressedEventArgs e)
+    /// <summary>Two fingers on a touchpad pulled apart or together (macOS).</summary>
+    private void OnPinch(object? sender, PointerDeltaEventArgs e)
     {
-        if (IsCropping || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || e.ClickCount > 1)
+        if (_isCropping)
         {
             return;
         }
 
+        e.Handled = true;
+        ZoomBy(Math.Max(0.1, 1 + e.Delta.X), e.GetPosition(this));
+    }
+
+    private void OnPressed(object? sender, PointerPressedEventArgs e)
+    {
+        if (_isCropping || !e.GetCurrentPoint(this).Properties.IsLeftButtonPressed || e.ClickCount > 1)
+        {
+            return;
+        }
+
+        // the divider is grabbed where it is drawn (zoomed, it stays at the edge of the stage when its place on the photo is outside)
         var point = e.GetPosition(this);
-        var dividerX = PictureRect.X + _split * PictureRect.Width;
-        _dragsDivider = _isComparing && Math.Abs(point.X - dividerX) <= DividerGrip;
+        _dragsDivider = _isComparing && Math.Abs(point.X - _dividerX) <= DividerGrip;
         if (_dragsDivider || !IsFitted)
         {
             _dragFrom = point;
@@ -298,10 +403,9 @@ internal sealed class PhotoStage : Panel
         var point = e.GetPosition(this);
         if (_dragFrom is not { } from)
         {
-            if (_isComparing && !IsCropping)
+            if (_isComparing && !_isCropping)
             {
-                var dividerX = PictureRect.X + _split * PictureRect.Width;
-                Cursor = Math.Abs(point.X - dividerX) <= DividerGrip ? new Cursor(StandardCursorType.SizeWestEast)
+                Cursor = Math.Abs(point.X - _dividerX) <= DividerGrip ? new Cursor(StandardCursorType.SizeWestEast)
                     : IsFitted ? Cursor.Default : new Cursor(StandardCursorType.Hand);
             }
 
@@ -334,7 +438,7 @@ internal sealed class PhotoStage : Panel
 
     private void OnDoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (!IsCropping)
+        if (!_isCropping)
         {
             e.Handled = true;
             ToggleZoom(e.GetPosition(this));

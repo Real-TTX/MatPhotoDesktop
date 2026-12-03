@@ -19,10 +19,14 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   wählbarer Größe; virtualisiert, auch für 100.000 Fotos.
 - **Markieren wie in Lightroom**: 0–5 Sterne, Favorit (P), abgelehnt (X), Farben (6–9), Stichwörter mit Hierarchie
   (`Familie|Julius`), Titel und Beschreibung – für ein Foto oder alle gewählten.
-- **Fotoansicht** – Betrachter und Editor in einem: das Foto so groß wie möglich, **Zoom** (Mausrad, Doppelklick, Z, bis 400 %, bei
-  100 % in voller Auflösung) und Verschieben, **Vorher | Nachher** mit Trennlinie (Y), Drehen, Spiegeln und **Zuschneiden am Foto**
-  (Rahmen ziehen, Seitenverhältnis, Ausrichten) direkt in der Leiste; Filmstreifen und das Panel „Bearbeiten“ lassen sich ausblenden
-  (E, F: nur das Foto).
+- **Fotoansicht** – Betrachter und Editor in einem: das Foto so groß wie möglich, **Zoom** (Mausrad und Touchpad stufenlos,
+  Doppelklick, Z, bis 400 %; 100 % ist ein Pixel des Fotos auf einem Pixel des Bildschirms, in voller Auflösung – beim Ändern bleibt
+  das scharfe Bild stehen, bis die volle Auflösung neu gerechnet ist) und Verschieben, **Vorher | Nachher** mit Trennlinie (Y; nur
+  vorher, solange V gedrückt ist), Rückgängig und Wiederholen, Drehen (der Zuschnitt dreht mit), Spiegeln und **Zuschneiden am Foto**
+  (Rahmen ziehen und verschieben, Seitenverhältnis hoch oder quer, Ausrichten – gespeichert erst mit „Fertig“; wer die Ansicht,
+  das Foto oder die Bibliothek wechselt, bricht ab) direkt in der Leiste; Filmstreifen und das Panel „Bearbeiten“ lassen sich
+  ausblenden (E, F: nur das Foto – dann klappt auch das Menü ein). Was passiert (eine Kopie, ein Fehler, der Assistent), steht kurz
+  über dem Foto, auch ohne Panel.
 - **Entwickeln** (nicht-destruktiv) in Gruppen wie bei Luminar: **Wesentliches** (**Verstärken** – ein Regler für Licht, Farbe und
   Details nach dem, was das Foto braucht –, Belichtung, Kontrast, Lichter, Tiefen, Weiß, Schwarz), **Farbe**, **Landschaft** (**Himmel**,
   **Goldene Stunde**, **Laub und Grün**, Dunst), **Kreativ** (**Farbstimmung** der Tiefen und Lichter, **Leuchten**, **Filmkorn**, Vignette),
@@ -31,10 +35,11 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - **Looks**: 22 Looks in sechs Gruppen (Wesentlich, Landschaft, Stimmung, Film, Schwarzweiß, Porträt) und die eigenen Vorgaben – als
   Vorschau am eigenen Foto, mit **Stärke**-Regler; „**Für dieses Foto**“ schlägt die passenden vor (nach Stichwörtern, Titel und
   Beschreibung – auch denen der KI – und nach Licht und Himmel des Fotos). In der Schnellentwicklung für viele Fotos auf einmal.
-- **KI-Assistent** beim Entwickeln: in eigenen Worten sagen, wie das Foto werden soll („wärmer und etwas dramatischer“) – die lokale KI
-  stellt die Regler.
+- **KI-Assistent** beim Entwickeln: in eigenen Worten sagen, wie das Foto werden soll („wärmer und etwas dramatischer“, Enter fragt) –
+  die lokale KI stellt die Regler, die sie ändern will; was du inzwischen änderst, bleibt.
 - **Wo wird gespeichert?** Sofort und automatisch in der XMP-Datei neben dem Foto (in MatPhoto auf dem Server); die Anzeige
-  „Gespeichert“ oben sagt es. Das **Original bleibt immer unverändert**. Ein entwickeltes Bild machen **Exportieren** oder
+  „Gespeichert · Original unverändert“ oben und die Zeile über den Werkzeugen sagen es. Das **Original bleibt immer unverändert**;
+  MatPhoto und ThixPhoto auf den anderen Computern sehen die Entwicklung. Ein entwickeltes Bild machen **Exportieren** oder
   **Kopie speichern** (ein JPEG „… (bearbeitet).jpg“ neben dem Original im Album).
 - **RAW** (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 …), HEIC, AVIF, TIFF, JPEG XL, Videos. Auf Macs mit Intel-Prozessor liest ThixPhoto
   JPEG, PNG, WebP, GIF und BMP; RAW, HEIC und TIFF brauchen dort ImageMagick, das es für Intel-Macs nicht mehr gibt.
@@ -90,7 +95,9 @@ Builds heißen `local-<datum>`. Die Version steht unten links im Menü – ein K
 
 Tastenkürzel: Strg/⌘+1 Alle Fotos, +2 Favoriten, +3 Alben, +4 Sammlungen, +I Importieren, +, Einstellungen, +B Menü einklappen,
 F5 neu einlesen; im Raster und beim Entwickeln 0–5 Sterne, P / X / U Markierung, 6–9 Farbe, D Entwickeln, I Informationen,
-Strg/⌘+Umschalt+C/V Entwicklung kopieren/einfügen, Strg/⌘+[ / ] drehen, Strg/⌘+E Exportieren, Entf Papierkorb.
+Strg/⌘+Umschalt+C/V Entwicklung kopieren/einfügen, Strg/⌘+[ / ] drehen, Strg/⌘+E Exportieren, Entf Papierkorb. In der Fotoansicht:
+← / → Fotos, Strg/⌘+← / → drehen, Strg/⌘+Z / Y rückgängig / wiederholen, V (oder ) gedrückt halten: vorher, Y vergleichen, Z und + / −
+Zoom, R zuschneiden (Enter Fertig, Esc Abbrechen, X Hoch/Quer), E Panel, F nur das Foto. Kombinationen mit AltGr drehen nie.
 
 ## Für Administratoren
 

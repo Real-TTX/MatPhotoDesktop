@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using MatDesktop;
 
 namespace ThixPhoto.Controls;
@@ -8,8 +9,8 @@ namespace ThixPhoto.Controls;
 /// <summary>
 /// Icon and text side by side: the content of most buttons ("Öffnen", "Pfad kopieren" ...). <see cref="Icon"/> is the name of
 /// an icon of MatDesktop's sprite (DESK-09). <see cref="IsIconFilled"/> fills it (a chosen favourite, a pinned entry):
-/// MatIcon.IsFilled, the same geometry. <see cref="IsTextVisible"/> false leaves the icon alone; the button's tool tip then
-/// names it.
+/// MatIcon.IsFilled, the same geometry. <see cref="IsIconMirrored"/> shows it mirrored (the arrow round to the left turns to the right).
+/// <see cref="IsTextVisible"/> false leaves the icon alone; the button's tool tip then names it.
 /// </summary>
 public sealed class IconLabel : StackPanel
 {
@@ -23,6 +24,8 @@ public sealed class IconLabel : StackPanel
 
     public static readonly StyledProperty<double> IconSizeProperty = AvaloniaProperty.Register<IconLabel, double>(nameof(IconSize), 16);
 
+    public static readonly StyledProperty<bool> IsIconMirroredProperty = AvaloniaProperty.Register<IconLabel, bool>(nameof(IsIconMirrored));
+
     private readonly MatIcon _icon = new();
     private readonly TextBlock _text = new() { VerticalAlignment = VerticalAlignment.Center };
 
@@ -33,6 +36,7 @@ public sealed class IconLabel : StackPanel
         IsIconFilledProperty.Changed.AddClassHandler<IconLabel>((label, _) => label.Refresh());
         IsTextVisibleProperty.Changed.AddClassHandler<IconLabel>((label, _) => label.Refresh());
         IconSizeProperty.Changed.AddClassHandler<IconLabel>((label, _) => label.Refresh());
+        IsIconMirroredProperty.Changed.AddClassHandler<IconLabel>((label, _) => label.Refresh());
     }
 
     public IconLabel()
@@ -75,11 +79,18 @@ public sealed class IconLabel : StackPanel
         set => SetValue(IconSizeProperty, value);
     }
 
+    public bool IsIconMirrored
+    {
+        get => GetValue(IsIconMirroredProperty);
+        set => SetValue(IsIconMirroredProperty, value);
+    }
+
     private void Refresh()
     {
         _icon.Icon = Icon;
         _icon.Size = IconSize;
         _icon.IsFilled = IsIconFilled;
+        _icon.RenderTransform = IsIconMirrored ? new ScaleTransform(-1, 1) : null;
         _icon.IsVisible = !string.IsNullOrEmpty(Icon);
         _text.Text = Text;
         _text.IsVisible = IsTextVisible && Text.Length > 0;

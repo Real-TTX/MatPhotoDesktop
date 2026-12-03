@@ -134,7 +134,15 @@ internal sealed class TrayIcon : IDisposable
 
     private async Task OpenAsync(Guid id)
     {
-        await LibraryService.OpenAsync(id);
+        if (_app.MainWindow is { } window)
+        {
+            await window.OpenLibraryAsync(id);
+        }
+        else
+        {
+            await LibraryService.OpenAsync(id);
+        }
+
         Refresh();
     }
 

@@ -142,7 +142,15 @@ public sealed class LibrariesPage : UserControl
 
     private async Task OpenAsync(Library library)
     {
-        await LibraryService.OpenAsync(library.Id);
+        if (Ui.MainOf(this) is { } window)
+        {
+            await window.OpenLibraryAsync(library.Id);
+        }
+        else
+        {
+            await LibraryService.OpenAsync(library.Id);
+        }
+
         Ui.MainOf(this)?.ShowPhotos(PhotoScope.All);
     }
 

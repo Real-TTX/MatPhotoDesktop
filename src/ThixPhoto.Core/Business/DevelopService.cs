@@ -13,7 +13,23 @@ public sealed record DevelopResult(SKBitmap Image, Histogram Histogram);
 /// </summary>
 public static class DevelopService
 {
+    /// <summary>The development of a photo as the index has it (see <see cref="GetAsync"/> for the one the library has).</summary>
     public static DevelopSettings Get(long id) => LibraryService.Session?.Store.DevelopOf(id) ?? DevelopSettings.Default;
+
+    /// <summary>
+    /// The development of a photo as the library has it: the index's – or, while the index still holds what an older ThixPhoto read
+    /// (<see cref="Infrastructure.CatalogStore.DevelopOutdated"/>, until the first scan read every sidecar again), the one of the photo's sidecar, so a change made
+    /// from it keeps Lightroom's texture, split toning and noise reduction.
+    /// </summary>
+    public static async Task<DevelopSettings> GetAsync(long id, CancellationToken cancellationToken = default)
+    {
+        if (LibraryService.Session is not { } session || session.Store.Find(id) is not { } photo)
+        {
+            return DevelopSettings.Default;
+        }
+
+        return await CurrentAsync(session, photo, cancellationToken);
+    }
 
     /// <summary>Saves the settings of one photo (after the sliders stopped).</summary>
     public static Task SaveAsync(long id, DevelopSettings settings, CancellationToken cancellationToken = default) =>
@@ -32,16 +48,9 @@ public static class DevelopService
         return PasteAsync(ids, preset.Settings, cancellationToken);
     }
 
-    /// <summary>Turns photos by quarter turns (positive: to the right).</summary>
+    /// <summary>Turns photos by quarter turns as they are seen (positive: to the right); a crop stays on the same part of the photo.</summary>
     public static Task RotateAsync(IReadOnlyCollection<long> ids, int quarterTurns, CancellationToken cancellationToken = default) =>
-        ChangeAsync(ids, settings => settings with
-        {
-            Rotation = ((settings.Rotation + quarterTurns) % 4 + 4) % 4,
-            CropLeft = 0,
-            CropTop = 0,
-            CropRight = 1,
-            CropBottom = 1,
-        }, cancellationToken);
+        ChangeAsync(ids, settings => settings.Turned(quarterTurns), cancellationToken);
 
     /// <summary>
     /// Changes the development of photos: written into the library (sidecars, MatPhoto), then into the index – as the library stored it. A MatPhoto that kept
@@ -63,7 +72,7 @@ public static class DevelopService
                     continue;
                 }
 
-                var current = session.Store.DevelopOf(photo.Id);
+                var current = await CurrentAsync(session, photo, cancellationToken);
                 var next = Validate(change(current));
                 if (next != current)
                 {
@@ -124,6 +133,18 @@ public static class DevelopService
 
             return new DevelopResult(image, DevelopEngine.ComputeHistogram(image));
         }, cancellationToken);
+    }
+
+    /// <summary>The development the library has: the index's, or – in a folder library – the sidecar's while the index holds what an older ThixPhoto read.</summary>
+    private static async Task<DevelopSettings> CurrentAsync(LibrarySession session, PhotoRecord photo, CancellationToken cancellationToken)
+    {
+        if (!session.Store.DevelopOutdated || session.Source.Root is null)
+        {
+            return session.Store.DevelopOf(photo.Id);
+        }
+
+        var read = await session.Source.ReadMarksAsync(photo, cancellationToken);
+        return Validate(read.Develop);
     }
 
     /// <summary>

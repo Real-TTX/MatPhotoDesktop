@@ -43,6 +43,10 @@ public partial class MainWindow : MatWindow
     private readonly Avalonia.Threading.DispatcherTimer _sizeTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
     private bool _sidebarRefreshPosted;
 
+    /// <summary>The fold of the menu before "Nur das Foto" folded it for the moment (null: the menu is as the person left it).</summary>
+    private bool? _foldBeforePhotoOnly;
+    private bool _isFoldingForPhotoOnly;
+
     public MainWindow()
     {
         InitializeComponent();
@@ -71,7 +75,13 @@ public partial class MainWindow : MatWindow
         Sidebar.PhotosDropped += async (_, drop) => await OnPhotosDroppedAsync(drop.Key, drop.Ids);
         Sidebar.FoldChanged += (_, folded) =>
         {
-            SettingsService.Remember(current => current with { IsSidebarCollapsed = folded });
+            if (!_isFoldingForPhotoOnly)
+            {
+                // the person folded or opened the menu: that is the state from now on, also after "Nur das Foto"
+                _foldBeforePhotoOnly = null;
+                SettingsService.Remember(current => current with { IsSidebarCollapsed = folded });
+            }
+
             ApplySidebar();
         };
         AddToMenuFoot();
@@ -178,6 +188,41 @@ public partial class MainWindow : MatWindow
     private Ellipse LibraryStateDot { get; set; } = null!;
 
     public void ToggleSidebar() => Sidebar.IsFolded = !Sidebar.IsFolded;
+
+    /// <summary>
+    /// "Nur das Foto" (F in the photo view): the menu folds to its rail for the moment, without remembering it; false gives back the fold the person chose.
+    /// </summary>
+    public void SetPhotoOnly(bool photoOnly)
+    {
+        var isPhotoOnly = _foldBeforePhotoOnly is not null;
+        if (photoOnly == isPhotoOnly)
+        {
+            return;
+        }
+
+        var folded = photoOnly || _foldBeforePhotoOnly == true;
+        _foldBeforePhotoOnly = photoOnly ? Sidebar.IsFolded : null;
+        _isFoldingForPhotoOnly = true;
+        try
+        {
+            Sidebar.IsFolded = folded;
+        }
+        finally
+        {
+            _isFoldingForPhotoOnly = false;
+        }
+    }
+
+    /// <summary>Opens another library; the photo view first drops a crop that was not taken and writes what is pending – into the library it belongs to.</summary>
+    public async Task OpenLibraryAsync(Guid id)
+    {
+        if (_develop.IsValueCreated)
+        {
+            await _develop.Value.LeaveAsync();
+        }
+
+        await LibraryService.OpenAsync(id);
+    }
 
     /// <summary>Tray, second start, Dock: show the window in front.</summary>
     public void ShowFromTray()
@@ -576,7 +621,7 @@ public partial class MainWindow : MatWindow
             };
             item.Click += async (_, _) =>
             {
-                await LibraryService.OpenAsync(id);
+                await OpenLibraryAsync(id);
                 ShowPhotos(PhotoScope.All);
             };
             menu.Items.Add(item);

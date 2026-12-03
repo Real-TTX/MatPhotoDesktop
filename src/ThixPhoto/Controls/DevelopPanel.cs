@@ -10,6 +10,9 @@ using ThixPhoto.Core.Models;
 
 namespace ThixPhoto.Controls;
 
+/// <summary>A change in the panel: the settings, and the slider that was dragged (null: a button, a switch or a reset – a step of its own).</summary>
+internal sealed record DevelopChange(DevelopSettings Settings, string? Slider);
+
 /// <summary>
 /// The tools of the development in groups that open and close (like Luminar's tool list): Wesentliches (Verstärken and the light), Farbe, Landschaft (Himmel,
 /// Goldene Stunde, Laub, Dunst), Kreativ (Farbstimmung, Leuchten, Filmkorn, Vignette), Details (Struktur, Klarheit, Schärfen, Rauschen) and Geometrie (turn,
@@ -94,13 +97,10 @@ internal sealed class DevelopPanel : StackPanel
     }
 
     /// <summary>The settings changed by the person (every step of a slider).</summary>
-    public event EventHandler<DevelopSettings>? Changed;
+    public event EventHandler<DevelopChange>? Changed;
 
     /// <summary>"Zuschneiden …": the photo view lays the crop frame on the photo.</summary>
     public event EventHandler? CropRequested;
-
-    /// <summary>The width divided by the height of the photo as it stands (after the quarter turns): for the aspect ratios of the crop.</summary>
-    public double ImageAspect { get; set; } = 1.5;
 
     public DevelopSettings Settings
     {
@@ -133,7 +133,7 @@ internal sealed class DevelopPanel : StackPanel
     /// <summary>A group of tools by its title (tests).</summary>
     internal ToolGroup GroupOf(string title) => _groups.First(group => group.Title == title);
 
-    private void Change(DevelopSettings settings)
+    private void Change(DevelopSettings settings, string? slider = null)
     {
         if (_isLoading)
         {
@@ -147,7 +147,7 @@ internal sealed class DevelopPanel : StackPanel
         }
 
         ShowEdited();
-        Changed?.Invoke(this, settings);
+        Changed?.Invoke(this, new DevelopChange(settings, slider));
     }
 
     private void ShowEdited()
@@ -179,7 +179,7 @@ internal sealed class DevelopPanel : StackPanel
             {
                 if (!_isLoading)
                 {
-                    Change(row.Set(_settings, row.Value));
+                    Change(row.Set(_settings, row.Value), row.Name);
                 }
             };
             row.Reset += (_, _) => Change(row.Set(_settings, row.ResetValue));
@@ -214,14 +214,21 @@ internal sealed class DevelopPanel : StackPanel
             }
         };
         geometry.ResetRequested += (_, _) => Change(geometry.Reset(_settings));
-        var left = Ui.Button("undo", "Links");
-        var right = Ui.Button("redo", "Rechts");
-        ToolTip.SetTip(left, "Um 90° nach links drehen (Strg+[)");
-        ToolTip.SetTip(right, "Um 90° nach rechts drehen (Strg+])");
-        left.Click += (_, _) => Change(_settings with { Rotation = (_settings.Rotation + 3) % 4 });
-        right.Click += (_, _) => Change(_settings with { Rotation = (_settings.Rotation + 1) % 4 });
+        // the arrow round (not the arrows of undo and redo); the crop turns with the photo
+        var left = new Button { Content = new IconLabel { Icon = Ui.TurnIconName, Text = "Links" } };
+        var right = new Button { Content = new IconLabel { Icon = Ui.TurnIconName, Text = "Rechts", IsIconMirrored = true } };
+        ToolTip.SetTip(left, $"Um 90° nach links drehen ({Ui.CommandKey.Name}+←)");
+        ToolTip.SetTip(right, $"Um 90° nach rechts drehen ({Ui.CommandKey.Name}+→)");
+        left.Click += (_, _) => Change(_settings.Turned(-1));
+        right.Click += (_, _) => Change(_settings.Turned(1));
         AutomationProperties.SetName(_flip, "Spiegeln");
-        _flip.IsCheckedChanged += (_, _) => Change(_settings with { FlipHorizontal = _flip.IsChecked == true });
+        _flip.IsCheckedChanged += (_, _) =>
+        {
+            if ((_flip.IsChecked == true) != _settings.FlipHorizontal)
+            {
+                Change(_settings.Mirrored());
+            }
+        };
         var crop = Ui.Button("crop", "Zuschneiden …");
         ToolTip.SetTip(crop, "Den Rahmen am Foto ziehen, Seitenverhältnis und Ausrichten (R)");
         crop.Click += (_, _) => CropRequested?.Invoke(this, EventArgs.Empty);
@@ -235,7 +242,7 @@ internal sealed class DevelopPanel : StackPanel
         {
             if (!_isLoading)
             {
-                Change(straighten.Set(_settings, straighten.Value));
+                Change(straighten.Set(_settings, straighten.Value), straighten.Name);
             }
         };
         straighten.Reset += (_, _) => Change(straighten.Set(_settings, 0));

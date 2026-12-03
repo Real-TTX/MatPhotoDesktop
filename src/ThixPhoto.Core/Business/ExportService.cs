@@ -46,7 +46,7 @@ public static class ExportService
             try
             {
                 var original = await session.Source.GetOriginalAsync(photo, cancellationToken);
-                var develop = session.Store.DevelopOf(photo.Id);
+                var develop = await DevelopService.GetAsync(photo.Id, cancellationToken);
                 var name = FileNameOf(preset, photo, index + 1, photos.Count);
                 var target = Sources.FolderSource.UniquePath(Path.Combine(folder, name + preset.Extension));
                 var bytes = await Task.Run(() => Render(original, develop, preset), cancellationToken);
@@ -80,7 +80,7 @@ public static class ExportService
         }
 
         var original = await session.Source.GetOriginalAsync(photo, cancellationToken);
-        var develop = DevelopService.Get(id);
+        var develop = await DevelopService.GetAsync(id, cancellationToken);
         var preset = new ExportPreset { Format = ExportFormat.Jpeg, Quality = 92, LongEdge = 0 };
         var bytes = await Task.Run(() => Render(original, develop, preset), cancellationToken);
         var folder = Path.Combine(Path.GetTempPath(), "thixphoto-copy", Guid.NewGuid().ToString("N"));

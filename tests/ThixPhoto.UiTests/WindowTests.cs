@@ -6,6 +6,8 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
+using Avalonia.Media.Imaging;
 using ThixPhoto.Controls;
 using ThixPhoto.Core.Business;
 using ThixPhoto.Core.Files;
@@ -18,6 +20,12 @@ namespace ThixPhoto.UiTests;
 /// <summary>The main window as a person uses it: the first start, the grid with its keys and panel, the menu with albums and collections, the develop view, the forms.</summary>
 public sealed class WindowTests : IDisposable
 {
+    /// <summary>What the chip of the photo view says when the development is in the XMP file.</summary>
+    private const string Saved = "Gespeichert · Original unverändert";
+
+    /// <summary>The assistant's answer in the tests: warmer.</summary>
+    private const string Warmer = "{\"changes\": {\"Temperature\": 30}, \"note\": \"Wärmer.\"}";
+
     private readonly TestData _data = new();
 
     public void Dispose() => _data.Dispose();
@@ -164,7 +172,7 @@ public sealed class WindowTests : IDisposable
         var page = window.DevelopPage;
         await TestData.UntilAsync(() => page.Photo?.Id == photo.Id, "the photo in the view");
         await page.Rendering;
-        Assert.Equal("Gespeichert", page.SaveState);
+        Assert.Equal(Saved, page.SaveState);
 
         // a look of the gallery (the lake: a dramatic sky is among the ones for this photo), then at half its strength
         page.Tabs.SelectedItem = page.LooksTab;
@@ -177,7 +185,7 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(30, page.Settings.GoldenHour);
         await page.FlushAsync();
         Assert.Equal(30, XmpSidecar.Read(sidecarPath)!.Develop.GoldenHour);
-        Assert.Equal("Gespeichert", page.SaveState);
+        Assert.Equal(Saved, page.SaveState);
 
         // the crop frame on the whole photo: Esc leaves it as it was, Fertig takes it
         page.StartCrop();
@@ -361,6 +369,572 @@ public sealed class WindowTests : IDisposable
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task Cropping_is_a_mode_of_its_own_and_nothing_is_saved_before_fertig()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        var photo = page.Photo!;
+        var sidecar = LibraryLayout.SidecarOf(PathOf(folder, photo));
+        var before = TextOf(sidecar);
+        var settings = page.Settings;
+
+        // while the frame is on the photo only the crop bar works: no slider, no look, no turn, no other photo
+        page.StartCrop();
+        await page.Rendering;
+        await TestData.SettleAsync();
+        Assert.False(page.Panel.IsEffectivelyEnabled);
+        Assert.False(page.Tabs.IsEffectivelyEnabled);
+        Assert.False(page.RotateRightButton.IsEnabled);
+        Assert.False(page.CompareToggle.IsEnabled);
+        Assert.False(page.Filmstrip.IsEffectivelyEnabled);
+        Assert.True(page.Stage.Crop.IsVisible);
+        Press(page, Key.Right, Ui.CommandKey.Modifier);
+        Press(page, Key.Right);
+        Assert.Equal((photo.Id, settings), (page.Photo!.Id, page.Settings));
+
+        // the straightening of the crop bar is kept apart until Fertig: the save timer writes nothing
+        page.CropAngle.Value = 5;
+        page.Stage.Crop.Frame = new Rect(0.2, 0.2, 0.5, 0.5);
+        await page.Rendering;
+        Assert.Equal(settings, page.Settings);
+        await WaitAsync(800);
+        Assert.Equal(before, TextOf(sidecar));
+
+        // leaving the view drops it: nothing is written, now or when the next photo opens
+        window.GoBack();
+        await TestData.SettleAsync();
+        Assert.False(page.IsCropping);
+        Assert.Equal(before, TextOf(sidecar));
+        Assert.Equal(settings, DevelopService.Get(photo.Id));
+        var next = await OpenPhotoAsync(window, "IMG_2041.JPG");
+        await WaitAsync(800);
+        Assert.Equal(before, TextOf(sidecar));
+        Assert.Equal(settings, DevelopService.Get(photo.Id));
+
+        // Fertig takes the frame and the straightening together; the panel and the stage follow (the stage in the shape of the crop)
+        next.StartCrop();
+        var photoAspect = next.Stage.Crop.PhotoAspect;
+        next.CropAngle.Value = 3;
+        next.Stage.Crop.Frame = new Rect(0.1, 0.1, 0.5, 0.6);
+        next.EndCrop(apply: true);
+        await next.FlushAsync();
+        await next.Rendering;
+        var saved = XmpSidecar.Read(PathOf(folder, next.Photo!))!.Develop;
+        Assert.Equal((3.0, 0.1, 0.6, 0.7), (saved.Angle, Math.Round(saved.CropLeft, 3), Math.Round(saved.CropRight, 3), Math.Round(saved.CropBottom, 3)));
+        Assert.Equal(3, next.Panel.SliderOf("Ausrichten").Value);
+        Assert.Equal(photoAspect * 0.5 / 0.6, next.Stage.PhotoSize.Width / next.Stage.PhotoSize.Height, 2);
+        Assert.True(next.Panel.IsEffectivelyEnabled);
+        Assert.False(next.Stage.Crop.IsVisible);
+
+        // Abbrechen after a change of the frame: the view, the panel and the file agree
+        next.StartCrop();
+        next.CropAngle.Value = -2;
+        next.Stage.Crop.Frame = new Rect(0, 0, 1, 1);
+        next.EndCrop(apply: false);
+        await next.FlushAsync();
+        Assert.Equal(3, next.Settings.Angle);
+        Assert.Equal(next.Settings, next.Panel.Settings);
+        Assert.Equal(next.Settings, DevelopService.Validate(XmpSidecar.Read(PathOf(folder, next.Photo!))!.Develop));
+        Assert.Equal(Saved, next.SaveState);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_library_switch_while_cropping_writes_nothing_into_the_other_library()
+    {
+        var other = Path.Combine(_data.Folder, "Zweite");
+        SamplePhotos.Write(other, 480);
+        var second = LibraryService.Save(new LibraryInput { Name = "Zweite", Kind = LibraryKind.Folder, FolderPath = other });
+        await LibraryService.OpenAsync(second.Id);
+        await LibraryService.ScanAsync();
+        var folder = await _data.OpenSamplesAsync();
+        var first = LibraryService.Current!;
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        var photo = page.Photo!;
+        var untouched = Sidecars(other);
+
+        // a slider moved a moment ago and a crop on the photo – then the other library opens without the photo view being asked (as from outside)
+        page.Panel.SliderOf("Belichtung").Value = 1.2;
+        page.StartCrop();
+        page.CropAngle.Value = 4;
+        page.Stage.Crop.Frame = new Rect(0.2, 0.2, 0.4, 0.4);
+        await LibraryService.OpenAsync(second.Id);
+        window.ShowPhotos(PhotoScope.All);
+        await WaitAsync(800);
+        Assert.Equal(untouched, Sidecars(other));
+
+        // the photo of the same id in the other library opens as it is and stays so
+        await TestData.UntilAsync(() => window.PhotosPage.Grid.Photos.Count == 17, "the other library in the grid");
+        var same = window.PhotosPage.Grid.Photos.Single(each => each.Id == photo.Id);
+        window.ShowDevelop(same.Id, window.PhotosPage.Grid.Photos);
+        await page.Showing;
+        await page.Rendering;
+        await WaitAsync(800);
+        Assert.Equal(untouched, Sidecars(other));
+        Assert.False(page.IsCropping);
+
+        // through the title bar: what is pending goes into its own library first, a crop not taken is dropped
+        page.Panel.SliderOf("Kontrast").Value = 40;
+        page.StartCrop();
+        page.Stage.Crop.Frame = new Rect(0.3, 0.3, 0.3, 0.3);
+        await window.OpenLibraryAsync(first.Id);
+        window.ShowPhotos(PhotoScope.All);
+        await TestData.SettleAsync();
+        var kept = XmpSidecar.Read(PathOf(other, same))!.Develop;
+        Assert.Equal((40.0, 1.0), (kept.Contrast, kept.CropRight));
+        Assert.NotEqual(40, XmpSidecar.Read(PathOf(folder, CatalogService.Find(same.Id)!))?.Develop.Contrast);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_assistant_answers_on_the_settings_of_now_and_an_answer_after_leaving_is_dropped()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var gate = new TaskCompletionSource();
+        var ai = new FakeAi { Gate = gate.Task, Answer = prompt => prompt.Contains("You edit this photo", StringComparison.Ordinal) ? Warmer : null };
+        Core.Infrastructure.AiClient.HandlerFactory = () => ai;
+        AiService.Save(new Core.Models.AiSettings { IsEnabled = true, VisionModel = "gemma3" });
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        var photo = page.Photo!;
+        page.Tabs.SelectedItem = page.AssistantTab;
+        page.Wish.Text = "wärmer";
+        page.Ask.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        // what is changed while it thinks stays: a slider, a star
+        page.Panel.SliderOf("Belichtung").Value = 1;
+        Press(page, Key.D3);
+        await TestData.UntilAsync(() => CatalogService.Find(photo.Id)!.Marks.Rating == 3, "the star");
+        Assert.False(page.Asking.IsCompleted);
+        gate.SetResult();
+        await page.Asking;
+        Assert.Equal((30.0, 1.0), (page.Settings.Temperature, page.Settings.Exposure));
+        Assert.Equal(3, CatalogService.Find(photo.Id)!.Marks.Rating);
+
+        // asked again, then the view is left and the photo turned in the grid: the late answer changes nothing
+        var slow = new TaskCompletionSource();
+        ai.Gate = slow.Task;
+        ai.Answer = prompt => prompt.Contains("You edit this photo", StringComparison.Ordinal) ? "{\"changes\": {\"Temperature\": 70}}" : null;
+        page.Wish.Text = "noch wärmer";
+        page.Ask.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.SettleAsync(2);
+        window.GoBack();
+        await TestData.SettleAsync();
+        await DevelopService.RotateAsync([photo.Id], 1);
+        slow.SetResult();
+        await page.Asking;
+        await WaitAsync(300);
+        var developed = DevelopService.Get(photo.Id);
+        Assert.Equal((1, 30.0, 1.0), (developed.Rotation, developed.Temperature, developed.Exposure));
+        Assert.Equal(developed, DevelopService.Validate(XmpSidecar.Read(PathOf(folder, photo))!.Develop));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Enter_in_the_wish_asks_and_shift_enter_makes_a_new_line()
+    {
+        await _data.OpenSamplesAsync();
+        var ai = new FakeAi { Answer = prompt => prompt.Contains("You edit this photo", StringComparison.Ordinal) ? Warmer : null };
+        Core.Infrastructure.AiClient.HandlerFactory = () => ai;
+        AiService.Save(new Core.Models.AiSettings { IsEnabled = true, VisionModel = "gemma3" });
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        page.Tabs.SelectedItem = page.AssistantTab;
+        await TestData.SettleAsync();
+        page.Wish.Focus();
+        page.Wish.Text = "wärmer";
+        page.Wish.CaretIndex = page.Wish.Text.Length;
+
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+        Assert.Contains("\n", page.Wish.Text, StringComparison.Ordinal);
+        Assert.True(page.Asking.IsCompleted);
+
+        page.Wish.Text = "wärmer";
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        await page.Asking;
+        Assert.Equal("wärmer", page.Wish.Text);
+        Assert.Equal(30, page.Settings.Temperature);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_crop_frame_is_grabbed_at_its_edges_moved_from_inside_and_keeps_its_ratio()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        page.StartCrop();
+        await page.Rendering;
+        await TestData.SettleAsync();
+        var crop = page.Stage.Crop;
+        var (width, height) = (crop.Bounds.Width, crop.Bounds.Height);
+        Point At(double x, double y) => crop.TranslatePoint(new Point(x, y), window)!.Value;
+        void Drag(Point from, Point to)
+        {
+            window.MouseDown(from, MouseButton.Left);
+            window.MouseMove(to, RawInputModifiers.LeftMouseButton);
+            window.MouseUp(to, MouseButton.Left);
+        }
+
+        // the left edge of a frame over the whole photo, a few pixels inside the photo
+        Drag(At(5, height / 2), At(55, height / 2));
+        Assert.InRange(crop.Frame.Left, 50 / width, 60 / width);
+
+        // moved from inside, away from the lines of the thirds
+        crop.Frame = new Rect(0.2, 0.2, 0.4, 0.4);
+        var inside = At(width * (0.2 + 0.4 * 0.45), height * (0.2 + 0.4 * 0.55));
+        Drag(inside, inside + new Point(40, 30));
+        Assert.Equal((0.4, 0.4), (Math.Round(crop.Frame.Width, 6), Math.Round(crop.Frame.Height, 6)));
+        Assert.InRange(crop.Frame.Left, 0.2 + 35 / width, 0.2 + 45 / width);
+
+        // a release elsewhere (another window took the mouse): the frame no longer follows a pointer without a button
+        var corner = At(width * crop.Frame.Right, height * crop.Frame.Bottom);
+        window.MouseDown(corner, MouseButton.Left);
+        window.MouseMove(corner + new Point(-20, -20), RawInputModifiers.LeftMouseButton);
+        var dragged = crop.Frame;
+        window.MouseMove(corner + new Point(-80, -80), RawInputModifiers.None);
+        Assert.Equal(dragged, crop.Frame);
+        window.MouseUp(corner, MouseButton.Left);
+
+        // 3 : 2 – the top edge works and the bottom stays; at the border the frame stops instead of sliding
+        page.CropRatio.SelectedIndex = 4;
+        var framed = crop.Frame;
+        Drag(At(width * (framed.Left + framed.Width / 2), height * framed.Top + 2), At(width * (framed.Left + framed.Width / 2), height * framed.Top + 42));
+        Assert.True(crop.Frame.Height < framed.Height - 0.05);
+        Assert.Equal(framed.Bottom, crop.Frame.Bottom, 3);
+        Assert.Equal(1.5, crop.Frame.Width / crop.Frame.Height * crop.PhotoAspect, 2);
+        var shrunk = crop.Frame;
+        Drag(At(width * shrunk.Right - 2, height * (shrunk.Top + shrunk.Height / 2)), At(width * shrunk.Right + 60, height * (shrunk.Top + shrunk.Height / 2)));
+        Assert.Equal((Math.Round(shrunk.Left, 6), Math.Round(shrunk.Top, 6)), (Math.Round(crop.Frame.Left, 6), Math.Round(crop.Frame.Top, 6)));
+        Assert.True(crop.Frame.Bottom <= 1.000001);
+
+        // Hoch/Quer: the same ratio upright on a photo that lies across
+        page.SwapRatio.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(2.0 / 3, crop.Frame.Width / crop.Frame.Height * crop.PhotoAspect, 2);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Enter_on_a_button_of_the_crop_bar_reached_with_tab_does_that_button()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        page.StartCrop();
+        await TestData.SettleAsync();
+        page.Stage.Crop.Frame = new Rect(0.2, 0.2, 0.5, 0.5);
+        var cancel = page.CropBar.GetVisualDescendants().OfType<Button>().First(button => button.Content is IconLabel { Text: "Abbrechen" });
+        cancel.Focus(NavigationMethod.Tab);
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Assert.False(page.IsCropping);
+        Assert.Equal(1, page.Settings.CropRight);
+
+        // anywhere else Enter is Fertig
+        page.StartCrop();
+        await TestData.SettleAsync();
+        page.Stage.Crop.Frame = new Rect(0.2, 0.2, 0.5, 0.5);
+        page.Focus();
+        window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+        Assert.False(page.IsCropping);
+        Assert.Equal(0.7, Math.Round(page.Settings.CropRight, 3));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Undo_takes_back_one_slider_or_click_at_a_time_and_turning_keeps_the_crop()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        var start = page.Settings;
+        Assert.False(page.UndoButton.IsEnabled);
+
+        // two sliders right after each other are two steps
+        page.Panel.SliderOf("Belichtung").Value = 0.5;
+        page.Panel.SliderOf("Kontrast").Value = 20;
+        Assert.True(page.UndoButton.IsEnabled);
+        page.UndoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal((0.5, start.Contrast), (page.Settings.Exposure, page.Settings.Contrast));
+        Press(page, Key.Z, Ui.CommandKey.Modifier);
+        Assert.Equal(start, page.Settings);
+
+        // two quick clicks on "Rechts" are two steps; a turn keeps the crop on the same part of the photo
+        page.StartCrop();
+        page.Stage.Crop.Frame = new Rect(0, 0, 0.5, 1);
+        page.EndCrop(apply: true);
+        var cropped = page.Settings;
+        var right = page.Panel.GetLogicalDescendants().OfType<Button>().First(button => button.Content is IconLabel { Text: "Rechts" });
+        right.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        right.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(DevelopService.Validate(cropped.Turned(2)), page.Settings);
+        Press(page, Key.Z, Ui.CommandKey.Modifier);
+        Assert.Equal(DevelopService.Validate(cropped.Turned(1)), page.Settings);
+        Press(page, Key.Z, Ui.CommandKey.Modifier);
+        Assert.Equal(cropped, page.Settings);
+
+        // Ctrl+← turns as on a German keyboard; AltGr (Ctrl+Alt) never does – AltGr+ß is a backslash
+        Press(page, Key.OemOpenBrackets, KeyModifiers.Control | KeyModifiers.Alt);
+        Assert.Equal(cropped, page.Settings);
+        Press(page, Key.Left, Ui.CommandKey.Modifier);
+        Assert.Equal(DevelopService.Validate(cropped.Turned(-1)), page.Settings);
+        page.RotateRightButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(cropped, page.Settings);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Zoomed_in_a_change_keeps_the_sharp_picture_and_the_before_view_is_never_replaced()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        page.Stage.ZoomTo(page.Stage.Scale * 2.5);
+        await TestData.UntilAsync(() => page.ShowsFullSize, "the full size");
+        var sharp = page.Stage.Source;
+
+        page.Panel.SliderOf("Belichtung").Value = 0.6;
+        await page.Rendering;
+        Assert.Same(sharp, page.Stage.Source);
+        Assert.True(page.IsLoadingFullSize);
+        await TestData.UntilAsync(() => page.ShowsFullSize, "the full size of the new settings");
+        Assert.False(page.IsLoadingFullSize);
+
+        // V held: the photo before its development – no full size takes its place
+        page.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.V, Source = page });
+        await page.Rendering;
+        var before = page.Stage.Source;
+        Assert.False(page.ShowsFullSize);
+        await WaitAsync(600);
+        await page.FullRendering;
+        Assert.Same(before, page.Stage.Source);
+        page.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.V, Source = page });
+        await TestData.UntilAsync(() => page.ShowsFullSize, "after again, sharp at once");
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_wheel_zooms_in_proportion_and_the_zoom_stays_between_fitted_and_its_limit()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        var stage = page.Stage;
+        var fit = stage.Scale;
+        var middle = stage.TranslatePoint(new Point(stage.Bounds.Width / 2, stage.Bounds.Height / 2), window)!.Value;
+
+        // a touchpad's small step zooms a little; a sideways swipe never zooms
+        window.MouseMove(middle);
+        window.MouseWheel(middle, new Vector(0, 0.1));
+        Assert.False(stage.IsFitted);
+        Assert.InRange(stage.Scale / fit, 1.001, 1.05);
+        var zoomed = stage.Scale;
+        window.MouseWheel(middle, new Vector(1, 0));
+        Assert.Equal(zoomed, stage.Scale);
+
+        // at most four pixels of the screen per pixel (or twice the fitted size)
+        stage.ZoomTo(1000);
+        Assert.Equal(Math.Max(4, fit * 2), stage.Scale, 3);
+
+        // the window grows past that zoom: the photo is fitted again; fitted larger than four, + still zooms in
+        window.Width = 3600;
+        window.Height = 2600;
+        await TestData.SettleAsync();
+        Assert.True(stage.IsFitted);
+        var large = stage.Scale;
+        Assert.True(large > 4);
+        stage.ZoomBy(1.25);
+        Assert.True(stage.Scale > large);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_looks_are_drawn_again_after_a_turn_and_a_new_preset_shows_among_them()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        page.Tabs.SelectedItem = page.LooksTab;
+        await TestData.UntilAsync(() => page.Looks.Choices.Count > 0, "the looks drawn on the photo");
+        await page.LooksShown;
+        Assert.True(page.Looks.Strength.IsVisible);
+        Assert.False(page.Looks.Strength.IsEnabled);
+        PixelSize Tile() => page.Looks.GetLogicalDescendants().OfType<Image>().Select(image => image.Source).OfType<Bitmap>().First().PixelSize;
+        Assert.True(Tile().Width > Tile().Height);
+
+        Press(page, Key.Right, Ui.CommandKey.Modifier);
+        await TestData.UntilAsync(() => Tile().Height > Tile().Width, "the looks turned with the photo");
+
+        PresetService.SaveDevelop(null, "Mein Look", "", new DevelopSettings { Contrast = 30 });
+        await TestData.UntilAsync(() => page.Looks.Choices.Any(choice => choice.Group == LookGallery.OwnGroup && choice.Name == "Mein Look"), "the new preset");
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task In_a_read_only_library_every_control_that_would_change_something_rests()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var library = LibraryService.Current!;
+        LibraryFiles.WriteManifest(folder, LibraryFiles.ReadManifest(folder)! with { FormatVersion = LibraryLayout.FormatVersion + 1 });
+        LibraryService.Close();
+        await LibraryService.OpenAsync(library.Id);
+        Assert.False(LibraryService.CanWrite);
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        Assert.All(new Control[] { page.RotateRightButton, page.CopyButton, page.UndoButton, page.Panel }, control => Assert.False(control.IsEnabled));
+        Assert.False(page.Looks.CanApply);
+        Assert.Equal("Nur lesen", page.SaveState);
+        page.StartCrop();
+        Assert.False(page.IsCropping);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Photo_only_folds_the_menu_for_the_moment_and_says_over_the_photo_what_happened()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        Assert.False(window.IsSidebarCollapsed);
+        Press(page, Key.F);
+        Assert.True(window.IsSidebarCollapsed);
+        Assert.False(SettingsService.Get().IsSidebarCollapsed);
+
+        // without the panel a copy says where it is, over the photo, and shows in the filmstrip
+        page.CopyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => page.Feedback?.Contains("liegt jetzt im Album", StringComparison.Ordinal) == true, "the copy saved");
+        Assert.Contains(page.Filmstrip.Items.OfType<PhotoRecord>(), photo => photo.FileName == "IMG_2047 (bearbeitet).jpg");
+
+        Press(page, Key.F);
+        Assert.False(window.IsSidebarCollapsed);
+        Press(page, Key.F);
+        window.GoBack();
+        await TestData.SettleAsync();
+        Assert.False(window.IsSidebarCollapsed);
+        Assert.False(SettingsService.Get().IsSidebarCollapsed);
+        page.ShowPanels(panel: true, filmstrip: true);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Stepping_quickly_through_the_photos_develops_the_one_shown_last_and_compares_with_its_own_before()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        page.CompareToggle.IsChecked = true;
+        await page.Rendering;
+        var first = page.Stage.BeforeSource;
+        Assert.NotNull(first);
+
+        Press(page, Key.Right);
+        Press(page, Key.Right);
+        Press(page, Key.Right);
+        await TestData.UntilAsync(() => page.DevelopedId == page.Photo!.Id && page.Rendering.IsCompleted && page.Showing.IsCompleted, "the last photo developed");
+        Assert.NotEqual("IMG_2047.JPG", page.Photo!.FileName);
+        Assert.NotNull(page.Stage.BeforeSource);
+        Assert.NotSame(first, page.Stage.BeforeSource);
+
+        // zoomed in, the divider stays at the edge of the stage – it is grabbed there and moves, the photo does not
+        var stage = page.Stage;
+        stage.ZoomTo(stage.Scale * 2.5, new Point(stage.Bounds.Width - 10, stage.Bounds.Height / 2));
+        await TestData.SettleAsync();
+        var picture = stage.PictureRect;
+        Assert.True(picture.X + picture.Width / 2 < 0, "the middle of the photo is left of the stage");
+        var grip = stage.TranslatePoint(new Point(3, stage.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(grip, MouseButton.Left);
+        window.MouseMove(grip + new Point(120, 0), RawInputModifiers.LeftMouseButton);
+        window.MouseUp(grip + new Point(120, 0), MouseButton.Left);
+        Assert.Equal(picture, stage.PictureRect);
+        page.CompareToggle.IsChecked = false;
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_photo_whose_size_the_index_does_not_know_keeps_its_shape_and_its_crop_ratio()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var square = Path.Combine(folder, "2024", "2024.07.14 Sommer am See", "Quadrat.webp");
+        using (var bitmap = new SkiaSharp.SKBitmap(300, 300))
+        {
+            bitmap.Erase(new SkiaSharp.SKColor(200, 120, 60));
+            using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Webp, 90);
+            File.WriteAllBytes(square, data.ToArray());
+        }
+
+        await LibraryService.ScanAsync();
+        var window = await TestData.WindowAsync();
+        var grid = window.PhotosPage.Grid;
+        await TestData.UntilAsync(() => grid.Photos.Count == 18, "the square photo in the grid");
+        var photo = grid.Photos.Single(each => each.FileName == "Quadrat.webp");
+        window.ShowDevelop(photo.Id, grid.Photos);
+        var page = window.DevelopPage;
+        await page.Showing;
+        await page.Rendering;
+        Assert.Equal(1, page.Stage.PhotoSize.Width / page.Stage.PhotoSize.Height, 3);
+        Assert.Equal((300, 300), (CatalogService.Find(photo.Id)!.Width, CatalogService.Find(photo.Id)!.Height));
+
+        // 4 : 3 in pixels of the photo, not in shares of a photo of 3 : 2
+        page.StartCrop();
+        page.CropRatio.SelectedIndex = 3;
+        var frame = page.Stage.Crop.Frame;
+        Assert.Equal(4.0 / 3, frame.Width / frame.Height, 3);
+        page.EndCrop(apply: true);
+        await page.Rendering;
+        Assert.Equal(4.0 / 3, page.Stage.PhotoSize.Width / page.Stage.PhotoSize.Height, 2);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    /// <summary>Opens a photo of the grid in the photo view and waits until it is developed.</summary>
+    private static async Task<DevelopPage> OpenPhotoAsync(MainWindow window, string fileName)
+    {
+        var grid = window.PhotosPage.Grid;
+        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        var photo = grid.Photos.First(each => each.FileName == fileName);
+        window.ShowDevelop(photo.Id, grid.Photos);
+        var page = window.DevelopPage;
+        await page.Showing;
+        await page.Rendering;
+        await TestData.SettleAsync();
+        Assert.Equal(photo.Id, page.Photo?.Id);
+        return page;
+    }
+
+    private static string PathOf(string folder, PhotoRecord photo) => Path.Combine(folder, photo.Path.Replace('/', Path.DirectorySeparatorChar));
+
+    private static string TextOf(string path) => File.Exists(path) ? File.ReadAllText(path) : "";
+
+    /// <summary>Every sidecar of a library folder with its text.</summary>
+    private static SortedDictionary<string, string> Sidecars(string folder) =>
+        new(Directory.EnumerateFiles(folder, "*.xmp", SearchOption.AllDirectories).ToDictionary(path => path, File.ReadAllText), StringComparer.Ordinal);
+
+    /// <summary>Lets time pass (the save timer, a full-size develop) with the dispatcher running.</summary>
+    private static async Task WaitAsync(int milliseconds)
+    {
+        var until = DateTime.UtcNow.AddMilliseconds(milliseconds);
+        while (DateTime.UtcNow < until)
+        {
+            await TestData.SettleAsync(1);
+        }
+    }
+
     private static void Press(Control target, Key key, KeyModifiers modifiers = KeyModifiers.None) =>
         target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = target });
+
 }
