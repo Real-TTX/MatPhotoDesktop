@@ -54,6 +54,12 @@ public sealed class PhotosPage : UserControl
     private bool _isLoading;
     private int _loadVersion;
     private DevelopSettings? _copied;
+
+    /// <summary>The copy of a development asked for last (it reads the photo's file): a paste waits for it.</summary>
+    private Task<DevelopSettings?> _copying = Task.FromResult<DevelopSettings?>(null);
+
+    /// <summary>Counts the copies asked for: one that finishes after a newer one was asked for does not count.</summary>
+    private int _copyVersion;
     private Point? _dragStart;
     private CancellationTokenSource? _describing;
     private bool _isAiSearch;
@@ -176,6 +182,12 @@ public sealed class PhotosPage : UserControl
     internal ToggleButton AiSearch => _aiSearch;
 
     public string TitleText => _frame.TitleText.Text ?? "";
+
+    /// <summary>What the frame says above the photos (null: nothing).</summary>
+    internal string? Message => _frame.Message.IsVisible ? _frame.Message.Text : null;
+
+    /// <summary>Reads the development of a photo for "Entwicklung kopieren" in place of <see cref="DevelopService.GetAsync"/> (tests: a read that waits or fails).</summary>
+    internal static Func<long, Task<DevelopSettings>>? ReadDevelopForTests { get; set; }
 
     /// <summary>Shows a view of the library (the filters stay, the search starts empty).</summary>
     public void Show(PhotoScope scope, string albumPath = "", Guid collectionId = default)
@@ -537,29 +549,81 @@ public sealed class PhotosPage : UserControl
         Reload();
     }
 
-    internal async void CopyDevelop()
+    /// <summary>"Entwicklung kopieren": reads the development of the current photo (a moment on a share); the copy asked for last is the one that counts.</summary>
+    internal void CopyDevelop()
     {
         if (_grid.Current is { } photo)
         {
-            try
-            {
-                // the file's development (the index may not know all of it yet after an update)
-                _copied = await DevelopService.GetAsync(photo.Id);
-            }
-            catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException)
+            _copying = CopyDevelopAsync(photo, ++_copyVersion);
+        }
+    }
+
+    /// <summary>The development of the photo as its file has it (null: it cannot be read); it becomes the copied one only while no newer copy was asked for.</summary>
+    private async Task<DevelopSettings?> CopyDevelopAsync(PhotoRecord photo, int version)
+    {
+        DevelopSettings copied;
+        try
+        {
+            // the file's development (the index may not know all of it yet after an update)
+            copied = await (ReadDevelopForTests?.Invoke(photo.Id) ?? DevelopService.GetAsync(photo.Id));
+        }
+        catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException)
+        {
+            if (version == _copyVersion)
             {
                 ShowMessage($"Die Entwicklung konnte nicht gelesen werden: {exception.Message}", InfoSeverity.Error);
-                return;
             }
 
+            return null;
+        }
+
+        if (version == _copyVersion)
+        {
+            _copied = copied;
             ShowMessage("Die Entwicklung ist kopiert (ohne Zuschnitt und Drehung) – mit Strg+Umschalt+V auf andere Fotos übertragen.", InfoSeverity.Info);
             _panel.Show(_grid.SelectedPhotos, _grid.Current);
         }
+
+        return copied;
     }
 
     internal bool HasCopiedDevelop => _copied is not null;
 
-    internal Task PasteDevelopAsync() => _copied is { } copied ? ChangeMarksAsync(ids => DevelopService.PasteAsync(ids, copied)) : Task.CompletedTask;
+    /// <summary>
+    /// "Entwicklung einfügen" on the chosen photos: the development copied last – while that copy still reads its file, the paste says so and waits for it
+    /// (and pastes nothing when it cannot be read).
+    /// </summary>
+    internal async Task PasteDevelopAsync()
+    {
+        var ids = _grid.SelectedIds.ToList();
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        var library = LibraryService.Current?.Id;
+        var copied = _copied;
+        if (!_copying.IsCompleted)
+        {
+            ShowMessage("Die kopierte Entwicklung wird noch gelesen – sie wird gleich eingefügt …", InfoSeverity.Info);
+            copied = await _copying;
+        }
+
+        if (copied is null)
+        {
+            // nothing copied, or it cannot be read (the copy says so)
+            return;
+        }
+
+        if (LibraryService.Current?.Id != library)
+        {
+            // the chosen photos are ids of the library of then: nothing goes onto the photos of another one
+            _frame.Message.Hide();
+            return;
+        }
+
+        await RunAsync(() => DevelopService.PasteAsync(ids, copied));
+    }
 
     private ContextMenu BuildContextMenu()
     {
@@ -589,7 +653,7 @@ public sealed class PhotosPage : UserControl
         menu.Items.Add(Item("Entwicklung zurücksetzen", "restore", () => _ = ChangeMarksAsync(ids => DevelopService.ResetAsync(ids))));
         var turnLeft = Item("Nach links drehen", Ui.TurnIconName, () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, -1)), $"{command}+Left");
         var turnRight = Item("Nach rechts drehen", Ui.TurnIconName, () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, 1)), $"{command}+Right");
-        turnRight.Icon = Ui.TurnIcon(right: true, 16);
+        turnLeft.Icon = Ui.TurnIcon(right: false, 16);
         menu.Items.Add(turnLeft);
         menu.Items.Add(turnRight);
         menu.Items.Add(new Separator());

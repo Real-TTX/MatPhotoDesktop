@@ -46,12 +46,15 @@ internal static class Ui
     /// <summary>The main window that hosts a control (null while it is not shown).</summary>
     public static MainWindow? MainOf(Control control) => TopLevel.GetTopLevel(control) as MainWindow;
 
-    /// <summary>The icon of turning a photo by a quarter: the arrow round to the left (mirrored: to the right) – not the arrows of undo and redo.</summary>
-    public const string TurnIconName = "restore";
+    /// <summary>
+    /// The icon of turning a photo by a quarter: the arrows round to the right (mirrored: to the left) – not the arrow of resetting ("restore", Zurücksetzen) nor
+    /// the arrows of undo and redo.
+    /// </summary>
+    public const string TurnIconName = "refresh";
 
     /// <summary>The icon of turning a photo by a quarter to the left or, <paramref name="right"/>, to the right.</summary>
     public static MatIcon TurnIcon(bool right, double size) =>
-        new() { Icon = TurnIconName, Size = size, RenderTransform = right ? new ScaleTransform(-1, 1) : null };
+        new() { Icon = TurnIconName, Size = size, RenderTransform = right ? null : new ScaleTransform(-1, 1) };
 
     /// <summary>Ctrl on Windows, Cmd on macOS: the modifier of the app's own shortcuts.</summary>
     public static KeyModifiersName CommandKey => OperatingSystem.IsMacOS() ? new("⌘", Avalonia.Input.KeyModifiers.Meta) : new("Strg", Avalonia.Input.KeyModifiers.Control);

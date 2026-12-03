@@ -1335,6 +1335,290 @@ public sealed class WindowTests : IDisposable
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task Saves_of_the_photo_view_run_one_after_the_other_and_the_file_ends_as_the_view_shows_it()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        var path = PathOf(folder, page.Photo!);
+        page.Tabs.SelectedItem = page.LooksTab;
+        await TestData.UntilAsync(() => page.Looks.Choices.Count > 0, "the looks drawn on the photo");
+        Button Tile(string name) => page.Looks.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetName(button) == $"Look {name}");
+
+        // a NAS: the first look is still being written when the second one is clicked – the second save starts from what the first one wrote
+        var (writes, held) = HoldWrites();
+        Tile("Klassisch").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.True(page.Settings.Grayscale);
+        Tile("Warmer Abend").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.False(page.Settings.Grayscale);
+        writes.SetResult();
+        await held;
+        await page.FlushAsync();
+        Assert.Equal(page.Settings, DevelopService.Validate(XmpSidecar.Read(path)!.Develop));
+        Assert.Equal(Saved, page.SaveState);
+
+        // turned, and the turn undone while it is being written: the undo is written after it
+        (writes, held) = HoldWrites();
+        Press(page, Key.Right, Ui.CommandKey.Modifier);
+        Press(page, Key.Z, Ui.CommandKey.Modifier);
+        var flush = page.FlushAsync();
+        writes.SetResult();
+        await held;
+        await flush;
+        await TestData.UntilAsync(() => page.SaveState == Saved, "the undo written");
+        Assert.Equal(page.Settings, DevelopService.Validate(XmpSidecar.Read(path)!.Develop));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task An_undo_while_a_turn_is_written_reaches_the_file_before_the_next_photo_and_that_one_keeps_its_own_saves()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        var first = page.Photo!;
+        var firstDevelop = page.Settings;
+
+        // turned right, undone while the turn is still being written, and on to the next photo at once
+        var (writes, held) = HoldWrites();
+        Press(page, Key.Right, Ui.CommandKey.Modifier);
+        Press(page, Key.Z, Ui.CommandKey.Modifier);
+        Press(page, Key.Right);
+        writes.SetResult();
+        await held;
+        await page.Showing;
+        var next = page.Photo!;
+        Assert.NotEqual(first.Id, next.Id);
+        await TestData.UntilAsync(() => page.SaveState == Saved, "the next photo saved as it is");
+        Assert.Equal(firstDevelop, DevelopService.Validate(XmpSidecar.Read(PathOf(folder, first))!.Develop));
+
+        // the next photo saves from what it has itself, not from the photo before (turned as that one was)
+        Press(page, Key.Right, Ui.CommandKey.Modifier);
+        await page.FlushAsync();
+        Assert.Equal(1, page.Settings.Rotation);
+        Assert.Equal(page.Settings, DevelopService.Validate(XmpSidecar.Read(PathOf(folder, next))!.Develop));
+        Assert.Equal(firstDevelop, DevelopService.Validate(XmpSidecar.Read(PathOf(folder, first))!.Develop));
+        Assert.Equal(Saved, page.SaveState);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_full_size_that_fails_while_a_newer_one_is_asked_for_develops_the_newer_one()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        page.Stage.ZoomTo(page.Stage.Scale * 2.5);
+        await TestData.UntilAsync(() => page.ShowsFullSize, "the full size");
+
+        // the full size of a change runs long and then runs out of memory; a newer change is asked for meanwhile
+        var asked = new TaskCompletionSource();
+        var gate = new TaskCompletionSource();
+        var calls = 0;
+        Pages.DevelopPage.DevelopFullForTests = async (photo, settings, cancellationToken) =>
+        {
+            if (++calls == 1)
+            {
+                asked.TrySetResult();
+                await gate.Task;
+                throw new OutOfMemoryException();
+            }
+
+            return await DevelopService.RenderFullAsync(photo, settings, cancellationToken);
+        };
+        page.Panel.SliderOf("Belichtung").Value = 0.4;
+        await TestData.UntilAsync(() => asked.Task.IsCompleted, "the full size of the change asked for");
+        page.Panel.SliderOf("Kontrast").Value = 25;
+        await page.Rendering;
+        await WaitAsync(500);
+        Assert.True(page.IsLoadingFullSize);
+
+        // the failure drops only the older settings: the full size of the newest ones follows
+        gate.SetResult();
+        await TestData.UntilAsync(() => page.ShowsFullSize, "the full size of the newest change");
+        Assert.Equal(25, page.Settings.Contrast);
+        Assert.False(page.IsLoadingFullSize);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_saved_narrow_strip_of_a_panorama_is_taken_again_as_it_was()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var panorama = Path.Combine(folder, "2024", "2024.07.14 Sommer am See", "Panorama.webp");
+        using (var bitmap = new SkiaSharp.SKBitmap(2400, 200))
+        {
+            bitmap.Erase(new SkiaSharp.SKColor(60, 130, 190));
+            using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Webp, 90);
+            File.WriteAllBytes(panorama, data.ToArray());
+        }
+
+        await LibraryService.ScanAsync();
+        var window = await TestData.WindowAsync();
+        var grid = window.PhotosPage.Grid;
+        await TestData.UntilAsync(() => grid.Photos.Count == 18, "the panorama in the grid");
+        var photo = grid.Photos.Single(each => each.FileName == "Panorama.webp");
+        window.ShowDevelop(photo.Id, grid.Photos);
+        var page = window.DevelopPage;
+        await page.Showing;
+        await page.Rendering;
+
+        // 16 : 9 standing upright: a strip narrower than the smallest frame dragged by hand
+        page.StartCrop();
+        page.CropRatio.SelectedIndex = 5;
+        page.SwapRatio.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        page.EndCrop(apply: true);
+        await page.FlushAsync();
+        var strip = page.Settings;
+        Assert.InRange(strip.CropRight - strip.CropLeft, 0.01, 0.05);
+
+        // the crop opened again and taken without a change keeps the strip, and nothing is written
+        var sidecar = TextOf(PathOf(folder, photo));
+        page.StartCrop();
+        Assert.Equal(strip.CropRight - strip.CropLeft, page.Stage.Crop.Frame.Width, 5);
+        page.EndCrop(apply: true);
+        Assert.Equal(strip, page.Settings);
+        await page.FlushAsync();
+        Assert.Equal(sidecar, TextOf(PathOf(folder, photo)));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Choosing_the_library_that_is_open_keeps_the_photo_view_as_it_is()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        var library = LibraryService.Current!;
+        page.Panel.SliderOf("Belichtung").Value = 0.8;
+        page.Stage.ZoomTo(page.Stage.Scale * 2);
+
+        // the tray or the title bar on the library with the ✓: nothing changes – the zoom and the undo stay, and so does a crop under way
+        Assert.False(await window.OpenLibraryAsync(library.Id));
+        await TestData.SettleAsync();
+        Assert.Same(page, window.CurrentPage);
+        Assert.False(page.Stage.IsFitted);
+        Assert.True(page.UndoButton.IsEnabled);
+        Assert.Equal(0.8, page.Settings.Exposure);
+        page.StartCrop();
+        Assert.False(await window.OpenLibraryAsync(library.Id));
+        await TestData.SettleAsync();
+        Assert.Same(page, window.CurrentPage);
+        Assert.True(page.IsCropping);
+        page.EndCrop(apply: false);
+        Assert.Same(library, LibraryService.Current);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_paste_right_after_a_copy_takes_the_development_copied_last()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        window.ShowPhotos(PhotoScope.All);
+        var photos = window.PhotosPage;
+        var grid = photos.Grid;
+        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        PhotoRecord Photo(string fileName) => grid.Photos.First(each => each.FileName == fileName);
+        var (warm, lake, grey) = (Photo("IMG_2060.JPG"), Photo("IMG_2047.JPG"), Photo("DSC_0830.JPG"));
+        grid.Select(warm.Id);
+        photos.CopyDevelop();
+        await TestData.UntilAsync(() => photos.HasCopiedDevelop, "the warm development copied");
+
+        // the file of the lake is read slowly (a share): a paste asked for meanwhile waits for it and takes the lake's development, not the warm one
+        var reads = new Dictionary<long, TaskCompletionSource>();
+        Pages.PhotosPage.ReadDevelopForTests = async id =>
+        {
+            if (reads.TryGetValue(id, out var gate))
+            {
+                await gate.Task;
+            }
+
+            return await DevelopService.GetAsync(id);
+        };
+        reads[lake.Id] = new TaskCompletionSource();
+        grid.Select(lake.Id);
+        photos.CopyDevelop();
+        var target = Photo("IMG_2041.JPG");
+        grid.Select(target.Id);
+        var paste = photos.PasteDevelopAsync();
+        Assert.False(paste.IsCompleted);
+        Assert.Contains("wird noch gelesen", photos.Message);
+        reads[lake.Id].SetResult();
+        await paste;
+        Assert.Equal(DevelopService.Get(lake.Id).ToneOnly(), DevelopService.Get(target.Id).ToneOnly());
+
+        // two copies finishing the other way round: the one asked for last counts
+        reads[lake.Id] = new TaskCompletionSource();
+        grid.Select(lake.Id);
+        photos.CopyDevelop();
+        grid.Select(grey.Id);
+        photos.CopyDevelop();
+        await TestData.SettleAsync();
+        reads[lake.Id].SetResult();
+        await TestData.SettleAsync();
+        var other = Photo("IMG_2052.JPG");
+        grid.Select(other.Id);
+        await photos.PasteDevelopAsync();
+        Assert.Equal(DevelopService.Get(grey.Id).ToneOnly(), DevelopService.Get(other.Id).ToneOnly());
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Turning_shows_arrows_of_its_own_and_never_the_arrow_of_resetting()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        const string Reset = "restore";
+        static bool IsMirrored(Visual icon) => icon.RenderTransform is Avalonia.Media.ScaleTransform { ScaleX: -1 };
+
+        // the bar above: the arrows round to the right, mirrored to the left; Zurücksetzen keeps its own arrow
+        var turnLeft = page.GetLogicalDescendants().OfType<Button>()
+            .Single(button => AutomationProperties.GetName(button)?.StartsWith("Nach links drehen", StringComparison.Ordinal) == true);
+        var left = Assert.IsType<MatDesktop.MatIcon>(turnLeft.Content);
+        var right = Assert.IsType<MatDesktop.MatIcon>(page.RotateRightButton.Content);
+        Assert.NotEqual(Reset, right.Icon);
+        Assert.Equal((right.Icon, true, false), (left.Icon, IsMirrored(left), IsMirrored(right)));
+        var footer = page.GetLogicalDescendants().OfType<Button>().First(button => button.Content is IconLabel { Text: "Zurücksetzen" });
+        Assert.Equal(Reset, ((IconLabel)footer.Content!).Icon);
+
+        // the group Geometrie: the same arrows beside its own reset
+        IconLabel Turn(string text) => (IconLabel)page.Panel.GetLogicalDescendants().OfType<Button>().First(button => button.Content is IconLabel label && label.Text == text).Content!;
+        Assert.Equal((right.Icon, true), (Turn("Links").Icon, Turn("Links").IsIconMirrored));
+        Assert.Equal((right.Icon, false), (Turn("Rechts").Icon, Turn("Rechts").IsIconMirrored));
+        var groupReset = page.Panel.GetLogicalDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Geometrie zurücksetzen");
+        Assert.Equal(Reset, Assert.IsType<MatDesktop.MatIcon>(groupReset.Content).Icon);
+
+        // the menu of the grid: the same arrows, and "Entwicklung zurücksetzen" its own
+        var menu = window.PhotosPage.Grid.ContextMenu!.Items.OfType<MenuItem>().Where(item => item.Header is string)
+            .ToDictionary(item => (string)item.Header!, item => Assert.IsType<MatDesktop.MatIcon>(item.Icon));
+        Assert.Equal((right.Icon, true), (menu["Nach links drehen"].Icon, IsMirrored(menu["Nach links drehen"])));
+        Assert.Equal((right.Icon, false), (menu["Nach rechts drehen"].Icon, IsMirrored(menu["Nach rechts drehen"])));
+        Assert.Equal(Reset, menu["Entwicklung zurücksetzen"].Icon);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    /// <summary>Holds the writes of the open library (a slow NAS): every change waits until <c>Release</c> is set; <c>Held</c> ends after that.</summary>
+    private static (TaskCompletionSource Release, Task Held) HoldWrites()
+    {
+        var release = new TaskCompletionSource();
+        var held = LibraryService.Session!.ChangeOneByOneAsync(async () =>
+        {
+            await release.Task;
+            return true;
+        }, CancellationToken.None);
+        return (release, held);
+    }
+
     /// <summary>A picture of that many pixels (its content does not matter).</summary>
     private static WriteableBitmap Picture(int width, int height) =>
         new(new PixelSize(width, height), new Vector(96, 96), Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);

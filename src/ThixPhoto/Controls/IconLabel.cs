@@ -9,7 +9,7 @@ namespace ThixPhoto.Controls;
 /// <summary>
 /// Icon and text side by side: the content of most buttons ("Öffnen", "Pfad kopieren" ...). <see cref="Icon"/> is the name of
 /// an icon of MatDesktop's sprite (DESK-09). <see cref="IsIconFilled"/> fills it (a chosen favourite, a pinned entry):
-/// MatIcon.IsFilled, the same geometry. <see cref="IsIconMirrored"/> shows it mirrored (the arrow round to the left turns to the right).
+/// MatIcon.IsFilled, the same geometry. <see cref="IsIconMirrored"/> shows it mirrored (the arrows round to the right turn to the left).
 /// <see cref="IsTextVisible"/> false leaves the icon alone; the button's tool tip then names it.
 /// </summary>
 public sealed class IconLabel : StackPanel

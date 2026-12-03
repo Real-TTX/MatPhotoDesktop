@@ -215,9 +215,9 @@ internal sealed class DevelopPanel : StackPanel
             }
         };
         geometry.ResetRequested += (_, _) => Change(geometry.Reset(_settings));
-        // the arrow round (not the arrows of undo and redo); the crop turns with the photo
-        var left = new Button { Content = new IconLabel { Icon = Ui.TurnIconName, Text = "Links" } };
-        var right = new Button { Content = new IconLabel { Icon = Ui.TurnIconName, Text = "Rechts", IsIconMirrored = true } };
+        // the arrows round (not the arrow of the group's reset, not the arrows of undo and redo); the crop turns with the photo
+        var left = new Button { Content = new IconLabel { Icon = Ui.TurnIconName, Text = "Links", IsIconMirrored = true } };
+        var right = new Button { Content = new IconLabel { Icon = Ui.TurnIconName, Text = "Rechts" } };
         ToolTip.SetTip(left, $"Um 90° nach links drehen ({Ui.CommandKey.Name}+←)");
         ToolTip.SetTip(right, $"Um 90° nach rechts drehen ({Ui.CommandKey.Name}+→)");
         left.Click += (_, _) => Change(_settings.Turned(-1));

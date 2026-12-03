@@ -215,20 +215,25 @@ public partial class MainWindow : MatWindow
 
     /// <summary>
     /// Opens another library (the title bar, the tray, the libraries, the form of a new one); the photo view first drops a crop that was not taken and writes what
-    /// is pending – into the library it belongs to – and then goes: its photo and filmstrip are the library's before.
+    /// is pending – into the library it belongs to – and then goes: its photo and filmstrip are the library's before. The library that is open already, as it is,
+    /// changes nothing: the photo view stays with its crop, zoom and undo (false).
     /// </summary>
-    public async Task OpenLibraryAsync(Guid id)
+    public async Task<bool> OpenLibraryAsync(Guid id)
     {
-        if (_develop.IsValueCreated)
+        // the same check as LibraryService.OpenAsync's: an edited definition of the open library opens it anew
+        var changes = LibraryService.Current is not { } open || open != LibraryService.Find(id);
+        if (changes && _develop.IsValueCreated)
         {
             await _develop.Value.LeaveAsync();
         }
 
         await LibraryService.OpenAsync(id);
-        if (_develop.IsValueCreated)
+        if (changes && _develop.IsValueCreated)
         {
             LeavePhotoView(_develop.Value);
         }
+
+        return changes;
     }
 
     /// <summary>Tray, second start, Dock: show the window in front.</summary>
@@ -649,8 +654,11 @@ public partial class MainWindow : MatWindow
             };
             item.Click += async (_, _) =>
             {
-                await OpenLibraryAsync(id);
-                ShowPhotos(PhotoScope.All);
+                // the library that is open already keeps the photo view as it is
+                if (await OpenLibraryAsync(id) || PageHost.Content is not Pages.DevelopPage)
+                {
+                    ShowPhotos(PhotoScope.All);
+                }
             };
             menu.Items.Add(item);
         }
