@@ -182,7 +182,8 @@ public sealed class UpgradeTests : IDisposable
         Assert.NotEqual(develop.Stamp(), (develop with { ColorNoiseReduction = 30 }).Stamp());
         Assert.NotEqual((develop with { Grain = 10 }).Stamp(), (before with { Grain = 10 }).Stamp());
 
-        using var noisy = Noise(64, 48);
+        // big enough for the radius of the colour noise reduction (it scales with the size of the picture)
+        using var noisy = Noise(800, 600);
         using var reduced = DevelopEngine.Render(noisy, develop);
         using var sharpened = DevelopEngine.Render(noisy, before);
         Assert.NotEqual(reduced.Bytes, sharpened.Bytes);
