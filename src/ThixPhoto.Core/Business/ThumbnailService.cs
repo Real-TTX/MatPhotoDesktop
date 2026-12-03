@@ -13,6 +13,12 @@ public static class ThumbnailService
 {
     private const int MaxPreviewFiles = 1500;
 
+    /// <summary>
+    /// Raised when the engine draws a development differently only at the size of a preview, so this computer's previews of developed photos are made again
+    /// (2: sharpening on the padded blur leaves no light line at the edges; a thumbnail's radius never drew one).
+    /// </summary>
+    private const string PreviewRevision = "p2";
+
     private static readonly SemaphoreSlim Gate = new(Math.Clamp(Environment.ProcessorCount - 2, 2, 6));
     private static readonly Lock BaseGate = new();
     private static readonly LinkedList<(string Key, SKBitmap Bitmap)> Bases = new();
@@ -81,6 +87,28 @@ public static class ThumbnailService
         return bitmap;
     }
 
+    /// <summary>
+    /// The size of the photo at full resolution, upright (its orientation applied): what 100 % shows and what the ratio of a crop is measured in. Read from the
+    /// file's header (a RAW: its sensor) and turned like the decoded picture; the index learns it when it did not know it (a WebP, a GIF, a scan without EXIF)
+    /// or knew it wrongly (EXIF an editor left behind).
+    /// </summary>
+    public static async Task<(int Width, int Height)> GetPixelSizeAsync(PhotoRecord photo, CancellationToken cancellationToken = default)
+    {
+        var session = LibraryService.RequireSession();
+        var picture = await GetBaseAsync(photo, cancellationToken);
+        var path = await session.Source.GetOriginalAsync(photo, cancellationToken);
+        var stored = await Task.Run(() => ImageDecoder.ReadStoredSize(path), cancellationToken);
+        (int Width, int Height) size = stored is not { } file ? (picture.Width, picture.Height)
+            : file.Width < file.Height == picture.Width < picture.Height ? file
+            : (file.Height, file.Width);
+        if (size != (photo.Width, photo.Height))
+        {
+            session.Store.UpdateSize(photo.Id, size.Width, size.Height);
+        }
+
+        return size;
+    }
+
     /// <summary>Forgets what is cached in memory (another library, tests).</summary>
     public static void ClearMemory()
     {
@@ -104,7 +132,8 @@ public static class ThumbnailService
         }
 
         var cache = shared ? session.Source.CacheDirectory : Path.Combine(AppPaths.LibraryDirectory(session.Library.Id), "previews");
-        var key = ThumbnailCache.Key(photo.Path, photo.Size, photo.Modified, photo.EditStamp, edge);
+        var stamp = shared || photo.EditStamp.Length == 0 ? photo.EditStamp : photo.EditStamp + "|" + PreviewRevision;
+        var key = ThumbnailCache.Key(photo.Path, photo.Size, photo.Modified, stamp, edge);
         if (ThumbnailCache.Read(cache, key) is { } cached)
         {
             return cached;

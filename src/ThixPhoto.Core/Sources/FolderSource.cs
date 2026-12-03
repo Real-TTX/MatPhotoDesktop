@@ -90,10 +90,12 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     {
         var root = RootOrThrow;
         var known = store.FileStates();
+        var developOutdated = store.DevelopOutdated;
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var folders = new List<string>();
         var toIndex = new List<string>();
         var sidecarOnly = new List<(long Id, string Path)>();
+        var readAgain = new List<(long Id, string Path)>();
         var failed = 0;
 
         var pending = new Stack<string>();
@@ -145,6 +147,10 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                 {
                     sidecarOnly.Add((state.Id, libraryPath));
                 }
+                else if (developOutdated && sidecar != 0)
+                {
+                    readAgain.Add((state.Id, libraryPath));
+                }
             }
 
             progress?.Report(new WorkProgress(0, 0, relative));
@@ -181,9 +187,31 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             store.UpdateMarks([.. sidecarOnly.Select(item => ReadMarksOf(root, item.Id, item.Path))]);
         }
 
+        // the sidecars an older ThixPhoto read: only a development that reads differently now changes (the rest keeps the time of its last change)
+        var readDifferently = 0;
+        done = 0;
+        foreach (var batch in readAgain.Chunk(BatchSize))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var changed = batch.Select(item => ReadMarksOf(root, item.Id, item.Path)).Where(item => item.Develop != store.DevelopOf(item.Id)).ToList();
+            if (changed.Count > 0)
+            {
+                store.UpdateMarks(changed);
+                readDifferently += changed.Count;
+            }
+
+            done += batch.Length;
+            progress?.Report(new WorkProgress(done, readAgain.Count, batch[^1].Path));
+        }
+
+        if (developOutdated)
+        {
+            store.DevelopRead();
+        }
+
         store.ReplaceFolders(folders);
         store.SetState("last-scan", AppClock.Now.ToString("O", CultureInfo.InvariantCulture));
-        return new ScanResult(added, toIndex.Count - added + sidecarOnly.Count, removed.Count, failed, seen.Count);
+        return new ScanResult(added, toIndex.Count - added + sidecarOnly.Count + readDifferently, removed.Count, failed, seen.Count);
     }
 
     /// <summary>Reads one file of the library: its metadata, its sidecar (or the marks it carries itself). Null when it cannot be read.</summary>
@@ -345,14 +373,15 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         XmpSidecar.Read(LibraryLayout.ToLocal(RootOrThrow, photo.Path)) ?? new SidecarContent(photo.Marks, DevelopSettings.Default), cancellationToken);
 
     public Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
-        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings Develop)> changes, CancellationToken cancellationToken) => Task.Run(() =>
+        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings? Develop)> changes, CancellationToken cancellationToken) => Task.Run(() =>
     {
         EnsureWritable();
         var root = RootOrThrow;
         var written = new List<(long, PhotoMarks, DevelopSettings, long)>();
-        foreach (var (photo, marks, develop) in changes)
+        foreach (var (photo, marks, change) in changes)
         {
             var local = LibraryLayout.ToLocal(root, photo.Path);
+            var develop = change ?? XmpSidecar.Read(local)?.Develop ?? DevelopSettings.Default;
             XmpSidecar.Write(local, marks, develop);
             written.Add((photo.Id, marks, develop, SidecarStamp(local)));
         }

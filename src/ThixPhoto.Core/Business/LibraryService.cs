@@ -390,15 +390,19 @@ public static class LibraryService
         return true;
     }
 
-    /// <summary>The loop of an open library: the first scan, then the journals of other computers, then a full scan now and then.</summary>
+    /// <summary>
+    /// The loop of an open library: the first scan (also without <see cref="AppSettings.ScanOnStart"/> when the index was never read or an older ThixPhoto read
+    /// its developments), then the journals of other computers, then a full scan now and then.
+    /// </summary>
     private static async Task WatchAsync(LibrarySession session)
     {
         var lastFullScan = DateTimeOffset.MinValue;
         try
         {
-            if (SettingsService.Get().ScanOnStart || session.Store.GetState("last-scan") is null)
+            var developOutdated = session.Store.DevelopOutdated;
+            if (SettingsService.Get().ScanOnStart || developOutdated || session.Store.GetState("last-scan") is null)
             {
-                await TryScanAsync(onlyIfNeverScanned: !SettingsService.Get().ScanOnStart);
+                await TryScanAsync(onlyIfNeverScanned: !SettingsService.Get().ScanOnStart && !developOutdated);
             }
 
             lastFullScan = AppClock.UtcNow;

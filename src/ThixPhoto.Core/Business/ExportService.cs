@@ -66,7 +66,8 @@ public static class ExportService
 
     /// <summary>
     /// Kopie im Album speichern: the photo as developed, at its full size, as a JPEG beside the original in its album ("IMG_2047 (bearbeitet).jpg") – a new photo of
-    /// the library (with the date, camera and place of the original) for programs that do not read the development. The original and its development stay.
+    /// the library (with the date, camera and place of the original, and its stars, colour, keywords, title, description, author and copyright; not its flag) for
+    /// programs that do not read the development. The original and its development stay.
     /// </summary>
     public static async Task<PhotoRecord> SaveCopyAsync(long id, CancellationToken cancellationToken = default)
     {
@@ -90,7 +91,11 @@ public static class ExportService
             await File.WriteAllBytesAsync(file, bytes, cancellationToken);
             var path = await session.Source.ImportFileAsync(session.Store, file, photo.AlbumPath, move: true, cancellationToken);
             LibraryService.RaiseChanged();
-            return session.Store.FindByPath(path) ?? throw new BusinessException("Die Kopie ist gespeichert, aber noch nicht im Verzeichnis – lies die Bibliothek neu ein.");
+            var copy = session.Store.FindByPath(path) ?? throw new BusinessException("Die Kopie ist gespeichert, aber noch nicht im Verzeichnis – lies die Bibliothek neu ein.");
+
+            // the copy is found like the original (stars, keywords, title …); a favourite or a rejected photo stays one photo
+            await CatalogService.ChangeMarksAsync([copy.Id], _ => photo.Marks with { Flag = PhotoFlag.None }, cancellationToken);
+            return session.Store.Find(copy.Id) ?? copy;
         }
         finally
         {

@@ -44,6 +44,9 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
     public bool CanWrite { get; set; } = true;
 
+    /// <summary>False: a MatPhoto older than the tools beyond Lightroom's basic panel – it ignores what it does not know and keeps the rest.</summary>
+    public bool KnowsEveryTool { get; set; } = true;
+
     public MatPhotoMediaDto Media(string id)
     {
         lock (_gate)
@@ -122,6 +125,15 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                 case ["media", var id, "develop"]:
                 {
                     var develop = JsonSerializer.Deserialize<DevelopSettings>(body!, Json)!;
+                    if (!KnowsEveryTool)
+                    {
+                        develop = develop with
+                        {
+                            Enhance = 0, Texture = 0, Sky = 0, GoldenHour = 0, Foliage = 0, Glow = 0, ShadowHue = 0, ShadowSaturation = 0, HighlightHue = 0,
+                            HighlightSaturation = 0, ToningBalance = 0, Grain = 0, NoiseReduction = 0, ColorNoiseReduction = 0,
+                        };
+                    }
+
                     return Ok(Store(_media[id] with { Develop = develop, Version = Guid.NewGuid().ToString("N") }));
                 }
 

@@ -134,7 +134,23 @@ public sealed record DevelopSettings
         CropBottom = CropBottom,
     };
 
-    /// <summary>A short fingerprint of the settings (empty for the default); thumbnails of a developed photo are kept per fingerprint.</summary>
+    /// <summary>
+    /// Lightroom's colour noise reduction of raw data: Lightroom and Camera Raw write <c>crs:ColorNoiseReduction="25"</c> into the sidecar of every RAW they saw.
+    /// </summary>
+    public const double AdobeRawColorNoiseReduction = 25;
+
+    /// <summary>
+    /// The revision of the engine's blur, part of the stamp of every development that uses a tool comparing with a blur (2: the blur goes on with the photo's
+    /// edge pixels; before, it faded at the edges and clarity and dehaze drew a light frame into the thumbnails).
+    /// </summary>
+    private const string BlurRevision = "blur2";
+
+    /// <summary>
+    /// A short fingerprint of the settings (empty for the default); thumbnails of a developed photo are kept per fingerprint. The stamps (and thumbnails) of photos
+    /// developed before stay where the picture stays: the tools that came later count only when one is used – a colour noise reduction of
+    /// <see cref="AdobeRawColorNoiseReduction"/> alone does not count (Lightroom's RAWs keep the stamp they had before ThixPhoto read it; it is still developed)
+    /// – and the tools that compare with a blur add <see cref="BlurRevision"/> (sharpening does not: its radius at the size of a thumbnail drew no frame).
+    /// </summary>
     public string Stamp()
     {
         if (IsDefault)
@@ -144,11 +160,16 @@ public sealed record DevelopSettings
 
         var text = string.Join('|', Exposure, Contrast, Highlights, Shadows, Whites, Blacks, Temperature, Tint, Vibrance, Saturation, Clarity, Dehaze,
             Sharpness, Vignette, Grayscale, Rotation, FlipHorizontal, Angle, CropLeft, CropTop, CropRight, CropBottom);
-        if (HasCreativeTone || ShadowHue != 0 || HighlightHue != 0 || ToningBalance != 0)
+        var colourNoise = ColorNoiseReduction == AdobeRawColorNoiseReduction ? 0 : ColorNoiseReduction;
+        if ((this with { ColorNoiseReduction = colourNoise }).HasCreativeTone || ShadowHue != 0 || HighlightHue != 0 || ToningBalance != 0)
         {
-            // only then: the stamps (and thumbnails) of photos developed before these tools stay as they were
             text += "|" + string.Join('|', Enhance, Texture, Sky, GoldenHour, Foliage, Glow, ShadowHue, ShadowSaturation, HighlightHue, HighlightSaturation,
                 ToningBalance, Grain, NoiseReduction, ColorNoiseReduction);
+        }
+
+        if (Clarity != 0 || Dehaze != 0 || Texture != 0 || Glow != 0 || NoiseReduction != 0 || colourNoise != 0)
+        {
+            text += "|" + BlurRevision;
         }
 
         var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text));

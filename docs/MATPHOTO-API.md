@@ -102,6 +102,11 @@ with its new `albumPath`.
 | `POST libraries/{lib}/trash/empty` `{}` | 200 |
 | `POST libraries/{lib}/media` multipart: `albumPath`, `modified` (ISO), `file` | the new Media (the import) |
 
+A change of marks sends only `marks` (the development stays as MatPhoto has it); `develop` follows only when it differs from the
+`develop` of the answer to `marks`. ThixPhoto keeps what the answers say. When MatPhoto kept less of a development than it was sent
+(a version that does not know a tool yet), ThixPhoto says "Bitte MatPhoto aktualisieren"; the crop and the straightening are sent
+rounded to five decimals, as MatPhoto keeps them.
+
 ## Collections
 
 | Request | Response |

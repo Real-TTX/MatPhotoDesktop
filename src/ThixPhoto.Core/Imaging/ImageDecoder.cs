@@ -9,7 +9,8 @@ namespace ThixPhoto.Core.Imaging;
 /// <summary>
 /// Reads a photo into a bitmap: upright (the EXIF orientation applied), in sRGB, opaque (transparency onto white), RGBA with 8 bits per channel. JPEG, PNG,
 /// WebP, GIF and BMP are read by SkiaSharp (fast, a JPEG decoded smaller right away); HEIC, AVIF, TIFF, JPEG XL and every camera RAW by ImageMagick
-/// (Magick.NET). A RAW shows the JPEG the camera put into it (its colours, fast), like MatPhoto; only when it has none the sensor data is developed.
+/// (Magick.NET). A RAW shows the JPEG the camera put into it (its colours, fast), like MatPhoto; the sensor data is developed when it has none that is large
+/// enough – at full size, when it has none of about the sensor's size.
 /// </summary>
 public static class ImageDecoder
 {
@@ -62,6 +63,46 @@ public static class ImageDecoder
         catch (Exception ex) when (ex is MagickException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
             throw new ImageDecodeException($"{Path.GetFileName(path)} kann nicht gelesen werden: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
+    /// The size the file stores its picture in – as the pixels lie in the file, before its orientation (a RAW: its sensor) – read from the header without
+    /// decoding; null when it cannot be read.
+    /// </summary>
+    public static (int Width, int Height)? ReadStoredSize(string path)
+    {
+        var format = MediaFormats.Of(path);
+        if (format is null || format.Kind == MediaKind.Video)
+        {
+            return null;
+        }
+
+        try
+        {
+            if (format.SkiaDecodes)
+            {
+                using var codec = SKCodec.Create(path);
+                if (codec is not null)
+                {
+                    return (codec.Info.Width, codec.Info.Height);
+                }
+            }
+
+            if (!MagickSupport.IsAvailable)
+            {
+                return null;
+            }
+
+            var settings = RawFormats.TryGetValue(Path.GetExtension(path), out var raw)
+                ? new MagickReadSettings { Format = raw }
+                : new MagickReadSettings { FrameIndex = 0, FrameCount = 1 };
+            var info = new MagickImageInfo(path, settings);
+            return info.Width > 0 && info.Height > 0 ? ((int)info.Width, (int)info.Height) : null;
+        }
+        catch (Exception ex) when (ex is MagickException or IOException or UnauthorizedAccessException)
+        {
+            return null;
         }
     }
 
@@ -176,17 +217,20 @@ public static class ImageDecoder
         return image;
     }
 
-    /// <summary>A RAW: the largest JPEG the camera put into the file (turned by the file's orientation), else the developed sensor data.</summary>
+    /// <summary>
+    /// A RAW: the largest JPEG the camera put into the file (turned by the file's orientation) when it is large enough (<see cref="EmbeddedIsEnough"/>), else the
+    /// developed sensor data – the full size develops the sensor data unless the camera put a JPEG of about the sensor's size into the file.
+    /// </summary>
     private static MagickImage ReadRaw(byte[] data, MagickFormat format, int maxEdge, int orientation)
     {
+        var sensorEdge = maxEdge > 0 ? 0 : SensorEdge(data, format);
         var embedded = new MagickReadSettings { Format = format };
         embedded.SetDefines(new ImageMagick.Formats.DngReadDefines { ReadThumbnails = true });
         try
         {
             using var thumbnails = new MagickImageCollection(data, embedded);
             var largest = thumbnails.OrderByDescending(thumbnail => (long)thumbnail.Width * thumbnail.Height).FirstOrDefault();
-            var needed = maxEdge > 0 ? Math.Min(maxEdge, 1600) : 1600;
-            if (largest is not null && Math.Max(largest.Width, largest.Height) >= needed)
+            if (largest is not null && EmbeddedIsEnough(Math.Max(largest.Width, largest.Height), maxEdge, sensorEdge))
             {
                 var picture = (MagickImage)largest.Clone();
                 if (picture.Orientation is Orientation.Undefined or Orientation.TopLeft && orientation is >= 2 and <= 8)
@@ -208,6 +252,30 @@ public static class ImageDecoder
         var image = new MagickImage(data, developed);
         image.AutoOrient();
         return image;
+    }
+
+    /// <summary>
+    /// Whether the camera's JPEG in a RAW (its long edge) will do: a picture of at most <paramref name="maxEdge"/> needs that much (1600 at most, the camera's
+    /// colours are worth more than a few pixels); the full size (0) needs at least 90 % of the sensor's long edge – many cameras put only a small JPEG into the
+    /// file (1616 pixels into a 6000 pixel RAW) – or 1600 when the sensor's size is not known (<paramref name="sensorEdge"/> 0).
+    /// </summary>
+    internal static bool EmbeddedIsEnough(uint longEdge, int maxEdge, uint sensorEdge) =>
+        maxEdge > 0 ? longEdge >= Math.Min(maxEdge, 1600)
+        : sensorEdge > 0 ? longEdge >= sensorEdge * 0.9
+        : longEdge >= 1600;
+
+    /// <summary>The long edge of a RAW's sensor data (read from its header; 0 when LibRaw cannot tell).</summary>
+    private static uint SensorEdge(byte[] data, MagickFormat format)
+    {
+        try
+        {
+            var info = new MagickImageInfo(data, new MagickReadSettings { Format = format });
+            return Math.Max(info.Width, info.Height);
+        }
+        catch (MagickException)
+        {
+            return 0;
+        }
     }
 
     /// <summary>A transparent picture onto white.</summary>

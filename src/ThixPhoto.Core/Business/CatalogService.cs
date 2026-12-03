@@ -125,7 +125,10 @@ public static class CatalogService
         }, cancellationToken);
     }
 
-    /// <summary>Changes the marks of photos: written into the library (sidecars, MatPhoto), then into the index.</summary>
+    /// <summary>
+    /// Changes the marks of photos: written into the library (sidecars, MatPhoto), then into the index. The development is not sent: it stays as the library
+    /// has it (the index may know less of it).
+    /// </summary>
     public static async Task ChangeMarksAsync(IReadOnlyCollection<long> ids, Func<PhotoMarks, PhotoMarks> change, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
@@ -134,7 +137,7 @@ public static class CatalogService
         {
             var photos = session.Store.FindMany(ids);
             var changes = photos
-                .Select(photo => (Photo: photo, Marks: change(photo.Marks), Develop: session.Store.DevelopOf(photo.Id)))
+                .Select(photo => (Photo: photo, Marks: change(photo.Marks), Develop: (DevelopSettings?)null))
                 .Where(item => !item.Marks.Equals(item.Photo.Marks))
                 .ToList();
             if (changes.Count == 0)

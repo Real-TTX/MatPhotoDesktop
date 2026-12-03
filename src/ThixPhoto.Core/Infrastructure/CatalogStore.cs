@@ -19,7 +19,10 @@ internal sealed record FileState(long Id, long Size, long Modified, long Sidecar
 /// </summary>
 internal sealed class CatalogStore : IDisposable
 {
-    private const int SchemaVersion = 1;
+    /// <summary>2: the developments are read with Struktur, Farbstimmung, Korn and Rauschen, and the stamps know the engine's blur revision.</summary>
+    private const int SchemaVersion = 2;
+
+    private const string DevelopOutdatedKey = "develop-outdated";
 
     private const string PhotoColumns = """
         Id, Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber, ExposureTime, Iso,
@@ -207,6 +210,21 @@ internal sealed class CatalogStore : IDisposable
             command.CommandText = "SELECT Develop FROM Photo WHERE Id = $id";
             command.Parameters.AddWithValue("$id", id);
             return command.ExecuteScalar() is string json ? Deserialize<DevelopSettings>(json) ?? DevelopSettings.Default : DevelopSettings.Default;
+        }
+    }
+
+    /// <summary>The size of a photo as its pixels are, upright (the metadata did not say it, or said it wrongly).</summary>
+    public void UpdateSize(long id, int width, int height)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "UPDATE Photo SET Width = $width, Height = $height, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2 WHERE Id = $id";
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$width", width);
+            command.Parameters.AddWithValue("$height", height);
+            command.Parameters.AddWithValue("$now", Now());
+            command.ExecuteNonQuery();
         }
     }
 
@@ -543,6 +561,24 @@ internal sealed class CatalogStore : IDisposable
         }
     }
 
+    /// <summary>
+    /// The developments in the index were read by an older ThixPhoto that read less of a sidecar (Struktur, Farbstimmung, Korn and Rauschen were other
+    /// programs' then): the next scan reads every sidecar again and then calls <see cref="DevelopRead"/>.
+    /// </summary>
+    public bool DevelopOutdated => GetState(DevelopOutdatedKey) is not null;
+
+    /// <summary>A scan read the development of every photo as this ThixPhoto reads it.</summary>
+    public void DevelopRead()
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "DELETE FROM State WHERE Key = $key";
+            command.Parameters.AddWithValue("$key", DevelopOutdatedKey);
+            command.ExecuteNonQuery();
+        }
+    }
+
     // ---- Vectors of the search by meaning (AiService) ---------------------------------------------------------------
 
     /// <summary>The vectors of one model: photo id → the hash of the text they were made from, the vector.</summary>
@@ -613,6 +649,8 @@ internal sealed class CatalogStore : IDisposable
     private void CreateSchema()
     {
         using var command = _connection.CreateCommand();
+        command.CommandText = "PRAGMA user_version";
+        var version = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
         command.CommandText = $"""
             PRAGMA journal_mode = WAL;
             PRAGMA busy_timeout = 10000;
@@ -678,9 +716,52 @@ internal sealed class CatalogStore : IDisposable
                 TextHash TEXT NOT NULL,
                 Vector BLOB NOT NULL
             );
-            PRAGMA user_version = {SchemaVersion};
             """;
         command.ExecuteNonQuery();
+        if (version is > 0 and < SchemaVersion)
+        {
+            Upgrade();
+        }
+
+        command.CommandText = $"PRAGMA user_version = {SchemaVersion}";
+        command.ExecuteNonQuery();
+    }
+
+    /// <summary>
+    /// An index of an older ThixPhoto: the stamps of its developments are made again (the blur revision), and the next scan reads every sidecar again
+    /// (<see cref="DevelopOutdated"/>) – its developments lack what that ThixPhoto did not read.
+    /// </summary>
+    private void Upgrade()
+    {
+        var stamps = new List<(long Id, string Stamp)>();
+        using (var select = _connection.CreateCommand())
+        {
+            select.CommandText = "SELECT Id, Develop FROM Photo WHERE Develop IS NOT NULL";
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                stamps.Add((reader.GetInt64(0), (Deserialize<DevelopSettings>(reader.GetString(1)) ?? DevelopSettings.Default).Stamp()));
+            }
+        }
+
+        using var transaction = _connection.BeginTransaction();
+        using var command = _connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "UPDATE Photo SET EditStamp = $stamp WHERE Id = $id";
+        var id = command.Parameters.Add("$id", SqliteType.Integer);
+        var stamp = command.Parameters.Add("$stamp", SqliteType.Text);
+        foreach (var photo in stamps)
+        {
+            id.Value = photo.Id;
+            stamp.Value = photo.Stamp;
+            command.ExecuteNonQuery();
+        }
+
+        command.CommandText = "INSERT INTO State (Key, Value) VALUES ($key, '1') ON CONFLICT (Key) DO NOTHING";
+        command.Parameters.Clear();
+        command.Parameters.AddWithValue("$key", DevelopOutdatedKey);
+        command.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     private static void SetMarks(Dictionary<string, SqliteParameter> parameters, PhotoMarks marks)

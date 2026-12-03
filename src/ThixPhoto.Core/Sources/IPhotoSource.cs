@@ -39,9 +39,12 @@ internal interface IPhotoSource : IDisposable
     /// <summary>The marks and the development of a photo as the source has them now.</summary>
     Task<SidecarContent> ReadMarksAsync(PhotoRecord photo, CancellationToken cancellationToken);
 
-    /// <summary>Writes the marks and the development of photos (sidecars or the server); returns what the index should remember (sidecar times).</summary>
+    /// <summary>
+    /// Writes the marks and the development of photos (sidecars or the server); a development of null stays as the library has it (a change of marks only).
+    /// Returns what the index should remember: the marks and the development as the library keeps them now, the sidecar times.
+    /// </summary>
     Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
-        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings Develop)> changes, CancellationToken cancellationToken);
+        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings? Develop)> changes, CancellationToken cancellationToken);
 
     Task CreateAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken);
 

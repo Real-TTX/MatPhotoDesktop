@@ -43,14 +43,19 @@ public static class DevelopService
             CropBottom = 1,
         }, cancellationToken);
 
+    /// <summary>
+    /// Changes the development of photos: written into the library (sidecars, MatPhoto), then into the index – as the library stored it. A MatPhoto that kept
+    /// less than it was sent (a version that does not know a tool yet) is a <see cref="BusinessException"/>; the index then says what MatPhoto has.
+    /// </summary>
     public static async Task ChangeAsync(IReadOnlyCollection<long> ids, Func<DevelopSettings, DevelopSettings> change, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
+        var incomplete = false;
         var changed = await session.ChangeOneByOneAsync(async () =>
         {
             var photos = session.Store.FindMany(ids);
-            var changes = new List<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings Develop)>();
+            var changes = new List<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings? Develop)>();
             foreach (var photo in photos)
             {
                 if (photo.Kind == MediaKind.Video)
@@ -73,11 +78,19 @@ public static class DevelopService
 
             var written = await session.Source.WriteMarksAsync(changes, cancellationToken);
             session.Store.UpdateMarks(written);
+            var sent = changes.ToDictionary(item => item.Photo.Id, item => item.Develop);
+            incomplete = written.Any(item => sent.TryGetValue(item.Id, out var develop) && Validate(item.Develop) != develop);
             return true;
         }, cancellationToken);
         if (changed)
         {
             LibraryService.RaiseChanged();
+        }
+
+        if (incomplete)
+        {
+            throw new BusinessException("MatPhoto hat die Entwicklung nicht vollständig gespeichert – diese MatPhoto-Version kennt noch nicht jedes Werkzeug "
+                + "(Verstärken, Struktur, Himmel, Farbstimmung …). Bitte MatPhoto aktualisieren.");
         }
     }
 
@@ -113,12 +126,15 @@ public static class DevelopService
         }, cancellationToken);
     }
 
-    /// <summary>The settings within their ranges (a broken sidecar, a value of a newer program).</summary>
+    /// <summary>
+    /// The settings within their ranges (a broken sidecar, a value of a newer program) and rounded as the sidecar and MatPhoto keep them: the sliders whole
+    /// numbers, the exposure in hundredths, the straightening and the crop to five decimals – so the index says what the file says.
+    /// </summary>
     public static DevelopSettings Validate(DevelopSettings settings)
     {
         static double Clamp(double value, double min, double max) => double.IsFinite(value) ? Math.Clamp(value, min, max) : 0;
-        var left = Clamp(settings.CropLeft, 0, 0.99);
-        var top = Clamp(settings.CropTop, 0, 0.99);
+        var left = Math.Round(Clamp(settings.CropLeft, 0, 0.99), 5);
+        var top = Math.Round(Clamp(settings.CropTop, 0, 0.99), 5);
         return settings with
         {
             Exposure = Math.Round(Clamp(settings.Exposure, -5, 5), 2),
@@ -150,11 +166,11 @@ public static class DevelopService
             NoiseReduction = Math.Round(Clamp(settings.NoiseReduction, 0, 100)),
             ColorNoiseReduction = Math.Round(Clamp(settings.ColorNoiseReduction, 0, 100)),
             Rotation = ((settings.Rotation % 4) + 4) % 4,
-            Angle = Math.Round(Clamp(settings.Angle, -45, 45), 2),
+            Angle = Math.Round(Clamp(settings.Angle, -45, 45), 5),
             CropLeft = left,
             CropTop = top,
-            CropRight = Clamp(settings.CropRight, left + 0.01, 1),
-            CropBottom = Clamp(settings.CropBottom, top + 0.01, 1),
+            CropRight = Math.Round(Clamp(settings.CropRight, left + 0.01, 1), 5),
+            CropBottom = Math.Round(Clamp(settings.CropBottom, top + 0.01, 1), 5),
         };
     }
 }

@@ -83,6 +83,9 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         store.ReplaceFolders(albums.Select(album => album.Path));
         store.SetState(RevisionKey, revision.ToString(CultureInfo.InvariantCulture));
         store.SetState("last-scan", AppClock.Now.ToString("O", CultureInfo.InvariantCulture));
+
+        // every record came again with the development MatPhoto has
+        store.DevelopRead();
         return new ScanResult(added, changed, removed.Count, 0, seen.Count);
     }
 
@@ -128,16 +131,24 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     public Task<SidecarContent> ReadMarksAsync(PhotoRecord photo, CancellationToken cancellationToken) =>
         Task.FromResult(new SidecarContent(photo.Marks, DevelopSettings.Default));
 
+    /// <summary>
+    /// Puts the marks, and the development when it is given and differs from MatPhoto's; the index remembers what MatPhoto stored (a MatPhoto that does not know a
+    /// tool yet keeps less than it was sent).
+    /// </summary>
     public async Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
-        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings Develop)> changes, CancellationToken cancellationToken)
+        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings? Develop)> changes, CancellationToken cancellationToken)
     {
         EnsureWritable();
         var written = new List<(long, PhotoMarks, DevelopSettings, long)>();
         foreach (var (photo, marks, develop) in changes)
         {
             var result = await _client.PutMarksAsync(RemoteId, photo.RemoteId!, marks, cancellationToken);
-            result = await _client.PutDevelopAsync(RemoteId, photo.RemoteId!, develop, cancellationToken);
-            written.Add((photo.Id, marks, develop, VersionStamp(result.Version)));
+            if (develop is not null && develop != (result.Develop ?? DevelopSettings.Default))
+            {
+                result = await _client.PutDevelopAsync(RemoteId, photo.RemoteId!, develop, cancellationToken);
+            }
+
+            written.Add((photo.Id, result.Marks?.ToMarks() ?? marks, result.Develop ?? DevelopSettings.Default, VersionStamp(result.Version)));
         }
 
         return written;
