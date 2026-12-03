@@ -111,6 +111,15 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         }
     }
 
+    /// <summary>Another device moves a photo into another album (it keeps its id on the server).</summary>
+    public void MoveFromElsewhere(string id, string albumPath)
+    {
+        lock (_gate)
+        {
+            Store(_media[id] with { AlbumPath = albumPath, Version = Guid.NewGuid().ToString("N") });
+        }
+    }
+
     /// <summary>
     /// The server renders a photo anew (its engine changed): the photo gets a new version of its pictures and is in the change feed, its development stays.
     /// </summary>

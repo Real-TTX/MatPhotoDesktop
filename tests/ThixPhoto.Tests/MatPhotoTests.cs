@@ -66,6 +66,26 @@ public sealed class MatPhotoTests : IDisposable
     }
 
     [Fact]
+    public async Task A_photo_changed_or_moved_elsewhere_keeps_its_id_in_the_index()
+    {
+        // the photo view and the grid hold the ids: a change that comes through the change feed must not give the photo a new one
+        await OpenAsync();
+        var rated = TestData.Photo("P1050101.JPG");
+        var moved = TestData.Photo("IMG_2047.JPG");
+
+        _server.ChangeFromElsewhere("3", 5);
+        _server.MoveFromElsewhere("2", "2025/2025.05.03 Wanderung im Harz");
+        Assert.True(await LibraryService.PollAsync());
+
+        Assert.Equal((rated.Id, 5), (TestData.Photo("P1050101.JPG").Id, TestData.Photo("P1050101.JPG").Marks.Rating));
+        var after = TestData.Photo("IMG_2047.JPG");
+        Assert.Equal((moved.Id, "2025/2025.05.03 Wanderung im Harz"), (after.Id, after.AlbumPath));
+        Assert.Equal(3, CatalogService.Count(PhotoScope.All));
+        await CatalogService.SetRatingAsync([rated.Id], 1);
+        Assert.Equal(1, _server.Media("3").Marks!.Rating);
+    }
+
+    [Fact]
     public async Task Thumbnails_come_from_the_server_and_photos_move_and_go_to_its_trash()
     {
         await OpenAsync();

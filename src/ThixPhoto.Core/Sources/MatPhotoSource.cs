@@ -105,11 +105,21 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
             return false;
         }
 
-        // a moved photo arrives with its id: the old path leaves the index
-        var moved = changes.Items.Select(media => media.Id).ToHashSet();
-        var all = store.Query(new PhotoQuery()).Items.Where(photo => photo.RemoteId is not null && (moved.Contains(photo.RemoteId) || changes.Deleted.Contains(photo.RemoteId)));
-        store.Delete(all.Select(photo => photo.Path));
-        store.Upsert([.. changes.Items.Select(ToRecord)]);
+        // every photo keeps its row and its id (the photo view and the grid hold them): a moved one moves in the index, a deleted one leaves it,
+        // a changed one is updated where it is
+        var records = changes.Items.Select(ToRecord).ToList();
+        var arriving = records.Where(record => record.Photo.RemoteId is not null).ToDictionary(record => record.Photo.RemoteId!, record => record.Photo);
+        var indexed = store.Query(new PhotoQuery()).Items.Where(photo => photo.RemoteId is not null).ToList();
+        store.Delete([.. indexed.Where(photo => changes.Deleted.Contains(photo.RemoteId!)).Select(photo => photo.Path)]);
+        foreach (var photo in indexed)
+        {
+            if (arriving.TryGetValue(photo.RemoteId!, out var now) && now.Path != photo.Path && store.FindByPath(now.Path) is null)
+            {
+                store.Move(photo.Path, now.Path, now.AlbumPath, now.FileName);
+            }
+        }
+
+        store.Upsert(records);
         foreach (var album in changes.Albums)
         {
             store.AddFolder(album);
