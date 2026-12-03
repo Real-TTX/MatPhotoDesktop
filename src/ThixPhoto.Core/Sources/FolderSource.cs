@@ -159,6 +159,9 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         var removed = known.Keys.Where(path => !seen.Contains(path)).ToList();
         store.Delete(removed);
 
+        // while the index holds what an older ThixPhoto read: a known photo this scan cannot read keeps that reading, so it waits as unread
+        // (PhotoRecord.SidecarUnread) – a change reads its sidecar first, and the next scans read it by itself
+        var notRead = new List<long>();
         var added = toIndex.Count(path => !known.ContainsKey(path));
         var done = 0;
         foreach (var batch in toIndex.Chunk(BatchSize))
@@ -174,6 +177,10 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                 if (record is null || sidecarUnread)
                 {
                     failed++;
+                    if (developOutdated && known.TryGetValue(path, out var state))
+                    {
+                        notRead.Add(state.Id);
+                    }
                 }
 
                 if (record is { } read && (!sidecarUnread || !known.ContainsKey(path)))
@@ -193,13 +200,17 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         var readAtLast = new List<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>();
         foreach (var item in sidecarOnly)
         {
-            if (ReadMarksOf(root, item.Id, item.Path, item.Listed, out _) is { } read)
+            if (ReadMarksOf(root, item.Id, item.Path, item.Listed, out var unreadable) is { } read)
             {
                 (item.Unread ? readAtLast : sidecarsRead).Add(read);
             }
             else
             {
                 failed++;
+                if (developOutdated && unreadable && !item.Unread)
+                {
+                    notRead.Add(item.Id);
+                }
             }
         }
 
@@ -249,9 +260,11 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             progress?.Report(new WorkProgress(done, readAgain.Count, batch[^1].Path));
         }
 
-        // every sidecar was tried: one that could not be read waits by itself, not with every other one of the library
+        // every sidecar was tried: one that could not be read waits by itself, not with every other one of the library – nothing is left that holds the older
+        // ThixPhoto's reading without saying so
         if (developOutdated)
         {
+            store.MarkSidecarUnread(notRead);
             store.DevelopRead();
         }
 
@@ -444,6 +457,8 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 
     public Task<SidecarContent> ReadMarksAsync(PhotoRecord photo, CancellationToken cancellationToken) => Task.Run(() =>
         ReadSidecar(LibraryLayout.ToLocal(RootOrThrow, photo.Path), photo.FileName) ?? new SidecarContent(photo.Marks, DevelopSettings.Default), cancellationToken);
+
+    public Task<bool> RefreshAsync(CatalogStore store, PhotoRecord photo, CancellationToken cancellationToken) => Task.FromResult(false);
 
     public Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
         IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopEdit? Develop)> changes, CancellationToken cancellationToken) => Task.Run(() =>

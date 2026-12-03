@@ -10,9 +10,9 @@ using ThixPhoto.Core.Sources;
 namespace ThixPhoto.Tests;
 
 /// <summary>
-/// MatPhoto as ThixPhoto expects it (docs/MATPHOTO-API.md) in memory: the sign-in of a device with a code, one library with photos, the change feed, marks
-/// and development, albums, moving, the trash and collections. A person "confirms" the code with <see cref="Approve"/>; another device changes a photo with
-/// <see cref="ChangeFromElsewhere"/>.
+/// MatPhoto as ThixPhoto expects it (docs/MATPHOTO-API.md) in memory: the sign-in of a device with a code, one library with photos (one by one too), the
+/// change feed, marks and development, the version of the pictures, albums, moving, the trash and collections. A person "confirms" the code with
+/// <see cref="Approve"/>; another device changes a photo with <see cref="ChangeFromElsewhere"/>.
 /// </summary>
 internal sealed class FakeMatPhoto : HttpMessageHandler
 {
@@ -33,11 +33,17 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
     /// <summary>The development in the sidecar of each photo – the truth; the record (<see cref="Media"/>) says none for one that develops nothing, as MatPhoto.</summary>
     private readonly Dictionary<string, DevelopSettings> _sidecars = [];
+
+    /// <summary>How often the server rendered each photo anew (its engine changed): part of the version of its pictures.</summary>
+    private readonly Dictionary<string, int> _rendered = [];
+    private readonly bool _tellsPictureVersion;
     private bool _approved;
     private long _revision = 1;
 
-    public FakeMatPhoto()
+    /// <param name="tellsPictureVersion">False: a MatPhoto older than <c>pictureVersion</c> in its answers.</param>
+    public FakeMatPhoto(bool tellsPictureVersion = true)
     {
+        _tellsPictureVersion = tellsPictureVersion;
         Add("1", "2024/2024.07.14 Sommer am See", "IMG_2041.JPG", new DateTime(2024, 7, 14, 10, 12, 5), 4);
         Add("2", "2024/2024.07.14 Sommer am See", "IMG_2047.JPG", new DateTime(2024, 7, 14, 12, 40, 31), 5);
         Add("3", "2025/2025.05.03 Wanderung im Harz", "P1050101.JPG", new DateTime(2025, 5, 3, 9, 1, 0), 0);
@@ -56,6 +62,12 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
     /// <summary>The bodies of PUT develop, as sent.</summary>
     public List<JsonObject> DevelopBodies { get; } = [];
+
+    /// <summary>
+    /// Null: <c>GET …/media/{id}</c> answers the photo (its sidecar read first when its record is outdated). Else a MatPhoto older than that call, which answers
+    /// this status without JSON (404, or 401 from the sign-in of its pages).
+    /// </summary>
+    public HttpStatusCode? WithoutOnePhoto { get; set; }
 
     public MatPhotoMediaDto Media(string id)
     {
@@ -76,7 +88,7 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
     /// <summary>
     /// The sidecar of a photo has <paramref name="sidecar"/>, the record still <paramref name="record"/>: a MatPhoto updated to read more of a sidecar before its
-    /// next scan read it again. Its answer to marks reads the sidecar.
+    /// next scan read it again. Its answer to marks and to <c>GET …/media/{id}</c> reads the sidecar.
     /// </summary>
     public void Stale(string id, DevelopSettings sidecar, DevelopSettings record)
     {
@@ -99,11 +111,14 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         }
     }
 
-    /// <summary>The server renders a photo anew (its engine changed): the photo gets a new version and is in the change feed, its development stays.</summary>
+    /// <summary>
+    /// The server renders a photo anew (its engine changed): the photo gets a new version of its pictures and is in the change feed, its development stays.
+    /// </summary>
     public void Rerender(string id)
     {
         lock (_gate)
         {
+            _rendered[id] = _rendered.GetValueOrDefault(id) + 1;
             Store(_media[id] with { Version = Guid.NewGuid().ToString("N") });
         }
     }
@@ -148,6 +163,23 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                     var items = _media.Values.Where(media => _changedAt.GetValueOrDefault(media.Id) > since).ToList();
                     var deleted = _changedAt.Where(entry => entry.Value > since && !_media.ContainsKey(entry.Key)).Select(entry => entry.Key).ToList();
                     return Ok(new MatPhotoChanges(items, deleted, [.. _albums], _revision, false));
+                }
+
+                case ["media", var id] when request.Method == HttpMethod.Get:
+                {
+                    if (WithoutOnePhoto is { } status)
+                    {
+                        return new HttpResponseMessage(status) { Content = new StringContent("<html><body>Error</body></html>", System.Text.Encoding.UTF8, "text/html") };
+                    }
+
+                    if (!_media.TryGetValue(id, out var media))
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.NotFound);
+                    }
+
+                    // a record older than its sidecar: the sidecar is read first, and the record keeps what it says at once
+                    var read = Answer(_sidecars.GetValueOrDefault(id, DevelopSettings.Default));
+                    return Ok(media.Develop == read ? media : Store(media with { Develop = read, Version = Guid.NewGuid().ToString("N") }));
                 }
 
                 case ["albums"] when request.Method == HttpMethod.Get:
@@ -280,8 +312,14 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         Version = "v1",
     });
 
+    /// <summary>Keeps a photo (it enters the change feed) with the version of its pictures: its development and how often its engine rendered it – not its marks.</summary>
     private MatPhotoMediaDto Store(MatPhotoMediaDto media)
     {
+        var picture = $"{media.Id}|{media.Size}|{(media.Develop is null ? "" : JsonSerializer.Serialize(media.Develop, Json))}|{_rendered.GetValueOrDefault(media.Id)}";
+        media = media with
+        {
+            PictureVersion = _tellsPictureVersion ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(picture)))[..16] : null,
+        };
         _media[media.Id] = media;
         _changedAt[media.Id] = ++_revision;
         return media;

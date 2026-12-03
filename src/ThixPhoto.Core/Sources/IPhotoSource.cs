@@ -40,9 +40,17 @@ internal interface IPhotoSource : IDisposable
     Task<SidecarContent> ReadMarksAsync(PhotoRecord photo, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Asks the library for one photo and puts its answer into the index, where the library answers for one photo by itself (MatPhoto: it reads the photo's
+    /// sidecar first when its record is older than its reading of sidecars). False when it does not: a folder library (its sidecar is read where the index may
+    /// not know it), a MatPhoto older than that call, a photo it does not know or that moved meanwhile (the change feed brings it).
+    /// </summary>
+    Task<bool> RefreshAsync(CatalogStore store, PhotoRecord photo, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Writes the marks and the development of photos (sidecars or the server); a development of null stays as the library has it (a change of marks only).
     /// A sidecar writes the development wanted (<see cref="DevelopEdit.To"/>); MatPhoto gets only what changed, so it keeps what the index does not know.
-    /// Returns what the index should remember: the marks and the development as the library keeps them now, the sidecar times.
+    /// Returns what the index should remember: the marks and the development as the library keeps them now, the sidecar times (MatPhoto: the versions of its
+    /// pictures).
     /// </summary>
     Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
         IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopEdit? Develop)> changes, CancellationToken cancellationToken);

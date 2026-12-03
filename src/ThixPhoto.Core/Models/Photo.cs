@@ -115,10 +115,11 @@ public sealed record PhotoRecord
     public string? RemoteId { get; init; }
 
     /// <summary>
-    /// For MatPhoto: its version of the photo as a number (0: a photo ThixPhoto develops itself). It changes whenever the server renders the photo anew, so its
-    /// thumbnails and previews are kept per version too.
+    /// For MatPhoto: the version of the pictures the server renders of the photo, as a number (0: a photo ThixPhoto develops itself, or a MatPhoto that does not
+    /// tell it). It changes whenever the server renders the photo anew (its development or its engine changed) – never with a mark –, so its thumbnails and
+    /// previews are kept per version too.
     /// </summary>
-    public long ServerVersion { get; init; }
+    public long PictureVersion { get; init; }
 
     /// <summary>
     /// The sidecar could not be read when the photo was indexed (another program held it, the access was missing): the marks and the development the index has

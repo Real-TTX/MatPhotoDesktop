@@ -55,8 +55,11 @@ public sealed class PhotosPage : UserControl
     private int _loadVersion;
     private DevelopSettings? _copied;
 
-    /// <summary>The copy of a development asked for last (it reads the photo's file): a paste waits for it.</summary>
-    private Task<DevelopSettings?> _copying = Task.FromResult<DevelopSettings?>(null);
+    /// <summary>
+    /// The copy of a development asked for last (it reads the photo's file): a paste waits for it and takes what it read – or, when it could not read it, why
+    /// (nothing is pasted then, not even an older copy).
+    /// </summary>
+    private Task<(DevelopSettings? Settings, string? Failure)> _copying = Task.FromResult<(DevelopSettings?, string?)>((null, null));
 
     /// <summary>Counts the copies asked for: one that finishes after a newer one was asked for does not count.</summary>
     private int _copyVersion;
@@ -558,8 +561,11 @@ public sealed class PhotosPage : UserControl
         }
     }
 
-    /// <summary>The development of the photo as its file has it (null: it cannot be read); it becomes the copied one only while no newer copy was asked for.</summary>
-    private async Task<DevelopSettings?> CopyDevelopAsync(PhotoRecord photo, int version)
+    /// <summary>
+    /// The development of the photo as its file (or MatPhoto) has it, or why it cannot be read; it becomes the copied one only while no newer copy was asked for
+    /// – one that cannot be read leaves nothing copied, so no paste takes an older copy instead.
+    /// </summary>
+    private async Task<(DevelopSettings? Settings, string? Failure)> CopyDevelopAsync(PhotoRecord photo, int version)
     {
         DevelopSettings copied;
         try
@@ -571,10 +577,12 @@ public sealed class PhotosPage : UserControl
         {
             if (version == _copyVersion)
             {
+                _copied = null;
                 ShowMessage($"Die Entwicklung konnte nicht gelesen werden: {exception.Message}", InfoSeverity.Error);
+                _panel.Show(_grid.SelectedPhotos, _grid.Current);
             }
 
-            return null;
+            return (null, exception.Message);
         }
 
         if (version == _copyVersion)
@@ -584,14 +592,14 @@ public sealed class PhotosPage : UserControl
             _panel.Show(_grid.SelectedPhotos, _grid.Current);
         }
 
-        return copied;
+        return (copied, null);
     }
 
     internal bool HasCopiedDevelop => _copied is not null;
 
     /// <summary>
-    /// "Entwicklung einfügen" on the chosen photos: the development copied last – while that copy still reads its file, the paste says so and waits for it
-    /// (and pastes nothing when it cannot be read).
+    /// "Entwicklung einfügen" on the chosen photos: the development copied last – while that copy still reads its file, the paste says so and waits for it.
+    /// When that copy could not read it, the paste says so and pastes nothing (whether it failed before or while the paste waited).
     /// </summary>
     internal async Task PasteDevelopAsync()
     {
@@ -602,16 +610,22 @@ public sealed class PhotosPage : UserControl
         }
 
         var library = LibraryService.Current?.Id;
-        var copied = _copied;
-        if (!_copying.IsCompleted)
+        var copying = _copying;
+        if (!copying.IsCompleted)
         {
             ShowMessage("Die kopierte Entwicklung wird noch gelesen – sie wird gleich eingefügt …", InfoSeverity.Info);
-            copied = await _copying;
+        }
+
+        var (copied, failure) = await copying;
+        if (failure is not null)
+        {
+            ShowMessage($"Nichts eingefügt – die kopierte Entwicklung konnte nicht gelesen werden: {failure}", InfoSeverity.Error);
+            return;
         }
 
         if (copied is null)
         {
-            // nothing copied, or it cannot be read (the copy says so)
+            // nothing copied
             return;
         }
 

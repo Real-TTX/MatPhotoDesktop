@@ -7,7 +7,8 @@ namespace ThixPhoto.Core.Business;
 
 /// <summary>
 /// Thumbnails for the grid and previews for the loupe: developed with the photo's settings, kept in the cache (the library's own for thumbnails, so other
-/// computers find them; this computer's for the large previews). A MatPhoto library takes the pictures its server made, kept per version of the server.
+/// computers find them; this computer's for the large previews). A MatPhoto library takes the pictures its server made, kept per version of the server's
+/// pictures (<see cref="PhotoRecord.PictureVersion"/>: a mark keeps them).
 /// </summary>
 public static class ThumbnailService
 {
@@ -133,15 +134,7 @@ public static class ThumbnailService
         }
 
         var cache = shared ? session.Source.CacheDirectory : Path.Combine(AppPaths.LibraryDirectory(session.Library.Id), "previews");
-        var stamp = shared || (photo.EditStamp.Length == 0 && !photo.IsRaw) ? photo.EditStamp : photo.EditStamp + "|" + PreviewRevision;
-
-        // the pictures of a server: also per its version of them – it renders a photo anew when its engine changed, whatever this ThixPhoto's stamp says
-        if (photo.ServerVersion != 0)
-        {
-            stamp += "|" + photo.ServerVersion.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        }
-
-        var key = ThumbnailCache.Key(photo.Path, photo.Size, photo.Modified, stamp, edge);
+        var key = KeyOf(photo, edge, shared);
         if (ThumbnailCache.Read(cache, key) is { } cached)
         {
             return cached;
@@ -185,6 +178,60 @@ public static class ThumbnailService
         {
             Gate.Release();
         }
+    }
+
+    /// <summary>
+    /// Deletes the thumbnails in this computer's cache of the open library that no photo shows any more (an older development, an older picture of the server,
+    /// a photo that left the library): a change makes a new one under a new key. The library's own cache on a share stays as it is – another computer may show
+    /// another version of a photo from it. A thumbnail written while this runs stays (the index may have changed meanwhile).
+    /// </summary>
+    internal static int TrimThumbnails(LibrarySession session)
+    {
+        var cache = session.Source.CacheDirectory;
+        var own = Path.GetFullPath(AppPaths.LibraryDirectory(session.Library.Id)).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        if (!Path.GetFullPath(cache).StartsWith(own, StringComparison.OrdinalIgnoreCase) || !Directory.Exists(cache))
+        {
+            return 0;
+        }
+
+        var started = DateTime.UtcNow.AddMinutes(-1);
+        var shown = session.Store.Query(new PhotoQuery()).Items
+            .Select(photo => KeyOf(photo, ThumbnailCache.ThumbnailEdge, shared: true))
+            .ToHashSet(StringComparer.Ordinal);
+        var deleted = 0;
+        try
+        {
+            foreach (var file in new DirectoryInfo(cache).EnumerateFiles("*", SearchOption.AllDirectories))
+            {
+                var key = file.Name.EndsWith(".jpg", StringComparison.Ordinal) ? Path.GetFileNameWithoutExtension(file.Name) : null;
+                if ((key is null || !shown.Contains(key)) && file.LastWriteTimeUtc < started)
+                {
+                    file.Delete();
+                    deleted++;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // next time
+        }
+
+        return deleted;
+    }
+
+    /// <summary>
+    /// The key of a photo's picture in the cache: per development (a preview of a RAW or a developed photo also per the engine's preview revision) and – the
+    /// pictures of a server – per the version of the server's pictures: it renders a photo anew when its engine changed, whatever this ThixPhoto's stamp says.
+    /// </summary>
+    private static string KeyOf(PhotoRecord photo, int edge, bool shared)
+    {
+        var stamp = shared || (photo.EditStamp.Length == 0 && !photo.IsRaw) ? photo.EditStamp : photo.EditStamp + "|" + PreviewRevision;
+        if (photo.PictureVersion != 0)
+        {
+            stamp += "|" + photo.PictureVersion.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        return ThumbnailCache.Key(photo.Path, photo.Size, photo.Modified, stamp, edge);
     }
 
     /// <summary>Decodes, develops and encodes a picture of at most <paramref name="edge"/> pixels.</summary>

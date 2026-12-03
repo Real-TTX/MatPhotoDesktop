@@ -17,10 +17,11 @@ public static class DevelopService
     public static DevelopSettings Get(long id) => LibraryService.Session?.Store.DevelopOf(id) ?? DevelopSettings.Default;
 
     /// <summary>
-    /// The development of a photo as the library has it: the index's – or, while the index still holds what an older ThixPhoto read
-    /// (<see cref="Infrastructure.CatalogStore.DevelopOutdated"/>, until the first scan read every sidecar again) or the photo's sidecar could not be read
-    /// (<see cref="PhotoRecord.SidecarUnread"/>), the one of the photo's sidecar, so a change made from it keeps Lightroom's texture, split toning and noise
-    /// reduction.
+    /// The development of a photo as the library has it ("Entwicklung kopieren", the photo view, the exports): the index's – or, while the index still holds what
+    /// an older ThixPhoto read (<see cref="Infrastructure.CatalogStore.DevelopOutdated"/>, until the first scan read every sidecar again) or the photo's sidecar
+    /// could not be read (<see cref="PhotoRecord.SidecarUnread"/>), the one of the photo's sidecar, so a change made from it keeps Lightroom's texture, split
+    /// toning and noise reduction. A MatPhoto library is asked for the photo first (the index takes its answer): the index may still hold a reading the server
+    /// has replaced since (its update read the sidecars again); a MatPhoto older than that call leaves the index's.
     /// </summary>
     public static async Task<DevelopSettings> GetAsync(long id, CancellationToken cancellationToken = default)
     {
@@ -29,16 +30,31 @@ public static class DevelopService
             return DevelopSettings.Default;
         }
 
+        // (not while the server cannot be reached: the photo view would wait for it)
+        if (session.Source.Root is null && LibraryService.Status.State != LibraryState.Offline
+            && await session.Source.RefreshAsync(session.Store, photo, cancellationToken) && session.Store.Find(id) is { } refreshed)
+        {
+            if (refreshed != photo)
+            {
+                LibraryService.RaiseChanged();
+            }
+
+            photo = refreshed;
+        }
+
         return await CurrentAsync(session, photo, cancellationToken);
     }
 
     /// <summary>
     /// Saves the settings of one photo (after the sliders stopped). <paramref name="from"/>: the settings the view started from (what it last saved) – then only
     /// what the view changed goes onto the development the library has now, and what the view did not know of it stays (MatPhoto's answer told the index more
-    /// than the view showed); without it the settings are taken as they are.
+    /// than the view showed); a MatPhoto that keeps no development of the photo gets the settings as the view shows them (<see cref="DevelopEdit.Shown"/>).
+    /// Without it the settings are taken as they are.
     /// </summary>
     public static Task SaveAsync(long id, DevelopSettings settings, DevelopSettings? from = null, CancellationToken cancellationToken = default) =>
-        ChangeAsync([id], current => from is null ? settings : current.With(Validate(settings).ChangesFrom(Validate(from))), cancellationToken);
+        from is null
+            ? ChangeAsync([id], _ => settings, cancellationToken)
+            : ChangeAsync([id], current => current.With(Validate(settings).ChangesFrom(Validate(from))), Validate(settings), cancellationToken);
 
     public static Task ResetAsync(IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default) =>
         ChangeAsync(ids, _ => DevelopSettings.Default, cancellationToken);
@@ -61,7 +77,12 @@ public static class DevelopService
     /// Changes the development of photos: written into the library (sidecars, MatPhoto), then into the index – as the library stored it. A MatPhoto that did not
     /// keep what was changed (a version that does not know a tool yet) is a <see cref="BusinessException"/>; the index then says what MatPhoto has.
     /// </summary>
-    public static async Task ChangeAsync(IReadOnlyCollection<long> ids, Func<DevelopSettings, DevelopSettings> change, CancellationToken cancellationToken = default)
+    public static Task ChangeAsync(IReadOnlyCollection<long> ids, Func<DevelopSettings, DevelopSettings> change, CancellationToken cancellationToken = default) =>
+        ChangeAsync(ids, change, shown: null, cancellationToken);
+
+    /// <summary>The change; <paramref name="shown"/>: the whole development the photo view shows after it (one photo), see <see cref="DevelopEdit.Shown"/>.</summary>
+    private static async Task ChangeAsync(IReadOnlyCollection<long> ids, Func<DevelopSettings, DevelopSettings> change, DevelopSettings? shown,
+        CancellationToken cancellationToken)
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
@@ -81,7 +102,7 @@ public static class DevelopService
                 var next = Validate(change(current));
                 if (next != current)
                 {
-                    changes.Add((photo, photo.Marks, new DevelopEdit(current, next)));
+                    changes.Add((photo, photo.Marks, new DevelopEdit(current, next, shown)));
                 }
             }
 

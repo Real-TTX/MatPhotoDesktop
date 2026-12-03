@@ -13,7 +13,9 @@ namespace ThixPhoto.Tests;
 /// <summary>
 /// The third round of the update's checks: one sidecar that stays unreadable is read again by itself and does not keep every sidecar of the library read
 /// again, a photo whose sidecar cannot be read is indexed (and a change reads its sidecar first), MatPhoto gets the whole development when it keeps none,
-/// the stamps know the engine's revision of grain, foliage and noise reduction, and the pictures of MatPhoto are kept per version of the server.
+/// the stamps know the engine's revision of grain, foliage and noise reduction, and the pictures of MatPhoto are kept per version of the server. And the
+/// fourth: a changed sidecar the update's scan cannot read waits as unread, MatPhoto gets what the view shows when it keeps no development, a mark keeps
+/// MatPhoto's pictures (and the old ones leave the cache), a copy in MatPhoto asks for the photo first.
 /// </summary>
 public sealed class Round3CoreTests : IDisposable
 {
@@ -292,7 +294,7 @@ public sealed class Round3CoreTests : IDisposable
     {
         var server = await OpenMatPhotoAsync();
         var photo = TestData.Photo("IMG_2047.JPG");
-        Assert.NotEqual(0L, photo.ServerVersion);
+        Assert.NotEqual(0L, photo.PictureVersion);
         int Fetched() => server.Requests.Count(request => request == "GET libraries/7/media/2/thumb");
 
         Assert.NotNull(await ThumbnailService.GetThumbnailAsync(photo));
@@ -304,16 +306,227 @@ public sealed class Round3CoreTests : IDisposable
         Assert.True(await LibraryService.PollAsync());
         var rendered = TestData.Photo("IMG_2047.JPG");
         Assert.Equal(photo.EditStamp, rendered.EditStamp);
-        Assert.NotEqual(photo.ServerVersion, rendered.ServerVersion);
+        Assert.NotEqual(photo.PictureVersion, rendered.PictureVersion);
         Assert.NotNull(await ThumbnailService.GetThumbnailAsync(rendered));
         Assert.Equal(2, Fetched());
     }
 
     [Fact]
-    public async Task A_photo_of_a_folder_library_has_no_server_version()
+    public async Task A_photo_of_a_folder_library_has_no_version_of_server_pictures()
     {
         await TestData.OpenFolderAsync(LightroomLibrary());
-        Assert.All(CatalogService.Query(new PhotoQuery()).Items, photo => Assert.Equal(0L, photo.ServerVersion));
+        Assert.All(CatalogService.Query(new PhotoQuery()).Items, photo => Assert.Equal(0L, photo.PictureVersion));
+    }
+
+    // ---- P4: a changed sidecar the update's scan cannot read -----------------------------------------------------------
+
+    [Fact]
+    public async Task A_changed_sidecar_the_update_scan_cannot_read_waits_as_unread_and_a_change_keeps_lightrooms_values()
+    {
+        var root = LightroomLibrary();
+        var library = await TestData.OpenFolderAsync(root);
+        LibraryService.Close();
+        Execute(Index(library), """
+            UPDATE Photo SET Develop = '{"exposure":0.5}' WHERE FileName IN ('IMG_0001.JPG', 'IMG_0003.JPG');
+            PRAGMA user_version = 1;
+            """);
+
+        // while ThixPhoto was updated, Lightroom wrote the sidecar of IMG_0001 and the file of IMG_0003; another program holds both sidecars at the first scan
+        File.SetLastWriteTimeUtc(SidecarOf(root, "IMG_0001.JPG"), DateTime.UtcNow.AddMinutes(2));
+        WriteJpeg(PhotoOf(root, "IMG_0003.JPG"), 120, 80);
+        File.SetLastWriteTimeUtc(PhotoOf(root, "IMG_0003.JPG"), DateTime.UtcNow.AddMinutes(2));
+        using (new FileStream(SidecarOf(root, "IMG_0001.JPG"), FileMode.Open, FileAccess.Read, FileShare.None))
+        using (new FileStream(SidecarOf(root, "IMG_0003.JPG"), FileMode.Open, FileAccess.Read, FileShare.None))
+        {
+            await LibraryService.OpenAsync(library.Id);
+            await LibraryService.ScanAsync();
+            Assert.False(LibraryService.Session!.Store.DevelopOutdated);
+            Assert.True(TestData.Photo("IMG_0001.JPG").SidecarUnread);
+            Assert.True(TestData.Photo("IMG_0003.JPG").SidecarUnread);
+
+            // nothing is written over the file meanwhile
+            await Assert.ThrowsAsync<IOException>(() => DevelopService.SaveAsync(TestData.Photo("IMG_0001.JPG").Id, new DevelopSettings { Exposure = 0.8 },
+                new DevelopSettings { Exposure = 0.5 }));
+        }
+
+        // before the next scan: the photo view shows what the files say, and its change keeps Lightroom's texture, split toning and noise reduction
+        foreach (var name in new[] { "IMG_0001.JPG", "IMG_0003.JPG" })
+        {
+            var photo = TestData.Photo(name);
+            var shown = await DevelopService.GetAsync(photo.Id);
+            Assert.Equal(30.0, shown.Texture);
+            await DevelopService.SaveAsync(photo.Id, shown with { Exposure = 0.8 }, shown);
+            var file = XmpSidecar.Read(PhotoOf(root, name))!.Develop;
+            Assert.Equal((0.8, 30.0, 210.0, 25.0, 20.0), (file.Exposure, file.Texture, file.ShadowHue, file.ShadowSaturation, file.NoiseReduction));
+        }
+    }
+
+    // ---- P3: MatPhoto keeps no development, the view set values it does not answer ------------------------------------
+
+    [Fact]
+    public async Task Values_the_view_set_before_that_matphoto_does_not_answer_go_with_the_next_change()
+    {
+        var server = await OpenMatPhotoAsync();
+        (string Id, string Name, DevelopSettings First, DevelopSettings Then)[] cases =
+        [
+            ("1", "IMG_2041.JPG", new DevelopSettings { ShadowHue = 200 }, new DevelopSettings { ShadowHue = 200, ShadowSaturation = 30 }),
+            ("2", "IMG_2047.JPG", new DevelopSettings { ToningBalance = 40 }, new DevelopSettings { ToningBalance = 40, HighlightSaturation = 20 }),
+            ("3", "P1050101.JPG", new DevelopSettings { Angle = 0.0005 }, new DevelopSettings { Angle = 0.0005, Exposure = 0.3 }),
+        ];
+        foreach (var (id, name, first, then) in cases)
+        {
+            // the first develops nothing: MatPhoto keeps it in the sidecar and answers none; the view keeps showing it, and the next change starts from it
+            var photo = TestData.Photo(name);
+            await DevelopService.SaveAsync(photo.Id, first, DevelopSettings.Default);
+            Assert.Equal(first, server.Sidecar(id));
+            Assert.Equal(DevelopSettings.Default, DevelopService.Get(photo.Id));
+            await DevelopService.SaveAsync(photo.Id, then, first);
+
+            Assert.Equal(then, server.Sidecar(id));
+            Assert.Equal(then, DevelopService.Get(photo.Id));
+        }
+    }
+
+    // ---- P1, P5: a mark keeps MatPhoto's pictures ---------------------------------------------------------------------
+
+    [Fact]
+    public async Task A_mark_keeps_the_pictures_of_matphoto_and_a_new_picture_is_fetched_again()
+    {
+        var server = await OpenMatPhotoAsync();
+        int Fetched(string kind) => server.Requests.Count(request => request == $"GET libraries/7/media/2/{kind}");
+        var photo = TestData.Photo("IMG_2047.JPG");
+        Assert.NotEqual(0L, photo.PictureVersion);
+        Assert.NotNull(await ThumbnailService.GetThumbnailAsync(photo));
+        Assert.NotNull(await ThumbnailService.GetPreviewAsync(photo));
+
+        // stars, a heart, a title here, a rating from another device: the same pictures
+        await CatalogService.SetRatingAsync([photo.Id], 2);
+        await CatalogService.SetFlagAsync([photo.Id], PhotoFlag.Pick);
+        await CatalogService.ChangeMarksAsync([photo.Id], marks => marks with { Title = "Am See" });
+        server.ChangeFromElsewhere("2", 4);
+        Assert.True(await LibraryService.PollAsync());
+        var marked = TestData.Photo("IMG_2047.JPG");
+        Assert.Equal((4, PhotoFlag.Pick, "Am See"), (marked.Marks.Rating, marked.Marks.Flag, marked.Marks.Title));
+        Assert.Equal(photo.PictureVersion, marked.PictureVersion);
+        Assert.NotNull(await ThumbnailService.GetThumbnailAsync(marked));
+        Assert.NotNull(await ThumbnailService.GetPreviewAsync(marked));
+        Assert.Equal((1, 1), (Fetched("thumb"), Fetched("preview")));
+
+        // a development makes new pictures
+        await DevelopService.SaveAsync(marked.Id, new DevelopSettings { Exposure = 0.4 }, DevelopSettings.Default);
+        var developed = TestData.Photo("IMG_2047.JPG");
+        Assert.NotEqual(photo.PictureVersion, developed.PictureVersion);
+        Assert.NotNull(await ThumbnailService.GetThumbnailAsync(developed));
+        Assert.Equal(2, Fetched("thumb"));
+    }
+
+    [Fact]
+    public async Task A_matphoto_that_does_not_tell_the_version_of_its_pictures_keeps_them_per_development()
+    {
+        var server = new FakeMatPhoto(tellsPictureVersion: false);
+        await OpenMatPhotoAsync(server);
+        var photo = TestData.Photo("IMG_2047.JPG");
+        Assert.Equal(0L, photo.PictureVersion);
+        Assert.NotNull(await ThumbnailService.GetThumbnailAsync(photo));
+
+        await CatalogService.SetRatingAsync([photo.Id], 2);
+        Assert.NotNull(await ThumbnailService.GetThumbnailAsync(TestData.Photo("IMG_2047.JPG")));
+        Assert.Equal(1, server.Requests.Count(request => request == "GET libraries/7/media/2/thumb"));
+    }
+
+    [Fact]
+    public async Task The_thumbnails_no_photo_shows_any_more_leave_this_computers_cache_but_never_the_librarys_own()
+    {
+        var server = await OpenMatPhotoAsync();
+        foreach (var photo in CatalogService.Query(new PhotoQuery()).Items)
+        {
+            Assert.NotNull(await ThumbnailService.GetThumbnailAsync(photo));
+        }
+
+        // a development of photo 2 leaves its older thumbnail behind; a stray file of an older ThixPhoto too
+        var developed = TestData.Photo("IMG_2047.JPG");
+        await DevelopService.SaveAsync(developed.Id, new DevelopSettings { Exposure = 0.4 }, DevelopSettings.Default);
+        Assert.NotNull(await ThumbnailService.GetThumbnailAsync(TestData.Photo("IMG_2047.JPG")));
+        var cache = Path.Combine(AppPaths.LibraryDirectory(LibraryService.Current!.Id), "cache");
+        var stray = Path.Combine(cache, "ab", "ab0123456789abcdef012345.jpg");
+        Directory.CreateDirectory(Path.GetDirectoryName(stray)!);
+        File.WriteAllBytes(stray, [1, 2, 3]);
+        string[] Files() => Directory.GetFiles(cache, "*", SearchOption.AllDirectories);
+        Assert.Equal(5, Files().Length);
+
+        // the next scan: a thumbnail written just now stays (the index may be newer than what the scan saw), an older one no photo shows goes
+        await LibraryService.ScanAsync();
+        Assert.Equal(5, Files().Length);
+        foreach (var file in Files())
+        {
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddHours(-1));
+        }
+
+        await LibraryService.ScanAsync();
+        Assert.Equal(3, Files().Length);
+        Assert.False(File.Exists(stray));
+        foreach (var photo in CatalogService.Query(new PhotoQuery()).Items)
+        {
+            Assert.NotNull(await ThumbnailService.GetThumbnailAsync(photo));
+        }
+
+        Assert.Equal(4, server.Requests.Count(request => request.EndsWith("/thumb", StringComparison.Ordinal)));
+
+        // a folder library keeps its thumbnails in its own folder, which other computers share: nothing leaves it
+        LibraryService.Close();
+        var root = LightroomLibrary();
+        await TestData.OpenFolderAsync(root);
+        var shared = Path.Combine(LibraryLayout.CacheDirectory(root), "ab", "ab0123456789abcdef012345.jpg");
+        Directory.CreateDirectory(Path.GetDirectoryName(shared)!);
+        File.WriteAllBytes(shared, [1, 2, 3]);
+        File.SetLastWriteTimeUtc(shared, DateTime.UtcNow.AddHours(-1));
+        await LibraryService.ScanAsync();
+        Assert.True(File.Exists(shared));
+    }
+
+    // ---- #23: a copy in MatPhoto asks for the photo first --------------------------------------------------------------
+
+    [Fact]
+    public async Task A_copy_in_matphoto_asks_for_the_photo_so_a_paste_keeps_lightrooms_values()
+    {
+        var server = await OpenMatPhotoAsync();
+        var lightroom = new DevelopSettings { Exposure = 0.5, Texture = 30, ShadowHue = 210, ShadowSaturation = 25, NoiseReduction = 20 };
+        var older = new DevelopSettings { Exposure = 0.5 };
+        server.Stale("1", lightroom, older);
+        server.Stale("2", lightroom, older);
+        await LibraryService.ScanAsync();
+        var source = TestData.Photo("IMG_2041.JPG");
+        Assert.Equal(older, DevelopService.Get(source.Id));
+
+        // a star on photo 2: MatPhoto's answer tells the index the whole development of its sidecar
+        var target = TestData.Photo("IMG_2047.JPG");
+        await CatalogService.SetRatingAsync([target.Id], 3);
+        Assert.Equal(lightroom, DevelopService.Get(target.Id));
+
+        // "Entwicklung kopieren" on photo 1 asks MatPhoto for it (and the index keeps the answer), "Entwicklung einfügen" onto photo 2
+        var copied = await DevelopService.GetAsync(source.Id);
+        Assert.Equal(lightroom, copied);
+        Assert.Equal(lightroom, DevelopService.Get(source.Id));
+        Assert.Contains("GET libraries/7/media/1", server.Requests);
+        await DevelopService.PasteAsync([target.Id], copied);
+
+        Assert.Equal((30.0, 210.0), (server.Sidecar("2").Texture, server.Sidecar("2").ShadowHue));
+        Assert.Equal(lightroom, server.Sidecar("2"));
+    }
+
+    [Theory]
+    [InlineData(System.Net.HttpStatusCode.NotFound)]
+    [InlineData(System.Net.HttpStatusCode.Unauthorized)]
+    public async Task A_matphoto_without_the_call_for_one_photo_leaves_the_development_to_the_index(System.Net.HttpStatusCode answer)
+    {
+        var server = await OpenMatPhotoAsync();
+        server.WithoutOnePhoto = answer;
+        server.Stale("1", new DevelopSettings { Exposure = 0.5, Texture = 30 }, new DevelopSettings { Exposure = 0.5 });
+        await LibraryService.ScanAsync();
+        var photo = TestData.Photo("IMG_2041.JPG");
+
+        Assert.Equal(new DevelopSettings { Exposure = 0.5 }, await DevelopService.GetAsync(photo.Id));
+        Assert.Contains("GET libraries/7/media/1", server.Requests);
     }
 
     // ---- Plumbing ------------------------------------------------------------------------------------------------------
@@ -375,9 +588,9 @@ public sealed class Round3CoreTests : IDisposable
         TakenDate = new DateTime(2024, 7, 14, 10, 0, 0),
     };
 
-    private static async Task<FakeMatPhoto> OpenMatPhotoAsync()
+    private static async Task<FakeMatPhoto> OpenMatPhotoAsync(FakeMatPhoto? server = null)
     {
-        var server = new FakeMatPhoto();
+        server ??= new FakeMatPhoto();
         MatPhotoClient.HandlerFactory = () => server;
         var library = LibraryService.Save(new LibraryInput
         {

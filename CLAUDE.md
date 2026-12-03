@@ -46,7 +46,8 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     cropping, the before picture never beside another crop, turn or mirror, the zoom kept within the rounding of a preview, a change of the
     display scaling, an upright ratio on a panorama, Strg+← → turning in the grid; the saves one after the other – an undo while a save runs is
     written after it, a late save never lands on the next photo –, a full size that fails while newer settings wait, a saved narrow strip of a
-    panorama taken again unchanged, the open library chosen again keeping the view, a paste right after a copy, turning with icons of its own),
+    panorama taken again unchanged, the open library chosen again keeping the view, a paste right after a copy, a paste after a copy that could not
+    read the development (nothing pasted, and it says so), turning with icons of its own),
     every page light/dark).
   `THIXPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
   changing the engine or a look.
@@ -79,8 +80,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        Import, Trash, AppSettings, SyncState, InstallerConfig, BusinessException
   Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, XmpSidecar (read/update/write, keeps foreign
                        properties; Read tells "none" from "cannot be read now" (SidecarStatus): such a sidecar keeps what the index knows
-                       (a new photo is indexed without it: PhotoRecord.SidecarUnread) and is read at every scan until it can, a change
-                       reads it first, nothing is written over it), LibraryJournal (own file per device, whole lines only),
+                       (a new photo is indexed without it: PhotoRecord.SidecarUnread – so is a known one the scan after an update cannot read)
+                       and is read at every scan until it can, a change reads it first, nothing is written over it), LibraryJournal (own file
+                       per device, whole lines only),
                        LibraryFiles (manifest, collections JSON)
   Imaging/             ImageDecoder (Skia, else Magick; RAW: the camera's JPEG, else LibRaw – what is edited and exported (preview, full
                        size) comes from one picture per photo, the JPEG only when it is about the sensor's size; thumbnails may take a
@@ -98,8 +100,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
   Sources/             IPhotoSource (the contract of a library), FolderSource (folder and SMB share: scan with sidecar stamps,
                        journals, albums, trash, import, collections), MatPhotoClient + MatPhotoSource (the app API; a development
                        change (DevelopEdit) goes onto the development MatPhoto has: only what changed plus what is not at its default;
-                       when MatPhoto answers none, every setting but Lightroom's colour noise reduction; the server's pictures are kept per
-                       version too, PhotoRecord.ServerVersion)
+                       when MatPhoto answers none, every setting as the view shows it (DevelopEdit.Shown) but Lightroom's colour noise
+                       reduction; the server's pictures are kept per the version of its pictures, `pictureVersion` → PhotoRecord.PictureVersion,
+                       which a mark leaves as it is; RefreshAsync: `GET …/media/{id}` puts one photo as MatPhoto has it now into the index)
   Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state), CatalogStore (index.db per library: the index –
                        a cache, rebuilt from the files; also the vectors of the search by meaning), AppPaths, AppInfo, SettingsStore,
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
@@ -113,7 +116,10 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        photos, Recommend by words and ImageStatistics, RenderPreviewsAsync), ExportService.SaveCopyAsync ("Kopie
                        speichern": a developed JPEG beside the original), DevelopService.RenderFullAsync (100 % zoom), DevelopService.GetAsync (the
                        development the library has: the sidecar's while the index is outdated – ChangeAsync and the exports start from
-                       it too; the sidecars read again then do not count as a change: CatalogStore.UpdateReadAgain), DevelopService.SaveAsync
+                       it too; the sidecars read again then do not count as a change: CatalogStore.UpdateReadAgain; a MatPhoto library is asked
+                       for the photo first, so "Entwicklung kopieren" and the photo view never start from a reading the server replaced),
+                       ThumbnailService.TrimThumbnails (after a scan: this computer's thumbnail cache loses what no photo shows any more; the
+                       library's own cache on a share is never trimmed), DevelopService.SaveAsync
                        (with `from`, the settings the view started from: only what the view changed goes on what the library has),
                        DevelopSettings.Turned/Mirrored (a turn or mirror as seen: the crop and the straightening go with it),
                        AiService (settings + API key in the token store, AdjustAsync = the assistant of the photo view (a wish → slider

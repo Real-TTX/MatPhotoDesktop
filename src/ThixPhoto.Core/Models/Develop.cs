@@ -351,9 +351,15 @@ public sealed record DevelopSettings
 
 /// <summary>
 /// A change of the development of a photo: the settings it was made from and the settings wanted. A library that keeps more of a development than ThixPhoto's
-/// index knows (MatPhoto) takes only what changed (<see cref="DevelopSettings.ChangesFrom"/>) and keeps the rest.
+/// index knows (MatPhoto) takes only what changed (<see cref="DevelopSettings.ChangesFrom"/>) and keeps the rest. <paramref name="Shown"/>: the whole
+/// development as the photo view shows it after the change, when it knows more than the index (a split toning hue it set before, which MatPhoto keeps without
+/// answering it); null: <paramref name="To"/>.
 /// </summary>
-public sealed record DevelopEdit(DevelopSettings From, DevelopSettings To);
+public sealed record DevelopEdit(DevelopSettings From, DevelopSettings To, DevelopSettings? Shown = null)
+{
+    /// <summary>The whole development the change wants, as the person sees it: what a library that keeps no development of the photo gets.</summary>
+    public DevelopSettings Wanted => Shown ?? To;
+}
 
 /// <summary>
 /// A look of ThixPhoto (Entwickeln › Looks, Schnellentwicklung): a named development in a group to put on photos with one click – and, in the develop view, with a

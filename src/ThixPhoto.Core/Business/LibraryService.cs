@@ -352,6 +352,9 @@ public static class LibraryService
             SetStatus(new LibraryStatus(LibraryState.Scanning, "Bibliothek wird geprüft …"));
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.Stopping);
             var result = await session.Source.ScanAsync(session.Store, progress, linked.Token);
+
+            // the thumbnails of older developments and pictures leave this computer's cache
+            await Task.Run(() => ThumbnailService.TrimThumbnails(session), linked.Token);
             await session.ReloadCollectionsAsync(linked.Token);
             if (ReferenceEquals(_session, session))
             {

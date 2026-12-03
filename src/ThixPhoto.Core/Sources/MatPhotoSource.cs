@@ -18,6 +18,8 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     private const string RevisionKey = "matphoto-revision";
     private const int PageSize = 500;
 
+    private static readonly TimeSpan OnePhotoTimeout = TimeSpan.FromSeconds(20);
+
     private static readonly string ColorNoiseReductionName = JsonNamingPolicy.CamelCase.ConvertName(nameof(DevelopSettings.ColorNoiseReduction));
 
     private readonly MatPhotoClient _client = MatPhotoClient.Create(library.ServerUrl, token);
@@ -69,6 +71,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
                 }
                 else if (state.Size != record.Photo.Size || state.SidecarModified != record.SidecarModified)
                 {
+                    // the file or the server's pictures of it changed (a mark comes with the change feed)
                     changed++;
                 }
 
@@ -136,9 +139,49 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         Task.FromResult(new SidecarContent(photo.Marks, DevelopSettings.Default));
 
     /// <summary>
+    /// <c>GET …/media/{id}</c>: MatPhoto reads the photo's sidecar first when its record is outdated, so the answer is never a reading its update replaced. It
+    /// waits <see cref="OnePhotoTimeout"/> at most (the photo view waits for it).
+    /// </summary>
+    public async Task<bool> RefreshAsync(CatalogStore store, PhotoRecord photo, CancellationToken cancellationToken)
+    {
+        if (photo.RemoteId is null)
+        {
+            return false;
+        }
+
+        MatPhotoMediaDto? media;
+        using (var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken))
+        {
+            timeout.CancelAfter(OnePhotoTimeout);
+            try
+            {
+                media = await _client.GetOneMediaAsync(RemoteId, photo.RemoteId, timeout.Token);
+            }
+            catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+            {
+                throw new StorageException(StorageErrorKind.Unreachable, "MatPhoto antwortet nicht.", ex);
+            }
+        }
+
+        if (media is null)
+        {
+            return false;
+        }
+
+        var record = ToRecord(media);
+        if (!string.Equals(record.Photo.Path, photo.Path, StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        store.Upsert([record]);
+        return true;
+    }
+
+    /// <summary>
     /// Puts the marks, then a change of the development onto the one MatPhoto has (its answer to the marks reads the sidecar, so it knows what the index may not
     /// know yet: Lightroom's texture, split toning, noise reduction) – see <see cref="DevelopBody"/>. The index remembers what MatPhoto answered (a MatPhoto
-    /// that does not know a tool yet keeps less).
+    /// that does not know a tool yet keeps less), with the version of its pictures.
     /// </summary>
     public async Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
         IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopEdit? Develop)> changes, CancellationToken cancellationToken)
@@ -148,12 +191,12 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         foreach (var (photo, marks, develop) in changes)
         {
             var result = await _client.PutMarksAsync(RemoteId, photo.RemoteId!, marks, cancellationToken);
-            if (develop is not null && DevelopBody(result.Develop, develop.To.ChangesFrom(develop.From)) is { } body)
+            if (develop is not null && DevelopBody(result.Develop, develop) is { } body)
             {
                 result = await _client.PutDevelopAsync(RemoteId, photo.RemoteId!, body, cancellationToken);
             }
 
-            written.Add((photo.Id, result.Marks?.ToMarks() ?? marks, result.Develop ?? DevelopSettings.Default, VersionStamp(result.Version)));
+            written.Add((photo.Id, result.Marks?.ToMarks() ?? marks, result.Develop ?? DevelopSettings.Default, PictureStamp(result)));
         }
 
         return written;
@@ -288,15 +331,17 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     }
 
     /// <summary>
-    /// What <c>PUT …/develop</c> gets for a change (<paramref name="changed"/>, see <see cref="DevelopSettings.ChangesFrom"/>) of the development MatPhoto
-    /// answered (null: nothing to send). Onto a development: what the change made and every other setting of the result that is not at its default – a
-    /// MatPhoto that merges keeps what it is not sent, an older one that takes the body as the whole development loses nothing –, and nothing when the change
-    /// makes no difference there. MatPhoto answers no development for one that develops nothing, but its sidecar may still keep values nobody sees (a split
-    /// toning hue without its colour, a balance, a straightening of a thousandth of a degree): then every setting goes as the photo view shows it, so none of
-    /// them comes back with the change – but Lightroom's colour noise reduction of its RAWs only when the change made it (0 to 25 develop alike).
+    /// What <c>PUT …/develop</c> gets for a change of the development MatPhoto answered (null: nothing to send). Onto a development: what the change made
+    /// (<see cref="DevelopSettings.ChangesFrom"/>) and every other setting of the result that is not at its default – a MatPhoto that merges keeps what it is
+    /// not sent, an older one that takes the body as the whole development loses nothing –, and nothing when the change makes no difference there. MatPhoto
+    /// answers no development for one that develops nothing, but its sidecar may still keep values nobody sees (a split toning hue without its colour, a balance,
+    /// a straightening of a thousandth of a degree): then the whole development the change wants goes, as the photo view shows it
+    /// (<see cref="DevelopEdit.Wanted"/>: also a hue the view set before, which MatPhoto kept without answering it), so nothing hidden comes back with the change
+    /// – but Lightroom's colour noise reduction of its RAWs only when the change made it (0 to 25 develop alike).
     /// </summary>
-    private static JsonObject? DevelopBody(DevelopSettings? stored, JsonObject changed)
+    private static JsonObject? DevelopBody(DevelopSettings? stored, DevelopEdit edit)
     {
+        var changed = edit.To.ChangesFrom(edit.From);
         if (changed.Count == 0)
         {
             return null;
@@ -304,7 +349,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
 
         if (stored is null)
         {
-            var whole = DevelopSettings.Default.With(changed).ToJson();
+            var whole = edit.Wanted.ToJson();
             if (!changed.ContainsKey(ColorNoiseReductionName))
             {
                 whole.Remove(ColorNoiseReductionName);
@@ -351,11 +396,14 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         Longitude = media.Longitude,
         Marks = media.Marks?.ToMarks() ?? PhotoMarks.Empty,
         RemoteId = media.Id,
-    }, media.Develop ?? DevelopSettings.Default, VersionStamp(media.Version));
+    }, media.Develop ?? DevelopSettings.Default, PictureStamp(media));
 
-    /// <summary>The version of MatPhoto as a number for the index (it only compares).</summary>
-    private static long VersionStamp(string version) =>
-        string.IsNullOrEmpty(version) ? 0 : BitConverter.ToInt64(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(version)), 0) & long.MaxValue;
+    /// <summary>
+    /// The version of the server's pictures of a photo as a number for the index (<see cref="PhotoRecord.PictureVersion"/>; it only compares): a mark leaves it
+    /// as it is, so the thumbnails and previews stay. 0 for a MatPhoto that does not tell it – its pictures are kept per development, as before.
+    /// </summary>
+    private static long PictureStamp(MatPhotoMediaDto media) => string.IsNullOrEmpty(media.PictureVersion) ? 0
+        : BitConverter.ToInt64(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(media.PictureVersion)), 0) & long.MaxValue;
 
     private static Guid DeterministicId(string text) => new(System.Security.Cryptography.MD5.HashData(System.Text.Encoding.UTF8.GetBytes(text)));
 }

@@ -83,6 +83,12 @@ public sealed record MatPhotoMediaDto
 
     /// <summary>Changes with every change of the file, the marks or the development (If-Match of a change).</summary>
     public string Version { get; init; } = "";
+
+    /// <summary>
+    /// Changes only when the server's pictures of the photo change (its development, its engine, the file) – not with a mark; null: a MatPhoto that does not
+    /// tell it yet.
+    /// </summary>
+    public string? PictureVersion { get; init; }
 }
 
 public sealed record MatPhotoMediaPage(IReadOnlyList<MatPhotoMediaDto> Items, string? Next, long Revision);
@@ -155,6 +161,32 @@ internal sealed class MatPhotoClient : IDisposable
 
     public Task<MatPhotoChanges> GetChangesAsync(string library, long since, CancellationToken cancellationToken) =>
         SendAsync<MatPhotoChanges>(HttpMethod.Get, $"libraries/{Esc(library)}/changes?since={since}", null, cancellationToken);
+
+    /// <summary>
+    /// One photo as MatPhoto has it now (it reads the photo's sidecar first when its record is older than its reading of sidecars); null when MatPhoto does not
+    /// answer for one photo: a version older than that call (it answers 404, or 401 from the sign-in of its pages, without JSON) or a photo it does not know.
+    /// </summary>
+    public async Task<MatPhotoMediaDto?> GetOneMediaAsync(string library, string mediaId, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"libraries/{Esc(library)}/media/{Esc(mediaId)}");
+        using var response = await SendRequestAsync(request, cancellationToken);
+        var json = response.Content.Headers.ContentType?.MediaType?.EndsWith("json", StringComparison.OrdinalIgnoreCase) == true;
+        if (response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed
+            || (response.StatusCode == HttpStatusCode.Unauthorized && !json) || (response.IsSuccessStatusCode && !json))
+        {
+            return null;
+        }
+
+        await EnsureSuccessAsync(response, cancellationToken);
+        try
+        {
+            return await response.Content.ReadFromJsonAsync<MatPhotoMediaDto>(Json, cancellationToken) is { Id.Length: > 0 } media ? media : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
 
     public Task<IReadOnlyList<MatPhotoAlbumDto>> GetAlbumsAsync(string library, CancellationToken cancellationToken) =>
         SendAsync<IReadOnlyList<MatPhotoAlbumDto>>(HttpMethod.Get, $"libraries/{Esc(library)}/albums", null, cancellationToken);
@@ -233,10 +265,34 @@ internal sealed class MatPhotoClient : IDisposable
             request.Content = JsonContent.Create(body, body.GetType(), options: Json);
         }
 
-        HttpResponseMessage response;
+        using var response = await SendRequestAsync(request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        if (typeof(T) == typeof(JsonElement) && response.Content.Headers.ContentLength is 0 or null && response.StatusCode == HttpStatusCode.NoContent)
+        {
+            return default!;
+        }
+
         try
         {
-            response = await _http.SendAsync(request, cancellationToken);
+            return (await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken))!;
+        }
+        catch (JsonException ex)
+        {
+            if (typeof(T) == typeof(JsonElement))
+            {
+                return default!;
+            }
+
+            throw new StorageException(StorageErrorKind.Unknown, "MatPhoto hat unerwartet geantwortet (ist es eine MatPhoto-Version mit der API für Apps?).", ex);
+        }
+    }
+
+    /// <summary>Sends a request; a server that cannot be reached or does not answer is a <see cref="StorageException"/>.</summary>
+    private async Task<HttpResponseMessage> SendRequestAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _http.SendAsync(request, cancellationToken);
         }
         catch (HttpRequestException ex)
         {
@@ -245,29 +301,6 @@ internal sealed class MatPhotoClient : IDisposable
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
             throw new StorageException(StorageErrorKind.Unreachable, "MatPhoto antwortet nicht.", ex);
-        }
-
-        using (response)
-        {
-            await EnsureSuccessAsync(response, cancellationToken);
-            if (typeof(T) == typeof(JsonElement) && response.Content.Headers.ContentLength is 0 or null && response.StatusCode == HttpStatusCode.NoContent)
-            {
-                return default!;
-            }
-
-            try
-            {
-                return (await response.Content.ReadFromJsonAsync<T>(Json, cancellationToken))!;
-            }
-            catch (JsonException ex)
-            {
-                if (typeof(T) == typeof(JsonElement))
-                {
-                    return default!;
-                }
-
-                throw new StorageException(StorageErrorKind.Unknown, "MatPhoto hat unerwartet geantwortet (ist es eine MatPhoto-Version mit der API für Apps?).", ex);
-            }
         }
     }
 

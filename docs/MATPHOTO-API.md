@@ -48,6 +48,7 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
 | `GET libraries` | `[{ "id", "name", "photoCount", "canWrite", "albumDateFormat": "yyyy.MM.dd" }]` |
 | `GET libraries/{lib}/media?limit=500&cursor=…` | `{ "items": [Media], "next": "<cursor or null>", "revision": 1234 }` (stable order) |
 | `GET libraries/{lib}/changes?since=<revision>` | `{ "items": [Media changed or moved], "deleted": ["<id>"], "albums": ["<path>"], "revision", "collectionsChanged": false }` |
+| `GET libraries/{lib}/media/{id}` | the Media as MatPhoto has it now: a record older than MatPhoto's reading of sidecars reads the sidecar first and keeps what it read |
 | `GET libraries/{lib}/albums` | `[{ "path", "photoCount" }]` (also empty albums) |
 | `GET libraries/{lib}/media/{id}/thumb` | JPEG, long edge ≥ 480, **developed** |
 | `GET libraries/{lib}/media/{id}/preview` | JPEG, long edge ≥ 2048, **developed** |
@@ -75,7 +76,8 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
                "enhance": 0, "texture": 0, "sky": 0, "goldenHour": 0, "foliage": 0, "glow": 0, "shadowHue": 0, "shadowSaturation": 0,
                "highlightHue": 0, "highlightSaturation": 0, "toningBalance": 0, "grain": 0, "noiseReduction": 0, "colorNoiseReduction": 0,
                "rotation": 0, "flipHorizontal": false, "angle": 0, "cropLeft": 0, "cropTop": 0, "cropRight": 1, "cropBottom": 1 },
-  "version": "a41c9e"
+  "version": "a41c9e",
+  "pictureVersion": "9f2c41d07a3b5e61"
 }
 ```
 
@@ -86,7 +88,9 @@ development that develops nothing (MatPhoto keeps such values only in the sideca
 pipeline as ThixPhoto (Verstärken, Himmel, Farbstimmung, Korn … included; `colorNoiseReduction` works only above 25, Lightroom's value for RAWs).
 `takenDate` is local time without offset (as the camera wrote it). `version` changes whenever marks, development or the file change,
 and whenever MatPhoto renders the thumbnails and previews of a photo anew (its engine changed) – such a photo appears in `changes.items`
-too. ThixPhoto compares it and keeps the server's thumbnails and previews per version. Every change raises the library's `revision`; a
+too. `pictureVersion` changes only when the thumbnails and previews change (the development, the engine, the file) – never with a mark:
+ThixPhoto keeps the server's thumbnails and previews per `pictureVersion` (a MatPhoto without it: per ThixPhoto's own stamp of the
+development, so a mark never fetches them again). Every change raises the library's `revision`; a
 moved photo keeps its `id` and appears in `changes.items` with its new `albumPath`.
 
 ## Changes
@@ -111,10 +115,15 @@ before MatPhoto read the sidecar again). ThixPhoto puts its change on that one a
 with the fields the change made and every other field of the result that is not at its default – nothing else, so a MatPhoto that
 merges keeps the rest and an older one that takes the body as the whole development loses nothing. When the answer has no development
 (`null`: the sidecar holds at most values that develop nothing – a split toning hue without its saturation, a balance, a straightening
-of a thousandth of a degree), ThixPhoto sends every field as its view shows it, so none of those comes back with the change – but
+of a thousandth of a degree), ThixPhoto sends every field as its view shows it (also such a value the view set before), so none of those
+comes back with the change and none the view shows is lost – but
 `colorNoiseReduction` only when the change made it (Lightroom's 25 of a RAW stays). ThixPhoto keeps what the answers say. When MatPhoto did not keep what was changed (a version that does not know a tool yet), ThixPhoto says "Bitte MatPhoto
 aktualisieren" – compared as MatPhoto keeps it (a development that develops nothing comes back as `null`); the crop and the
 straightening are sent rounded to five decimals, as MatPhoto keeps them.
+
+"Entwicklung kopieren" and the photo view ask for the photo first (`GET …/media/{id}`) and keep the answer in the index, so a copy never
+starts from a reading MatPhoto has replaced since (after its update read the sidecars again). A MatPhoto without that call (404, or 401 from
+the sign-in of its pages) leaves them to the index.
 
 ## Collections
 

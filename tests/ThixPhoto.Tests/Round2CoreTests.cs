@@ -116,7 +116,9 @@ public sealed class Round2CoreTests : IDisposable
         Assert.Equal(lightroom with { Rotation = 1 }, server.Sidecar("1"));
         Assert.Equal(lightroom with { Rotation = 1 }, DevelopService.Get(first.Id));
 
-        // from the photo view: it shows what the index had; every save puts only what was changed there on what MatPhoto has
+        // from the photo view of a MatPhoto older than the call for one photo: it shows what the index had; every save puts only what was changed there on what
+        // MatPhoto has
+        server.WithoutOnePhoto = System.Net.HttpStatusCode.NotFound;
         var second = TestData.Photo("IMG_2047.JPG");
         var shown = await DevelopService.GetAsync(second.Id);
         Assert.Equal(record, shown);

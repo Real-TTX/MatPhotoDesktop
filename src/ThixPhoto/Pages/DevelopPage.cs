@@ -773,7 +773,9 @@ public sealed class DevelopPage : UserControl
         DevelopSettings settings;
         try
         {
+            // (MatPhoto is asked for the photo: the index takes its answer, so the record is found again)
             settings = await DevelopService.GetAsync(record.Id);
+            record = CatalogService.Find(photo.Id) ?? record;
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Core.Platform.StorageException)
         {

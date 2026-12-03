@@ -1572,6 +1572,59 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task A_paste_after_a_copy_that_could_not_read_the_development_pastes_nothing_and_says_so()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        window.ShowPhotos(PhotoScope.All);
+        var photos = window.PhotosPage;
+        var grid = photos.Grid;
+        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        PhotoRecord Photo(string fileName) => grid.Photos.First(each => each.FileName == fileName);
+        var (warm, held, target) = (Photo("IMG_2060.JPG"), Photo("IMG_2047.JPG"), Photo("IMG_2041.JPG"));
+        var before = DevelopService.Get(target.Id);
+        Assert.NotEqual(DevelopService.Get(warm.Id).ToneOnly(), before.ToneOnly());
+        grid.Select(warm.Id);
+        photos.CopyDevelop();
+        await TestData.UntilAsync(() => photos.HasCopiedDevelop, "the warm development copied");
+
+        // another program holds the sidecar of the next photo: its copy fails and leaves nothing copied – a paste afterwards says so, not the warm development
+        var gate = new TaskCompletionSource();
+        Pages.PhotosPage.ReadDevelopForTests = async id =>
+        {
+            if (id == held.Id)
+            {
+                await gate.Task;
+                throw new IOException("Eine andere Anwendung verwendet die Datei.");
+            }
+
+            return await DevelopService.GetAsync(id);
+        };
+        grid.Select(held.Id);
+        photos.CopyDevelop();
+        gate.SetResult();
+        await TestData.UntilAsync(() => !photos.HasCopiedDevelop, "nothing copied after the failed copy");
+        grid.Select(target.Id);
+        await photos.PasteDevelopAsync();
+        Assert.Contains("Nichts eingefügt", photos.Message);
+        Assert.Equal(before, DevelopService.Get(target.Id));
+
+        // a paste while that copy still reads, which then fails: nothing either, and it says so
+        gate = new TaskCompletionSource();
+        grid.Select(held.Id);
+        photos.CopyDevelop();
+        grid.Select(target.Id);
+        var paste = photos.PasteDevelopAsync();
+        Assert.Contains("wird noch gelesen", photos.Message);
+        gate.SetResult();
+        await paste;
+        Assert.Contains("Nichts eingefügt", photos.Message);
+        Assert.Equal(before, DevelopService.Get(target.Id));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Turning_shows_arrows_of_its_own_and_never_the_arrow_of_resetting()
     {
         await _data.OpenSamplesAsync();

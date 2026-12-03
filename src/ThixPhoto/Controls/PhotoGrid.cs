@@ -438,7 +438,7 @@ public sealed class PhotoTile : Border
 
     public void SetPhoto(PhotoRecord photo)
     {
-        var reload = photo.EditStamp != Photo.EditStamp || photo.Modified != Photo.Modified || photo.Path != Photo.Path || photo.ServerVersion != Photo.ServerVersion;
+        var reload = photo.EditStamp != Photo.EditStamp || photo.Modified != Photo.Modified || photo.Path != Photo.Path || photo.PictureVersion != Photo.PictureVersion;
         Photo = photo;
         Show();
         if (reload && VisualRoot is not null)

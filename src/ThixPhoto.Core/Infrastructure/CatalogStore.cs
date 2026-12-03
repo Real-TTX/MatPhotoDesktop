@@ -975,8 +975,8 @@ internal sealed class CatalogStore : IDisposable
             EditStamp = reader.GetString(29),
             RemoteId = Text(30),
 
-            // a MatPhoto photo keeps the server's version where a folder library keeps the time of the sidecar
-            ServerVersion = reader.IsDBNull(30) ? 0 : reader.GetInt64(31),
+            // a MatPhoto photo keeps the version of the server's pictures where a folder library keeps the time of the sidecar
+            PictureVersion = reader.IsDBNull(30) ? 0 : reader.GetInt64(31),
             SidecarUnread = reader.GetInt64(31) == SidecarUnread,
         };
     }
