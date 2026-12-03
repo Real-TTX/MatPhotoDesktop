@@ -109,7 +109,7 @@ internal sealed class CatalogStore : IDisposable
                 Set("$lat", photo.Latitude);
                 Set("$lon", photo.Longitude);
                 SetMarks(parameters, photo.Marks);
-                Set("$develop", develop.IsDefault ? null : JsonSerializer.Serialize(develop, Json));
+                Set("$develop", DevelopJson(develop));
                 Set("$stamp", develop.Stamp());
                 Set("$sidecar", sidecarModified);
                 Set("$remote", photo.RemoteId);
@@ -123,17 +123,25 @@ internal sealed class CatalogStore : IDisposable
     }
 
     /// <summary>The marks and the development of photos changed (by this computer, another one or another program).</summary>
-    public void UpdateMarks(IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)> changes)
+    public void UpdateMarks(IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)> changes) => Update(changes, changed: true);
+
+    /// <summary>
+    /// The marks and the development of photos as this ThixPhoto reads sidecars that did not change (after an update, <see cref="DevelopOutdated"/>): nobody
+    /// changed the photos, so the time of their last change ("Zuletzt geändert") stays.
+    /// </summary>
+    public void UpdateReadAgain(IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)> changes) => Update(changes, changed: false);
+
+    private void Update(IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)> changes, bool changed)
     {
         lock (_gate)
         {
             using var transaction = _connection.BeginTransaction();
             using var command = _connection.CreateCommand();
             command.Transaction = transaction;
-            command.CommandText = """
+            command.CommandText = $"""
                 UPDATE Photo SET Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator,
-                    Copyright = $copyright, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar, ChangeDate = $now, UpdateDate = $now, UpdateUserId = 1,
-                    UpdateState = 2
+                    Copyright = $copyright, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar, {(changed ? "ChangeDate = $now, " : "")}UpdateDate = $now,
+                    UpdateUserId = 1, UpdateState = 2
                 WHERE Id = $id
                 """;
             var parameters = new[] { "$id", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright", "$develop", "$stamp",
@@ -142,7 +150,7 @@ internal sealed class CatalogStore : IDisposable
             {
                 parameters["$id"].Value = id;
                 SetMarks(parameters, marks);
-                parameters["$develop"].Value = develop.IsDefault ? DBNull.Value : JsonSerializer.Serialize(develop, Json);
+                parameters["$develop"].Value = (object?)DevelopJson(develop) ?? DBNull.Value;
                 parameters["$stamp"].Value = develop.Stamp();
                 parameters["$sidecar"].Value = sidecarModified;
                 parameters["$now"].Value = Now();
@@ -311,7 +319,7 @@ internal sealed class CatalogStore : IDisposable
                     where.Add($"Flag = {(int)PhotoFlag.Reject}");
                     break;
                 case PhotoScope.Edited:
-                    where.Add("Develop IS NOT NULL");
+                    where.Add("EditStamp <> ''");
                     break;
                 case PhotoScope.Videos:
                     where.Add($"Kind = {(int)MediaKind.Video}");
@@ -377,7 +385,7 @@ internal sealed class CatalogStore : IDisposable
             {
                 PhotoScope.Favorites => $"SELECT COUNT(*) FROM Photo WHERE Flag = {(int)PhotoFlag.Pick}",
                 PhotoScope.Rejected => $"SELECT COUNT(*) FROM Photo WHERE Flag = {(int)PhotoFlag.Reject}",
-                PhotoScope.Edited => "SELECT COUNT(*) FROM Photo WHERE Develop IS NOT NULL",
+                PhotoScope.Edited => "SELECT COUNT(*) FROM Photo WHERE EditStamp <> ''",
                 PhotoScope.Videos => $"SELECT COUNT(*) FROM Photo WHERE Kind = {(int)MediaKind.Video}",
                 PhotoScope.Raw => "SELECT COUNT(*) FROM Photo WHERE IsRaw = 1",
                 _ => "SELECT COUNT(*) FROM Photo",
@@ -894,7 +902,6 @@ internal sealed class CatalogStore : IDisposable
     {
         string? Text(int index) => reader.IsDBNull(index) ? null : reader.GetString(index);
         double? Real(int index) => reader.IsDBNull(index) ? null : reader.GetDouble(index);
-        var develop = Text(28);
         return new PhotoRecord
         {
             Id = reader.GetInt64(0),
@@ -928,11 +935,17 @@ internal sealed class CatalogStore : IDisposable
                 Creator = reader.GetString(26),
                 Copyright = reader.GetString(27),
             },
-            IsEdited = develop is not null,
+            IsEdited = reader.GetString(29).Length > 0,
             EditStamp = reader.GetString(29),
             RemoteId = Text(30),
         };
     }
+
+    /// <summary>
+    /// The development as the index keeps it: null only for none at all – a value that does not change the picture is kept too (Lightroom's colour noise
+    /// reduction of 25 alone), so a change made from the index writes it back into the sidecar. Whether a photo is developed says its stamp.
+    /// </summary>
+    private static string? DevelopJson(DevelopSettings develop) => develop == DevelopSettings.Default ? null : JsonSerializer.Serialize(develop, Json);
 
     private static T? Deserialize<T>(string json)
         where T : class

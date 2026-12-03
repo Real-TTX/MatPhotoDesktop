@@ -10,7 +10,7 @@ namespace ThixPhoto.Core.Imaging;
 /// Reads a photo into a bitmap: upright (the EXIF orientation applied), in sRGB, opaque (transparency onto white), RGBA with 8 bits per channel. JPEG, PNG,
 /// WebP, GIF and BMP are read by SkiaSharp (fast, a JPEG decoded smaller right away); HEIC, AVIF, TIFF, JPEG XL and every camera RAW by ImageMagick
 /// (Magick.NET). A RAW shows the JPEG the camera put into it (its colours, fast), like MatPhoto; the sensor data is developed when it has none that is large
-/// enough – at full size, when it has none of about the sensor's size.
+/// enough – for the preview and the full size (what is edited and exported) when it has none of about the sensor's size.
 /// </summary>
 public static class ImageDecoder
 {
@@ -219,11 +219,11 @@ public static class ImageDecoder
 
     /// <summary>
     /// A RAW: the largest JPEG the camera put into the file (turned by the file's orientation) when it is large enough (<see cref="EmbeddedIsEnough"/>), else the
-    /// developed sensor data – the full size develops the sensor data unless the camera put a JPEG of about the sensor's size into the file.
+    /// developed sensor data – the preview and the full size develop the sensor data unless the camera put a JPEG of about the sensor's size into the file.
     /// </summary>
     private static MagickImage ReadRaw(byte[] data, MagickFormat format, int maxEdge, int orientation)
     {
-        var sensorEdge = maxEdge > 0 ? 0 : SensorEdge(data, format);
+        var sensorEdge = IsThumbnail(maxEdge) ? 0 : SensorEdge(data, format);
         var embedded = new MagickReadSettings { Format = format };
         embedded.SetDefines(new ImageMagick.Formats.DngReadDefines { ReadThumbnails = true });
         try
@@ -255,14 +255,19 @@ public static class ImageDecoder
     }
 
     /// <summary>
-    /// Whether the camera's JPEG in a RAW (its long edge) will do: a picture of at most <paramref name="maxEdge"/> needs that much (1600 at most, the camera's
-    /// colours are worth more than a few pixels); the full size (0) needs at least 90 % of the sensor's long edge – many cameras put only a small JPEG into the
-    /// file (1616 pixels into a 6000 pixel RAW) – or 1600 when the sensor's size is not known (<paramref name="sensorEdge"/> 0).
+    /// Whether the camera's JPEG in a RAW (its long edge) will do. A thumbnail (<see cref="IsThumbnail"/>) needs as much as it shows (1600 at most, the camera's
+    /// colours are worth more than a few pixels). Everything a person edits and exports – the preview of the photo view and the loupe, the full size (0), an
+    /// export – comes from one picture per photo, so what is edited is what is exported: the camera's JPEG when it has at least 90 % of the sensor's long edge,
+    /// else the developed sensor data (many cameras put only a small JPEG into the file: 1616 pixels into a 6000 pixel RAW); 1600 when the sensor's size is not
+    /// known (<paramref name="sensorEdge"/> 0).
     /// </summary>
     internal static bool EmbeddedIsEnough(uint longEdge, int maxEdge, uint sensorEdge) =>
-        maxEdge > 0 ? longEdge >= Math.Min(maxEdge, 1600)
+        IsThumbnail(maxEdge) ? longEdge >= Math.Min(maxEdge, 1600)
         : sensorEdge > 0 ? longEdge >= sensorEdge * 0.9
         : longEdge >= 1600;
+
+    /// <summary>A picture smaller than the preview: a thumbnail of the grid (with a crop up to three times its edge), a look's sample.</summary>
+    private static bool IsThumbnail(int maxEdge) => maxEdge is > 0 and < ThumbnailCache.PreviewEdge;
 
     /// <summary>The long edge of a RAW's sensor data (read from its header; 0 when LibRaw cannot tell).</summary>
     private static uint SensorEdge(byte[] data, MagickFormat format)

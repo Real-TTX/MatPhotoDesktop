@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using SkiaSharp;
 using ThixPhoto.Core.Models;
@@ -29,6 +30,9 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
     private readonly Dictionary<string, MatPhotoCollectionDto> _collections = [];
     private readonly HashSet<string> _albums = ["2024/2024.07.14 Sommer am See", "2025/2025.05.03 Wanderung im Harz"];
     private readonly Dictionary<string, long> _changedAt = [];
+
+    /// <summary>The development in the sidecar of each photo – the truth; the record (<see cref="Media"/>) says none for one that develops nothing, as MatPhoto.</summary>
+    private readonly Dictionary<string, DevelopSettings> _sidecars = [];
     private bool _approved;
     private long _revision = 1;
 
@@ -47,11 +51,39 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
     /// <summary>False: a MatPhoto older than the tools beyond Lightroom's basic panel – it ignores what it does not know and keeps the rest.</summary>
     public bool KnowsEveryTool { get; set; } = true;
 
+    /// <summary>False: a MatPhoto before its PUT develop merged – it takes the body as the whole development (what the body leaves out is 0).</summary>
+    public bool Merges { get; set; } = true;
+
+    /// <summary>The bodies of PUT develop, as sent.</summary>
+    public List<JsonObject> DevelopBodies { get; } = [];
+
     public MatPhotoMediaDto Media(string id)
     {
         lock (_gate)
         {
             return _media[id];
+        }
+    }
+
+    /// <summary>The development the sidecar of a photo has.</summary>
+    public DevelopSettings Sidecar(string id)
+    {
+        lock (_gate)
+        {
+            return _sidecars.GetValueOrDefault(id, DevelopSettings.Default);
+        }
+    }
+
+    /// <summary>
+    /// The sidecar of a photo has <paramref name="sidecar"/>, the record still <paramref name="record"/>: a MatPhoto updated to read more of a sidecar before its
+    /// next scan read it again. Its answer to marks reads the sidecar.
+    /// </summary>
+    public void Stale(string id, DevelopSettings sidecar, DevelopSettings record)
+    {
+        lock (_gate)
+        {
+            _sidecars[id] = sidecar;
+            Store(_media[id] with { Develop = Answer(record), Version = Guid.NewGuid().ToString("N") });
         }
     }
 
@@ -119,12 +151,36 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                 case ["media", var id, "marks"]:
                 {
                     var marks = JsonSerializer.Deserialize<MatPhotoMarksDto>(body!, Json)!;
-                    return CanWrite ? Ok(Store(_media[id] with { Marks = marks, Version = Guid.NewGuid().ToString("N") })) : new HttpResponseMessage(HttpStatusCode.Forbidden);
+                    return CanWrite
+                        ? Ok(Store(_media[id] with { Marks = marks, Develop = Answer(_sidecars.GetValueOrDefault(id, DevelopSettings.Default)), Version = Guid.NewGuid().ToString("N") }))
+                        : new HttpResponseMessage(HttpStatusCode.Forbidden);
                 }
 
                 case ["media", var id, "develop"]:
                 {
-                    var develop = JsonSerializer.Deserialize<DevelopSettings>(body!, Json)!;
+                    var change = JsonNode.Parse(body!)!.AsObject();
+                    DevelopBodies.Add(change);
+                    DevelopSettings develop;
+                    if (Merges)
+                    {
+                        // what the body names (in any case) on the development of the sidecar; the rest stays
+                        var merged = JsonSerializer.SerializeToNode(_sidecars.GetValueOrDefault(id, DevelopSettings.Default), Json)!.AsObject();
+                        foreach (var (name, value) in change)
+                        {
+                            if (value is not null)
+                            {
+                                var known = merged.Select(property => property.Key).FirstOrDefault(key => key.Equals(name, StringComparison.OrdinalIgnoreCase));
+                                merged[known ?? name] = value.DeepClone();
+                            }
+                        }
+
+                        develop = merged.Deserialize<DevelopSettings>(Json)!;
+                    }
+                    else
+                    {
+                        develop = JsonSerializer.Deserialize<DevelopSettings>(body!, Json)!;
+                    }
+
                     if (!KnowsEveryTool)
                     {
                         develop = develop with
@@ -134,7 +190,8 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                         };
                     }
 
-                    return Ok(Store(_media[id] with { Develop = develop, Version = Guid.NewGuid().ToString("N") }));
+                    _sidecars[id] = develop;
+                    return Ok(Store(_media[id] with { Develop = Answer(develop), Version = Guid.NewGuid().ToString("N") }));
                 }
 
                 case ["media", "move"]:
@@ -179,6 +236,9 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
         return new HttpResponseMessage(HttpStatusCode.NotFound);
     }
+
+    /// <summary>What MatPhoto keeps of a development in its record and answers: none for one that develops nothing.</summary>
+    private static DevelopSettings? Answer(DevelopSettings develop) => develop.IsDefault ? null : develop;
 
     private static MatPhotoMarksDto Marks(int rating) => new(rating, "none", "none", [], "", "", "", "");
 

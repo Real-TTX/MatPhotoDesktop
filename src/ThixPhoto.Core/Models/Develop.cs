@@ -1,3 +1,7 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using System.Text.Json.Serialization;
+
 namespace ThixPhoto.Core.Models;
 
 /// <summary>
@@ -9,6 +13,9 @@ namespace ThixPhoto.Core.Models;
 public sealed record DevelopSettings
 {
     public static readonly DevelopSettings Default = new();
+
+    /// <summary>The names of the settings in JSON (camelCase), as the index keeps them and MatPhoto's API takes them.</summary>
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>Exposure in stops, −5 to +5.</summary>
     public double Exposure { get; init; }
@@ -86,8 +93,17 @@ public sealed record DevelopSettings
     /// <summary>Rauschen entfernen: the noise of the brightness, 0 to 100 (<c>crs:LuminanceSmoothing</c>).</summary>
     public double NoiseReduction { get; init; }
 
-    /// <summary>Farbrauschen entfernen, 0 to 100 (<c>crs:ColorNoiseReduction</c>).</summary>
+    /// <summary>
+    /// Farbrauschen entfernen, 0 to 100 (<c>crs:ColorNoiseReduction</c>). Lightroom and Camera Raw write 25 into the sidecar of every RAW they saw – their
+    /// colour noise reduction of the raw data, which the camera's picture ThixPhoto develops from has had already – so 25 is the zero line: the engine removes
+    /// colour noise only above it (<see cref="ColorNoiseAmount"/>: 26 a little, 100 fully), and 0 to 25 develop alike. The value is read and written as it is
+    /// (Lightroom keeps its 25); only a value above 25 makes a photo developed (<see cref="HasCreativeTone"/>) and goes into its <see cref="Stamp"/>.
+    /// </summary>
     public double ColorNoiseReduction { get; init; }
+
+    /// <summary>How much colour noise the engine removes, 0 to 1: <see cref="ColorNoiseReduction"/> above <see cref="AdobeRawColorNoiseReduction"/>, over the rest of the range.</summary>
+    [JsonIgnore]
+    public double ColorNoiseAmount => Math.Max(0, ColorNoiseReduction - AdobeRawColorNoiseReduction) / (100 - AdobeRawColorNoiseReduction);
 
     /// <summary>Quarter turns to the right (0 to 3).</summary>
     public int Rotation { get; init; }
@@ -106,18 +122,58 @@ public sealed record DevelopSettings
 
     public double CropBottom { get; init; } = 1;
 
+    [JsonIgnore]
     public bool HasCrop => CropLeft > 0.0001 || CropTop > 0.0001 || CropRight < 0.9999 || CropBottom < 0.9999 || Math.Abs(Angle) > 0.001;
 
+    [JsonIgnore]
     public bool HasGeometry => HasCrop || Rotation != 0 || FlipHorizontal;
 
+    [JsonIgnore]
     public bool HasTone => Exposure != 0 || Contrast != 0 || Highlights != 0 || Shadows != 0 || Whites != 0 || Blacks != 0 || Temperature != 0 || Tint != 0
         || Vibrance != 0 || Saturation != 0 || Clarity != 0 || Dehaze != 0 || Sharpness != 0 || Vignette != 0 || Grayscale || HasCreativeTone;
 
-    /// <summary>One of the tools beyond Lightroom's basic panel is used (Verstärken, Himmel, Farbstimmung, Korn, Rauschen …).</summary>
+    /// <summary>One of the tools beyond Lightroom's basic panel is used (Verstärken, Himmel, Farbstimmung, Korn, Rauschen …); a colour noise reduction only above 25.</summary>
+    [JsonIgnore]
     public bool HasCreativeTone => Enhance != 0 || Texture != 0 || Sky != 0 || GoldenHour != 0 || Foliage != 0 || Glow != 0 || ShadowSaturation != 0
-        || HighlightSaturation != 0 || Grain != 0 || NoiseReduction != 0 || ColorNoiseReduction != 0;
+        || HighlightSaturation != 0 || Grain != 0 || NoiseReduction != 0 || ColorNoiseAmount > 0;
 
+    /// <summary>The settings develop the photo as it is (they may still hold values that change nothing, like Lightroom's colour noise reduction of 25).</summary>
+    [JsonIgnore]
     public bool IsDefault => !HasTone && !HasGeometry;
+
+    /// <summary>
+    /// The settings of these that differ from <paramref name="from"/>, by their names in JSON: a change as MatPhoto's <c>PUT …/develop</c> takes it (what it
+    /// leaves out keeps the value MatPhoto has).
+    /// </summary>
+    public JsonObject ChangesFrom(DevelopSettings from)
+    {
+        var before = JsonSerializer.SerializeToNode(from, Json)!.AsObject();
+        var changes = new JsonObject();
+        foreach (var (name, value) in JsonSerializer.SerializeToNode(this, Json)!.AsObject())
+        {
+            if (!JsonNode.DeepEquals(value, before[name]))
+            {
+                changes[name] = value?.DeepClone();
+            }
+        }
+
+        return changes;
+    }
+
+    /// <summary>These settings with the ones <paramref name="changes"/> names (see <see cref="ChangesFrom"/>); a name these settings do not have is left out.</summary>
+    public DevelopSettings With(JsonObject changes)
+    {
+        var settings = JsonSerializer.SerializeToNode(this, Json)!.AsObject();
+        foreach (var (name, value) in changes)
+        {
+            if (value is not null && settings.ContainsKey(name))
+            {
+                settings[name] = value.DeepClone();
+            }
+        }
+
+        return settings.Deserialize<DevelopSettings>(Json) ?? this;
+    }
 
     /// <summary>The tone and colour of these settings without crop and turn (what a preset carries and what "Einstellungen einfügen" pastes).</summary>
     public DevelopSettings ToneOnly() => this with { Rotation = 0, FlipHorizontal = false, Angle = 0, CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 };
@@ -168,6 +224,7 @@ public sealed record DevelopSettings
 
     /// <summary>
     /// Lightroom's colour noise reduction of raw data: Lightroom and Camera Raw write <c>crs:ColorNoiseReduction="25"</c> into the sidecar of every RAW they saw.
+    /// The zero line of <see cref="ColorNoiseReduction"/>.
     /// </summary>
     public const double AdobeRawColorNoiseReduction = 25;
 
@@ -178,10 +235,11 @@ public sealed record DevelopSettings
     private const string BlurRevision = "blur2";
 
     /// <summary>
-    /// A short fingerprint of the settings (empty for the default); thumbnails of a developed photo are kept per fingerprint. The stamps (and thumbnails) of photos
-    /// developed before stay where the picture stays: the tools that came later count only when one is used – a colour noise reduction of
-    /// <see cref="AdobeRawColorNoiseReduction"/> alone does not count (Lightroom's RAWs keep the stamp they had before ThixPhoto read it; it is still developed)
-    /// – and the tools that compare with a blur add <see cref="BlurRevision"/> (sharpening does not: its radius at the size of a thumbnail drew no frame).
+    /// A short fingerprint of the settings (empty when they develop nothing); thumbnails of a developed photo are kept per fingerprint. The stamps (and
+    /// thumbnails) of photos developed before stay where the picture stays: the tools that came later count only when one is used – the colour noise reduction
+    /// with what it removes above its zero line (<see cref="ColorNoiseAmount"/>: 0 to 25 develop alike, Lightroom's RAWs keep the stamp they had before
+    /// ThixPhoto read their 25) – and the tools that compare with a blur add <see cref="BlurRevision"/> (sharpening does not: its radius at the size of a
+    /// thumbnail drew no frame).
     /// </summary>
     public string Stamp()
     {
@@ -192,14 +250,14 @@ public sealed record DevelopSettings
 
         var text = string.Join('|', Exposure, Contrast, Highlights, Shadows, Whites, Blacks, Temperature, Tint, Vibrance, Saturation, Clarity, Dehaze,
             Sharpness, Vignette, Grayscale, Rotation, FlipHorizontal, Angle, CropLeft, CropTop, CropRight, CropBottom);
-        var colourNoise = ColorNoiseReduction == AdobeRawColorNoiseReduction ? 0 : ColorNoiseReduction;
-        if ((this with { ColorNoiseReduction = colourNoise }).HasCreativeTone || ShadowHue != 0 || HighlightHue != 0 || ToningBalance != 0)
+        var colourNoise = Math.Max(0, ColorNoiseReduction - AdobeRawColorNoiseReduction);
+        if (HasCreativeTone || ShadowHue != 0 || HighlightHue != 0 || ToningBalance != 0)
         {
             text += "|" + string.Join('|', Enhance, Texture, Sky, GoldenHour, Foliage, Glow, ShadowHue, ShadowSaturation, HighlightHue, HighlightSaturation,
-                ToningBalance, Grain, NoiseReduction, ColorNoiseReduction);
+                ToningBalance, Grain, NoiseReduction, colourNoise);
         }
 
-        if (Clarity != 0 || Dehaze != 0 || Texture != 0 || Glow != 0 || NoiseReduction != 0 || colourNoise != 0)
+        if (Clarity != 0 || Dehaze != 0 || Texture != 0 || Glow != 0 || NoiseReduction != 0 || colourNoise > 0)
         {
             text += "|" + BlurRevision;
         }
@@ -275,6 +333,12 @@ public sealed record DevelopSettings
         };
     }
 }
+
+/// <summary>
+/// A change of the development of a photo: the settings it was made from and the settings wanted. A library that keeps more of a development than ThixPhoto's
+/// index knows (MatPhoto) takes only what changed (<see cref="DevelopSettings.ChangesFrom"/>) and keeps the rest.
+/// </summary>
+public sealed record DevelopEdit(DevelopSettings From, DevelopSettings To);
 
 /// <summary>
 /// A look of ThixPhoto (Entwickeln › Looks, Schnellentwicklung): a named development in a group to put on photos with one click – and, in the develop view, with a

@@ -36,15 +36,16 @@ internal interface IPhotoSource : IDisposable
     /// <summary>A rendered picture the server has (MatPhoto: its preview); null when the source has none and the photo is decoded here.</summary>
     Task<byte[]?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken);
 
-    /// <summary>The marks and the development of a photo as the source has them now.</summary>
+    /// <summary>The marks and the development of a photo as the source has them now (an <see cref="IOException"/> when its sidecar cannot be read now).</summary>
     Task<SidecarContent> ReadMarksAsync(PhotoRecord photo, CancellationToken cancellationToken);
 
     /// <summary>
     /// Writes the marks and the development of photos (sidecars or the server); a development of null stays as the library has it (a change of marks only).
+    /// A sidecar writes the development wanted (<see cref="DevelopEdit.To"/>); MatPhoto gets only what changed, so it keeps what the index does not know.
     /// Returns what the index should remember: the marks and the development as the library keeps them now, the sidecar times.
     /// </summary>
     Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
-        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings? Develop)> changes, CancellationToken cancellationToken);
+        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopEdit? Develop)> changes, CancellationToken cancellationToken);
 
     Task CreateAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken);
 

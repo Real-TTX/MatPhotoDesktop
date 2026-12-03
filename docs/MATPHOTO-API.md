@@ -80,8 +80,10 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
 ```
 
 `kind`: `photo` | `video`. `flag`: `none` | `pick` | `reject`. `label`: `none` | `red` | `yellow` | `green` | `blue` | `purple`.
-The development has the fields (and ranges) of FORMAT.md; a field a client leaves out is 0, so older clients keep working. MatPhoto develops the
-thumbnails and previews with the same pipeline as ThixPhoto (Verstärken, Himmel, Farbstimmung, Korn … included).
+The development has the fields (and ranges) of FORMAT.md; in `PUT …/develop` a field a client leaves out keeps the value the sidecar has (a
+photo without a development starts from 0 and the crop 0, 0, 1, 1), so older clients keep working and erase nothing. `develop` is `null` for a
+development that develops nothing (MatPhoto keeps such values only in the sidecar). MatPhoto develops the thumbnails and previews with the same
+pipeline as ThixPhoto (Verstärken, Himmel, Farbstimmung, Korn … included; `colorNoiseReduction` works only above 25, Lightroom's value for RAWs).
 `takenDate` is local time without offset (as the camera wrote it). `version` changes whenever marks, development or the file change
 (ThixPhoto compares it). Every change raises the library's `revision`; a moved photo keeps its `id` and appears in `changes.items`
 with its new `albumPath`.
@@ -102,10 +104,14 @@ with its new `albumPath`.
 | `POST libraries/{lib}/trash/empty` `{}` | 200 |
 | `POST libraries/{lib}/media` multipart: `albumPath`, `modified` (ISO), `file` | the new Media (the import) |
 
-A change of marks sends only `marks` (the development stays as MatPhoto has it); `develop` follows only when it differs from the
-`develop` of the answer to `marks`. ThixPhoto keeps what the answers say. When MatPhoto kept less of a development than it was sent
-(a version that does not know a tool yet), ThixPhoto says "Bitte MatPhoto aktualisieren"; the crop and the straightening are sent
-rounded to five decimals, as MatPhoto keeps them.
+A change of marks sends only `marks` (the development stays as MatPhoto has it). A change of the development first sends `marks` too:
+the answer has the development of the sidecar, which may hold more than ThixPhoto's index knows (Lightroom's texture or split toning
+before MatPhoto read the sidecar again). ThixPhoto puts its change on that one and sends `develop` only when that makes a difference,
+with the fields the change made and every other field of the result that is not at its default – nothing else, so a MatPhoto that
+merges keeps the rest and an older one that takes the body as the whole development loses nothing. ThixPhoto keeps what the answers
+say. When MatPhoto did not keep what was changed (a version that does not know a tool yet), ThixPhoto says "Bitte MatPhoto
+aktualisieren" – compared as MatPhoto keeps it (a development that develops nothing comes back as `null`); the crop and the
+straightening are sent rounded to five decimals, as MatPhoto keeps them.
 
 ## Collections
 

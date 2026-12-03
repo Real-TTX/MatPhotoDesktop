@@ -105,7 +105,7 @@ public sealed record PhotoRecord
 
     public PhotoMarks Marks { get; init; } = PhotoMarks.Empty;
 
-    /// <summary>The photo has development settings (it is shown developed).</summary>
+    /// <summary>The photo is shown developed (its development changes the picture: <see cref="EditStamp"/> is not empty).</summary>
     public bool IsEdited { get; init; }
 
     /// <summary>A short fingerprint of the development settings (empty: none); thumbnails are kept per fingerprint.</summary>

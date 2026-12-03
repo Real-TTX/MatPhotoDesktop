@@ -9,6 +9,22 @@ namespace ThixPhoto.Core.Files;
 /// <summary>What a sidecar says about its photo.</summary>
 public sealed record SidecarContent(PhotoMarks Marks, DevelopSettings Develop);
 
+/// <summary>How reading the sidecar of a photo went.</summary>
+public enum SidecarStatus
+{
+    /// <summary>The photo has no sidecar.</summary>
+    None = 0,
+
+    /// <summary>The sidecar was read.</summary>
+    Read = 1,
+
+    /// <summary>The sidecar is no XMP (broken, or half written by another program).</summary>
+    Broken = 2,
+
+    /// <summary>The sidecar is there but cannot be read now (another program holds it, no access, the share went away).</summary>
+    Unreadable = 3,
+}
+
 /// <summary>
 /// The XMP sidecar of a photo (<c>IMG_0001.JPG.xmp</c>): plain XML that Lightroom, Bridge, darktable, digiKam and MatPhoto read. ThixPhoto writes only the
 /// properties it owns and keeps everything else in the file as it was (a sidecar of Lightroom keeps its tone curve, its masks, its history):
@@ -89,8 +105,15 @@ public static class XmpSidecar
 
     private static readonly string[] LabelNames = ["", "Red", "Yellow", "Green", "Blue", "Purple"];
 
-    /// <summary>Reads the sidecar of a photo: ThixPhoto's own (<c>IMG_0001.CR2.xmp</c>), else Adobe's (<c>IMG_0001.xmp</c>); null when there is none or it is broken.</summary>
-    public static SidecarContent? Read(string photoPath)
+    /// <summary>Reads the sidecar of a photo: ThixPhoto's own (<c>IMG_0001.CR2.xmp</c>), else Adobe's (<c>IMG_0001.xmp</c>); null when there is none or it cannot be read.</summary>
+    public static SidecarContent? Read(string photoPath) => Read(photoPath, out _);
+
+    /// <summary>
+    /// Reads the sidecar of a photo like <see cref="Read(string)"/> and says how it went: null with <see cref="SidecarStatus.None"/> is a photo without a
+    /// sidecar, null with <see cref="SidecarStatus.Unreadable"/> or <see cref="SidecarStatus.Broken"/> one whose sidecar says something nobody could read now –
+    /// what the index knows of it must stay.
+    /// </summary>
+    public static SidecarContent? Read(string photoPath, out SidecarStatus status)
     {
         foreach (var path in new[] { LibraryLayout.SidecarOf(photoPath), LibraryLayout.AdobeSidecarOf(photoPath) })
         {
@@ -102,14 +125,22 @@ public static class XmpSidecar
             try
             {
                 var document = Parse(File.ReadAllText(path));
+                status = SidecarStatus.Read;
                 return new SidecarContent(ReadMarks(document), ReadDevelop(document));
             }
-            catch (Exception ex) when (ex is XmlException or IOException or UnauthorizedAccessException)
+            catch (XmlException)
             {
+                status = SidecarStatus.Broken;
+                return null;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                status = SidecarStatus.Unreadable;
                 return null;
             }
         }
 
+        status = SidecarStatus.None;
         return null;
     }
 

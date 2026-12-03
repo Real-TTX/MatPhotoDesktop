@@ -94,9 +94,10 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var folders = new List<string>();
         var toIndex = new List<string>();
-        var sidecarOnly = new List<(long Id, string Path)>();
+        var sidecarOnly = new List<(long Id, string Path, bool Listed)>();
         var readAgain = new List<(long Id, string Path)>();
         var failed = 0;
+        var unread = 0;
 
         var pending = new Stack<string>();
         pending.Push("");
@@ -145,7 +146,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                 }
                 else if (state.SidecarModified != sidecar)
                 {
-                    sidecarOnly.Add((state.Id, libraryPath));
+                    sidecarOnly.Add((state.Id, libraryPath, sidecar != 0));
                 }
                 else if (developOutdated && sidecar != 0)
                 {
@@ -182,21 +183,53 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             progress?.Report(new WorkProgress(done, toIndex.Count, batch[^1]));
         }
 
-        if (sidecarOnly.Count > 0)
+        // a sidecar that cannot be read now keeps what the index knows and its old time: the next scan reads it again
+        var sidecarsRead = new List<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>();
+        foreach (var item in sidecarOnly)
         {
-            store.UpdateMarks([.. sidecarOnly.Select(item => ReadMarksOf(root, item.Id, item.Path))]);
+            if (ReadMarksOf(root, item.Id, item.Path, item.Listed, out var unreadable) is { } read)
+            {
+                sidecarsRead.Add(read);
+            }
+            else
+            {
+                failed++;
+                unread += unreadable ? 1 : 0;
+            }
         }
 
-        // the sidecars an older ThixPhoto read: only a development that reads differently now changes (the rest keeps the time of its last change)
+        if (sidecarsRead.Count > 0)
+        {
+            store.UpdateMarks(sidecarsRead);
+        }
+
+        // the sidecars an older ThixPhoto read: only a development that reads differently now changes, without counting as a change of the photo; a sidecar that
+        // cannot be read now keeps the index as it is, and the next scan reads them all again (a broken one: that ThixPhoto saw the same file)
         var readDifferently = 0;
         done = 0;
         foreach (var batch in readAgain.Chunk(BatchSize))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var changed = batch.Select(item => ReadMarksOf(root, item.Id, item.Path)).Where(item => item.Develop != store.DevelopOf(item.Id)).ToList();
+            var changed = new List<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>();
+            foreach (var item in batch)
+            {
+                if (ReadMarksOf(root, item.Id, item.Path, listed: true, out var unreadable) is { } read)
+                {
+                    if (read.Develop != store.DevelopOf(item.Id))
+                    {
+                        changed.Add(read);
+                    }
+                }
+                else if (unreadable)
+                {
+                    failed++;
+                    unread++;
+                }
+            }
+
             if (changed.Count > 0)
             {
-                store.UpdateMarks(changed);
+                store.UpdateReadAgain(changed);
                 readDifferently += changed.Count;
             }
 
@@ -204,17 +237,17 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             progress?.Report(new WorkProgress(done, readAgain.Count, batch[^1].Path));
         }
 
-        if (developOutdated)
+        if (developOutdated && unread == 0)
         {
             store.DevelopRead();
         }
 
         store.ReplaceFolders(folders);
         store.SetState("last-scan", AppClock.Now.ToString("O", CultureInfo.InvariantCulture));
-        return new ScanResult(added, toIndex.Count - added + sidecarOnly.Count + readDifferently, removed.Count, failed, seen.Count);
+        return new ScanResult(added, toIndex.Count - added + sidecarsRead.Count + readDifferently, removed.Count, failed, seen.Count);
     }
 
-    /// <summary>Reads one file of the library: its metadata, its sidecar (or the marks it carries itself). Null when it cannot be read.</summary>
+    /// <summary>Reads one file of the library: its metadata, its sidecar (or the marks it carries itself). Null when it or its sidecar cannot be read now.</summary>
     private static (PhotoRecord Photo, DevelopSettings Develop, long SidecarModified)? ReadPhoto(string root, string libraryPath)
     {
         var local = LibraryLayout.ToLocal(root, libraryPath);
@@ -244,7 +277,14 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                 ?? AlbumNames.Parse(LibraryLayout.NameOf(album)).Date?.ToDateTime(TimeOnly.MinValue)
                 ?? DateTime.SpecifyKind(file.LastWriteTime, DateTimeKind.Unspecified);
             var turned = metadata.Orientation is >= 5 and <= 8;
-            var sidecar = XmpSidecar.Read(local);
+            var sidecar = XmpSidecar.Read(local, out var status);
+            if (status == SidecarStatus.Unreadable)
+            {
+                // read again later, rather than indexed without its marks
+                Log.Warning($"Scan: the sidecar of {libraryPath} could not be read");
+                return null;
+            }
+
             var photo = new PhotoRecord
             {
                 Path = libraryPath,
@@ -277,10 +317,23 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         }
     }
 
-    private static (long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified) ReadMarksOf(string root, long id, string libraryPath)
+    /// <summary>
+    /// The marks and the development the sidecar of a photo says now (none: no marks, no development). Null when it says something that cannot be read: it is
+    /// broken, or – <paramref name="unreadable"/> – another program holds it, the access is missing, the share went away or the sidecar the folder listed
+    /// (<paramref name="listed"/>) is not there; the index keeps what it knows of the photo, a later scan reads it again.
+    /// </summary>
+    private static (long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)? ReadMarksOf(string root, long id, string libraryPath, bool listed,
+        out bool unreadable)
     {
         var local = LibraryLayout.ToLocal(root, libraryPath);
-        var sidecar = XmpSidecar.Read(local);
+        var sidecar = XmpSidecar.Read(local, out var status);
+        unreadable = status == SidecarStatus.Unreadable || (status == SidecarStatus.None && listed);
+        if (unreadable || status == SidecarStatus.Broken)
+        {
+            Log.Warning($"Scan: the sidecar of {libraryPath} could not be read ({status})");
+            return null;
+        }
+
         return (id, sidecar?.Marks ?? PhotoMarks.Empty, sidecar?.Develop ?? DevelopSettings.Default, SidecarStamp(local));
     }
 
@@ -370,10 +423,10 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     public Task<byte[]?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken) => Task.FromResult<byte[]?>(null);
 
     public Task<SidecarContent> ReadMarksAsync(PhotoRecord photo, CancellationToken cancellationToken) => Task.Run(() =>
-        XmpSidecar.Read(LibraryLayout.ToLocal(RootOrThrow, photo.Path)) ?? new SidecarContent(photo.Marks, DevelopSettings.Default), cancellationToken);
+        ReadSidecar(LibraryLayout.ToLocal(RootOrThrow, photo.Path), photo.FileName) ?? new SidecarContent(photo.Marks, DevelopSettings.Default), cancellationToken);
 
     public Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
-        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings? Develop)> changes, CancellationToken cancellationToken) => Task.Run(() =>
+        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopEdit? Develop)> changes, CancellationToken cancellationToken) => Task.Run(() =>
     {
         EnsureWritable();
         var root = RootOrThrow;
@@ -381,7 +434,9 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         foreach (var (photo, marks, change) in changes)
         {
             var local = LibraryLayout.ToLocal(root, photo.Path);
-            var develop = change ?? XmpSidecar.Read(local)?.Develop ?? DevelopSettings.Default;
+
+            // marks only: the development the sidecar has (a broken one is replaced; one that cannot be read now is not written over with none)
+            var develop = change?.To ?? ReadSidecar(local, photo.FileName)?.Develop ?? DevelopSettings.Default;
             XmpSidecar.Write(local, marks, develop);
             written.Add((photo.Id, marks, develop, SidecarStamp(local)));
         }
@@ -623,6 +678,19 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         {
             Log.Warning($"Journal of {Library.Id} could not be written ({ex.GetType().Name})");
         }
+    }
+
+    /// <summary>
+    /// The sidecar of a photo (null: none, or a broken one); an <see cref="IOException"/> when it is there but cannot be read now – nothing may then be written
+    /// as if it said nothing.
+    /// </summary>
+    private static SidecarContent? ReadSidecar(string localPhotoPath, string fileName)
+    {
+        var content = XmpSidecar.Read(localPhotoPath, out var status);
+        return status == SidecarStatus.Unreadable
+            ? throw new IOException($"Die XMP-Datei von „{fileName}“ kann gerade nicht gelesen werden – ein anderes Programm hat sie geöffnet, der Zugriff fehlt "
+                + "oder die Freigabe ist nicht erreichbar. Bitte später noch einmal versuchen.")
+            : content;
     }
 
     /// <summary>The time of a photo's sidecar (its own or Adobe's, the later one; 0 without one).</summary>

@@ -14,10 +14,11 @@ public static class ThumbnailService
     private const int MaxPreviewFiles = 1500;
 
     /// <summary>
-    /// Raised when the engine draws a development differently only at the size of a preview, so this computer's previews of developed photos are made again
-    /// (2: sharpening on the padded blur leaves no light line at the edges; a thumbnail's radius never drew one).
+    /// Raised when the engine draws a development differently only at the size of a preview, so this computer's previews of developed photos (and of every RAW)
+    /// are made again (2: sharpening on the padded blur leaves no light line at the edges; a thumbnail's radius never drew one. 3: a RAW whose camera put a JPEG
+    /// smaller than its sensor into it is previewed from its sensor data, like its full size and its exports).
     /// </summary>
-    private const string PreviewRevision = "p2";
+    private const string PreviewRevision = "p3";
 
     private static readonly SemaphoreSlim Gate = new(Math.Clamp(Environment.ProcessorCount - 2, 2, 6));
     private static readonly Lock BaseGate = new();
@@ -132,7 +133,7 @@ public static class ThumbnailService
         }
 
         var cache = shared ? session.Source.CacheDirectory : Path.Combine(AppPaths.LibraryDirectory(session.Library.Id), "previews");
-        var stamp = shared || photo.EditStamp.Length == 0 ? photo.EditStamp : photo.EditStamp + "|" + PreviewRevision;
+        var stamp = shared || (photo.EditStamp.Length == 0 && !photo.IsRaw) ? photo.EditStamp : photo.EditStamp + "|" + PreviewRevision;
         var key = ThumbnailCache.Key(photo.Path, photo.Size, photo.Modified, stamp, edge);
         if (ThumbnailCache.Read(cache, key) is { } cached)
         {

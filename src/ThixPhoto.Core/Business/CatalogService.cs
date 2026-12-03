@@ -137,7 +137,7 @@ public static class CatalogService
         {
             var photos = session.Store.FindMany(ids);
             var changes = photos
-                .Select(photo => (Photo: photo, Marks: change(photo.Marks), Develop: (DevelopSettings?)null))
+                .Select(photo => (Photo: photo, Marks: change(photo.Marks), Develop: (DevelopEdit?)null))
                 .Where(item => !item.Marks.Equals(item.Photo.Marks))
                 .ToList();
             if (changes.Count == 0)

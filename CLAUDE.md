@@ -71,16 +71,23 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        DevelopPreset, ExportPreset), Query (PhotoQuery, PhotoScope, PhotoFilter, PhotoSort, PhotoCollection), Library,
                        Import, Trash, AppSettings, SyncState, InstallerConfig, BusinessException
   Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, XmpSidecar (read/update/write, keeps foreign
-                       properties), LibraryJournal (own file per device, whole lines only), LibraryFiles (manifest, collections JSON)
-  Imaging/             ImageDecoder (Skia, else Magick; RAW: embedded preview, else LibRaw), MetadataReader, DevelopEngine (geometry →
+                       properties; Read tells "none" from "cannot be read now" (SidecarStatus): such a sidecar keeps what the index knows
+                       and is read at the next scan, nothing is written over it), LibraryJournal (own file per device, whole lines only),
+                       LibraryFiles (manifest, collections JSON)
+  Imaging/             ImageDecoder (Skia, else Magick; RAW: the camera's JPEG, else LibRaw – what is edited and exported (preview, full
+                       size) comes from one picture per photo, the JPEG only when it is about the sensor's size; thumbnails may take a
+                       smaller JPEG), MetadataReader, DevelopEngine (geometry →
                        noise reduction → [Verstärken: Analyze + Enhanced add to the sliders] → white balance/exposure → tone curve →
                        colour, foliage, sky (SkyMask), golden hour, split toning → vignette → texture → clarity → glow → sharpening →
                        grain; the radii follow the long edge, so a thumbnail looks like the export made small (noise
-                       reduction: radii for 4000 px, small ones exact in ExactBlur; grain: cells of 1/1600, weaker below 1600 px);
+                       reduction: radii for 4000 px of the photo before the crop, small ones exact in ExactBlur, colour noise only above
+                       25 – Lightroom's value for RAWs is the zero line, DevelopSettings.ColorNoiseAmount; grain: cells of 1/1600 of the
+                       cropped picture, weaker below 1600 px);
                        Blur pads the photo with its own edge pixels; histogram), ImageEncoder, ThumbnailCache. MatPhoto's
                        server has a port of this engine (../MatPhoto, Services/Library/DevelopEngine.cs): change both together
   Sources/             IPhotoSource (the contract of a library), FolderSource (folder and SMB share: scan with sidecar stamps,
-                       journals, albums, trash, import, collections), MatPhotoClient + MatPhotoSource (the app API)
+                       journals, albums, trash, import, collections), MatPhotoClient + MatPhotoSource (the app API; a development
+                       change (DevelopEdit) goes onto the development MatPhoto has: only what changed plus what is not at its default)
   Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state), CatalogStore (index.db per library: the index –
                        a cache, rebuilt from the files; also the vectors of the search by meaning), AppPaths, AppInfo, SettingsStore,
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
@@ -94,7 +101,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        photos, Recommend by words and ImageStatistics, RenderPreviewsAsync), ExportService.SaveCopyAsync ("Kopie
                        speichern": a developed JPEG beside the original), DevelopService.RenderFullAsync (100 % zoom), DevelopService.GetAsync (the
                        development the library has: the sidecar's while the index is outdated – ChangeAsync and the exports start from
-                       it too), DevelopSettings.Turned/Mirrored (a turn or mirror as seen: the crop and the straightening go with it),
+                       it too; the sidecars read again then do not count as a change: CatalogStore.UpdateReadAgain), DevelopService.SaveAsync
+                       (with `from`, the settings the view started from: only what the view changed goes on what the library has),
+                       DevelopSettings.Turned/Mirrored (a turn or mirror as seen: the crop and the straightening go with it),
                        AiService (settings + API key in the token store, AdjustAsync = the assistant of the photo view (a wish → slider
                        values; ApplyAdjustment puts only what it changed on the settings of when the answer arrives), check/suggest models, DescribeAsync: developed preview ≤ 1024 px
                        → JSON {title, description, keywords} → marks as the settings say; DescribeInBackground after an import;

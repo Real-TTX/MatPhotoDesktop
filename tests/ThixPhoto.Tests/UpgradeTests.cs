@@ -192,7 +192,7 @@ public sealed class UpgradeTests : IDisposable
     }
 
     [Fact]
-    public void Lightrooms_colour_noise_reduction_of_a_raw_keeps_its_stamp_and_is_still_developed()
+    public void Lightrooms_colour_noise_reduction_of_a_raw_is_the_zero_line_it_is_read_as_it_is_and_keeps_the_stamp()
     {
         var folder = Path.Combine(_data.Folder, "raw");
         Directory.CreateDirectory(folder);
@@ -207,13 +207,15 @@ public sealed class UpgradeTests : IDisposable
         Assert.Equal(OldStamp(before), develop.Stamp());
         Assert.Equal(before.Stamp(), develop.Stamp());
         Assert.NotEqual(develop.Stamp(), (develop with { ColorNoiseReduction = 30 }).Stamp());
-        Assert.NotEqual((develop with { Grain = 10 }).Stamp(), (before with { Grain = 10 }).Stamp());
+        Assert.Equal((develop with { Grain = 10 }).Stamp(), (before with { Grain = 10 }).Stamp());
 
-        // big enough for the radius of the colour noise reduction (it scales with the size of the picture)
+        // big enough for the radius of the colour noise reduction (it scales with the size of the picture): 25 develops like 0, above it removes colour noise
         using var noisy = Noise(800, 600);
-        using var reduced = DevelopEngine.Render(noisy, develop);
-        using var sharpened = DevelopEngine.Render(noisy, before);
-        Assert.NotEqual(reduced.Bytes, sharpened.Bytes);
+        using var lightroom = DevelopEngine.Render(noisy, develop);
+        using var none = DevelopEngine.Render(noisy, before);
+        using var more = DevelopEngine.Render(noisy, develop with { ColorNoiseReduction = 60 });
+        Assert.Equal(none.Bytes, lightroom.Bytes);
+        Assert.NotEqual(none.Bytes, more.Bytes);
     }
 
     [Fact]

@@ -31,9 +31,13 @@ public static class DevelopService
         return await CurrentAsync(session, photo, cancellationToken);
     }
 
-    /// <summary>Saves the settings of one photo (after the sliders stopped).</summary>
-    public static Task SaveAsync(long id, DevelopSettings settings, CancellationToken cancellationToken = default) =>
-        ChangeAsync([id], _ => settings, cancellationToken);
+    /// <summary>
+    /// Saves the settings of one photo (after the sliders stopped). <paramref name="from"/>: the settings the view started from (what it last saved) – then only
+    /// what the view changed goes onto the development the library has now, and what the view did not know of it stays (MatPhoto's answer told the index more
+    /// than the view showed); without it the settings are taken as they are.
+    /// </summary>
+    public static Task SaveAsync(long id, DevelopSettings settings, DevelopSettings? from = null, CancellationToken cancellationToken = default) =>
+        ChangeAsync([id], current => from is null ? settings : current.With(Validate(settings).ChangesFrom(Validate(from))), cancellationToken);
 
     public static Task ResetAsync(IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default) =>
         ChangeAsync(ids, _ => DevelopSettings.Default, cancellationToken);
@@ -53,8 +57,8 @@ public static class DevelopService
         ChangeAsync(ids, settings => settings.Turned(quarterTurns), cancellationToken);
 
     /// <summary>
-    /// Changes the development of photos: written into the library (sidecars, MatPhoto), then into the index – as the library stored it. A MatPhoto that kept
-    /// less than it was sent (a version that does not know a tool yet) is a <see cref="BusinessException"/>; the index then says what MatPhoto has.
+    /// Changes the development of photos: written into the library (sidecars, MatPhoto), then into the index – as the library stored it. A MatPhoto that did not
+    /// keep what was changed (a version that does not know a tool yet) is a <see cref="BusinessException"/>; the index then says what MatPhoto has.
     /// </summary>
     public static async Task ChangeAsync(IReadOnlyCollection<long> ids, Func<DevelopSettings, DevelopSettings> change, CancellationToken cancellationToken = default)
     {
@@ -64,7 +68,7 @@ public static class DevelopService
         var changed = await session.ChangeOneByOneAsync(async () =>
         {
             var photos = session.Store.FindMany(ids);
-            var changes = new List<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings? Develop)>();
+            var changes = new List<(PhotoRecord Photo, PhotoMarks Marks, DevelopEdit? Develop)>();
             foreach (var photo in photos)
             {
                 if (photo.Kind == MediaKind.Video)
@@ -76,7 +80,7 @@ public static class DevelopService
                 var next = Validate(change(current));
                 if (next != current)
                 {
-                    changes.Add((photo, photo.Marks, next));
+                    changes.Add((photo, photo.Marks, new DevelopEdit(current, next)));
                 }
             }
 
@@ -87,8 +91,8 @@ public static class DevelopService
 
             var written = await session.Source.WriteMarksAsync(changes, cancellationToken);
             session.Store.UpdateMarks(written);
-            var sent = changes.ToDictionary(item => item.Photo.Id, item => item.Develop);
-            incomplete = written.Any(item => sent.TryGetValue(item.Id, out var develop) && Validate(item.Develop) != develop);
+            var sent = changes.ToDictionary(item => item.Photo.Id, item => item.Develop!);
+            incomplete = written.Any(item => sent.TryGetValue(item.Id, out var develop) && !Keeps(item.Develop, develop));
             return true;
         }, cancellationToken);
         if (changed)
@@ -133,6 +137,18 @@ public static class DevelopService
 
             return new DevelopResult(image, DevelopEngine.ComputeHistogram(image));
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Whether the development a library stored keeps a change: putting what the change made on it again changes nothing that develops – compared as MatPhoto
+    /// stores it, which keeps no development that develops nothing (it answers none for a split toning hue without its colour, a straightening of a thousandth
+    /// of a degree or a colour noise reduction of 25), and leaving alone what the library has beyond the change.
+    /// </summary>
+    private static bool Keeps(DevelopSettings stored, DevelopEdit change)
+    {
+        static DevelopSettings Kept(DevelopSettings settings) => settings.IsDefault ? DevelopSettings.Default : settings;
+        var valid = Validate(stored);
+        return Kept(valid) == Kept(Validate(valid.With(change.To.ChangesFrom(change.From))));
     }
 
     /// <summary>The development the library has: the index's, or – in a folder library – the sidecar's while the index holds what an older ThixPhoto read.</summary>

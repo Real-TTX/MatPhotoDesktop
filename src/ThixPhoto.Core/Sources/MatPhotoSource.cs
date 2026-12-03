@@ -132,20 +132,34 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         Task.FromResult(new SidecarContent(photo.Marks, DevelopSettings.Default));
 
     /// <summary>
-    /// Puts the marks, and the development when it is given and differs from MatPhoto's; the index remembers what MatPhoto stored (a MatPhoto that does not know a
-    /// tool yet keeps less than it was sent).
+    /// Puts the marks, then a change of the development onto the one MatPhoto has (its answer to the marks reads the sidecar, so it knows what the index may not
+    /// know yet: Lightroom's texture, split toning, noise reduction). MatPhoto gets what the change made and every other setting of the result that is not at
+    /// its default – a MatPhoto that merges keeps what it is not sent, an older one that takes the body as the whole development loses nothing – and nothing
+    /// when the change makes no difference there. The index remembers what MatPhoto answered (a MatPhoto that does not know a tool yet keeps less).
     /// </summary>
     public async Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
-        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopSettings? Develop)> changes, CancellationToken cancellationToken)
+        IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopEdit? Develop)> changes, CancellationToken cancellationToken)
     {
         EnsureWritable();
         var written = new List<(long, PhotoMarks, DevelopSettings, long)>();
         foreach (var (photo, marks, develop) in changes)
         {
             var result = await _client.PutMarksAsync(RemoteId, photo.RemoteId!, marks, cancellationToken);
-            if (develop is not null && develop != (result.Develop ?? DevelopSettings.Default))
+            if (develop is not null)
             {
-                result = await _client.PutDevelopAsync(RemoteId, photo.RemoteId!, develop, cancellationToken);
+                var stored = result.Develop ?? DevelopSettings.Default;
+                var changed = develop.To.ChangesFrom(develop.From);
+                var wanted = stored.With(changed);
+                if (wanted != stored)
+                {
+                    var body = wanted.ChangesFrom(DevelopSettings.Default);
+                    foreach (var (name, value) in changed)
+                    {
+                        body[name] = value?.DeepClone();
+                    }
+
+                    result = await _client.PutDevelopAsync(RemoteId, photo.RemoteId!, body, cancellationToken);
+                }
             }
 
             written.Add((photo.Id, result.Marks?.ToMarks() ?? marks, result.Develop ?? DevelopSettings.Default, VersionStamp(result.Version)));

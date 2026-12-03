@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using ThixPhoto.Core.Models;
 using ThixPhoto.Core.Platform;
@@ -169,7 +170,8 @@ internal sealed class MatPhotoClient : IDisposable
     public Task<MatPhotoMediaDto> PutMarksAsync(string library, string mediaId, PhotoMarks marks, CancellationToken cancellationToken) =>
         SendAsync<MatPhotoMediaDto>(HttpMethod.Put, $"libraries/{Esc(library)}/media/{Esc(mediaId)}/marks", MatPhotoMarksDto.Of(marks), cancellationToken);
 
-    public Task<MatPhotoMediaDto> PutDevelopAsync(string library, string mediaId, DevelopSettings develop, CancellationToken cancellationToken) =>
+    /// <summary>Changes the development of a photo: the settings <paramref name="develop"/> names (camelCase); MatPhoto keeps what it leaves out.</summary>
+    public Task<MatPhotoMediaDto> PutDevelopAsync(string library, string mediaId, JsonObject develop, CancellationToken cancellationToken) =>
         SendAsync<MatPhotoMediaDto>(HttpMethod.Put, $"libraries/{Esc(library)}/media/{Esc(mediaId)}/develop", develop, cancellationToken);
 
     public Task CreateAlbumAsync(string library, string path, CancellationToken cancellationToken) =>

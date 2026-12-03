@@ -16,8 +16,8 @@ public static class DevelopEngine
     private const int MaskEdge = 192;
 
     /// <summary>
-    /// The long edge the radii of the noise reduction are made for (a 12-megapixel photo): a render of another size gets radii in proportion, so a thumbnail,
-    /// the preview, the full size and an export are smoothed alike.
+    /// The long edge the radii of the noise reduction are made for (a 12-megapixel photo): a render gets radii in proportion to the long edge of the whole
+    /// photo it is made from (before the crop), so a thumbnail, the preview, the full size and an export are smoothed alike, cropped or not.
     /// </summary>
     private const float NoiseEdge = 4000f;
 
@@ -43,9 +43,10 @@ public static class DevelopEngine
         }
 
         var longEdge = Math.Max(result.Width, result.Height);
-        if (settings.NoiseReduction > 0.5 || settings.ColorNoiseReduction > 0.5)
+        if (settings.NoiseReduction > 0.5 || settings.ColorNoiseAmount > 0)
         {
-            ApplyNoiseReduction(result, settings.NoiseReduction / 100.0, settings.ColorNoiseReduction / 100.0, longEdge / NoiseEdge);
+            // the noise is as large as the pixels of the photo: its radii follow the photo before the crop, so a crop does not weaken them
+            ApplyNoiseReduction(result, settings.NoiseReduction / 100.0, settings.ColorNoiseAmount, Math.Max(source.Width, source.Height) / NoiseEdge);
         }
 
         var tone = settings.Enhance > 0.5 ? Enhanced(settings, Analyze(result)) : settings;
@@ -210,8 +211,9 @@ public static class DevelopEngine
     }
 
     /// <summary>
-    /// Rauschen entfernen: brightness noise smoothed where the photo has no edge, colour noise taken from a wide blur (the brightness stays). The radii are
-    /// 0.6 to 2 and 2 to 8 pixels times <paramref name="scale"/> (the long edge of the render / <see cref="NoiseEdge"/>).
+    /// Rauschen entfernen: brightness noise smoothed where the photo has no edge, colour noise taken from a wide blur (the brightness stays);
+    /// <paramref name="luminance"/> and <paramref name="colour"/> 0 to 1 (<see cref="DevelopSettings.ColorNoiseAmount"/>). The radii are 0.6 to 2 and 2 to 8
+    /// pixels times <paramref name="scale"/> (the long edge of the photo before the crop, at the size of the render, / <see cref="NoiseEdge"/>).
     /// </summary>
     public static unsafe void ApplyNoiseReduction(SKBitmap bitmap, double luminance, double colour, double scale)
     {
