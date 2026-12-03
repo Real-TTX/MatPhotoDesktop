@@ -63,7 +63,8 @@ public sealed class CreativeTests : IDisposable
     [Fact]
     public void Grain_is_the_same_every_time_noise_reduction_smooths_and_texture_adds_detail()
     {
-        using var grey = Solid(new SKColor(128, 128, 128), 120, 80);
+        // 1600 px: grain of one pixel at its full strength
+        using var grey = Solid(new SKColor(128, 128, 128), 1600, 160);
         using var grained = DevelopEngine.Render(grey, new DevelopSettings { Grain = 80 });
         using var again = DevelopEngine.Render(grey, new DevelopSettings { Grain = 80 });
         Assert.True(Spread(grained) > 3);
@@ -77,6 +78,76 @@ public sealed class CreativeTests : IDisposable
         using var softened = DevelopEngine.Render(pattern, new DevelopSettings { Texture = -80 });
         Assert.True(Spread(detailed) > Spread(pattern));
         Assert.True(Spread(softened) < Spread(pattern));
+    }
+
+    [Fact]
+    public void Noise_reduction_and_grain_look_the_same_at_every_size()
+    {
+        // a red jacket in front of green leaves, developed at 2000 px and made smaller, against the same developed at 500 px (a thumbnail): fixed radii of
+        // 8 px let the red bleed into the green on the thumbnail
+        using var large = new SKBitmap(new SKImageInfo(2000, 1000, SKColorType.Rgba8888, SKAlphaType.Premul));
+        using (var canvas = new SKCanvas(large))
+        {
+            canvas.DrawRect(0, 0, 1000, 1000, new SKPaint { Color = new SKColor(200, 40, 40) });
+            canvas.DrawRect(1000, 0, 1000, 1000, new SKPaint { Color = new SKColor(40, 160, 40) });
+        }
+
+        var smoothing = new DevelopSettings { NoiseReduction = 100, ColorNoiseReduction = 100 };
+        using var small = Shrink(large, 4);
+        using var largeDeveloped = DevelopEngine.Render(large, smoothing);
+        using var shrunk = Shrink(largeDeveloped, 4);
+        using var smallDeveloped = DevelopEngine.Render(small, smoothing);
+        for (var x = 230; x < 270; x++)
+        {
+            var expected = shrunk.GetPixel(x, 125);
+            var actual = smallDeveloped.GetPixel(x, 125);
+            Assert.True(Math.Abs(expected.Red - actual.Red) <= 12 && Math.Abs(expected.Green - actual.Green) <= 12 && Math.Abs(expected.Blue - actual.Blue) <= 12,
+                $"x {x}: {expected} made smaller, {actual} developed small");
+        }
+
+        // grain: the cells sit at the same places of the photo at every size, and below 1600 px a pixel holds several of them, as when a photo is made smaller
+        var grain = new DevelopSettings { Grain = 100 };
+        using var grey = Solid(new SKColor(128, 128, 128), 3200, 320);
+        using var greyHalf = Solid(new SKColor(128, 128, 128), 1600, 160);
+        using var greyQuarter = Solid(new SKColor(128, 128, 128), 800, 80);
+        using var grained = DevelopEngine.Render(grey, grain);
+        using var grainedHalf = DevelopEngine.Render(greyHalf, grain);
+        using var grainedQuarter = DevelopEngine.Render(greyQuarter, grain);
+        using var halved = Shrink(grained, 2);
+        var differences = new List<int>();
+        for (var x = 400; x < 1200; x++)
+        {
+            differences.Add(Math.Abs(halved.GetPixel(x, 80).Red - grainedHalf.GetPixel(x, 80).Red));
+        }
+
+        Assert.True(differences.Average() < 1.5, $"the grain of 3200 px made smaller is the grain of 1600 px (mean difference {differences.Average():0.00})");
+        using var quartered = Shrink(grained, 4);
+        Assert.InRange(Spread(grainedQuarter) / Spread(quartered), 0.75, 1.33);
+    }
+
+    [Fact]
+    public void Foliage_goes_over_from_yellow_green_into_orange_without_an_edge()
+    {
+        // from yellow-green (hue about 85°) over yellow (60°, red as large as green) into orange: a step of the red never jumps (it was 23 levels in blue)
+        var foliage = new DevelopSettings { Foliage = 100 };
+        SKColor Developed(int red)
+        {
+            using var source = Solid(new SKColor((byte)red, 204, 38), 4, 4);
+            using var developed = DevelopEngine.Render(source, foliage);
+            return Pixel(developed);
+        }
+
+        var previous = Developed(130);
+        for (var red = 131; red <= 230; red++)
+        {
+            var next = Developed(red);
+            Assert.True(Math.Abs(next.Red - previous.Red) <= 4 && Math.Abs(next.Green - previous.Green) <= 4 && Math.Abs(next.Blue - previous.Blue) <= 4,
+                $"red {red - 1} → {red}: {previous} → {next}");
+            previous = next;
+        }
+
+        var orange = Developed(230);
+        Assert.True(Math.Abs(orange.Red - 230) <= 1 && Math.Abs(orange.Green - 204) <= 1 && Math.Abs(orange.Blue - 38) <= 1, $"orange stays as it was: {orange}");
     }
 
     [Fact]
@@ -147,6 +218,52 @@ public sealed class CreativeTests : IDisposable
     }
 
     [Fact]
+    public void A_look_on_a_toned_or_black_and_white_photo_starts_where_the_photo_was_and_goes_there_without_a_jump()
+    {
+        var warm = LookService.Apply(new DevelopSettings { Exposure = 0.3, CropLeft = 0.1 }, LookService.Find("warm-evening")!.Settings, 1);
+        var cinema = LookService.Find("cinema")!.Settings;
+
+        // 0 % is the photo as it was (its warm shadows were teal at 0 %), 100 % the look
+        Assert.Equal(warm, LookService.Apply(warm, cinema, 0));
+        Assert.Equal(warm.WithToneOf(cinema), LookService.Apply(warm, cinema, 1));
+
+        // the hue of the toning turns the short way: 25° → 190° through yellow and green, 220° → 30° over 0°, not back through green
+        var half = LookService.Apply(warm, cinema, 0.5);
+        Assert.Equal((108.0, 32.0, 37.0, 31.0), (half.ShadowHue, half.ShadowSaturation, half.HighlightHue, half.HighlightSaturation));
+        var blue = LookService.Apply(DevelopSettings.Default, LookService.Find("blue-hour")!.Settings, 1);
+        Assert.Equal(305, LookService.Apply(blue, LookService.Find("sepia")!.Settings, 0.5).ShadowHue);
+        Assert.Equal(348, LookService.Apply(blue, LookService.Find("sepia")!.Settings, 0.75).ShadowHue);
+
+        // towards a look without toning the hue stays and only its colour fades; from a photo without toning the look's hue comes in at once (its colour from 0)
+        var plain = LookService.Apply(warm, LookService.Find("crisp")!.Settings, 0.5);
+        Assert.Equal((25.0, 12.0), (plain.ShadowHue, plain.ShadowSaturation));
+        var toned = LookService.Apply(DevelopSettings.Default, cinema, 0.25);
+        Assert.Equal((190.0, 10.0), (toned.ShadowHue, toned.ShadowSaturation));
+
+        // black and white to colour fades through the saturation from −100, as colour to black and white goes there
+        var grey = new DevelopSettings { Grayscale = true, Contrast = 35 };
+        var winter = LookService.Find("winter-light")!.Settings;
+        Assert.Equal(grey, LookService.Apply(grey, winter, 0));
+        var part = LookService.Apply(grey, winter, 0.4);
+        Assert.Equal((false, -60.0), (part.Grayscale, part.Saturation));
+        Assert.Equal(grey.WithToneOf(winter), LookService.Apply(grey, winter, 1));
+        Assert.Equal((false, -74.0), (LookService.Apply(new DevelopSettings { Grayscale = true }, cinema, 0.3).Grayscale,
+            LookService.Apply(new DevelopSettings { Grayscale = true }, cinema, 0.3).Saturation));
+
+        // drawn: at 1 % the photo is still grey and the colour comes in step by step, also across 50 %
+        using var red = Solid(new SKColor(200, 80, 60));
+        int Colour(double strength)
+        {
+            using var developed = DevelopEngine.Render(red, LookService.Apply(grey, winter, strength));
+            var pixel = Pixel(developed);
+            return Math.Max(pixel.Red, Math.Max(pixel.Green, pixel.Blue)) - Math.Min(pixel.Red, Math.Min(pixel.Green, pixel.Blue));
+        }
+
+        Assert.True(Colour(0.01) <= 3, $"1 %: {Colour(0.01)}");
+        Assert.True(Math.Abs(Colour(0.51) - Colour(0.49)) <= 6, $"49 %: {Colour(0.49)}, 51 %: {Colour(0.51)}");
+    }
+
+    [Fact]
     public void Every_look_is_valid_renders_and_the_ones_for_a_photo_follow_its_words_and_its_light()
     {
         using var photo = Solid(new SKColor(120, 140, 160), 60, 40);
@@ -166,6 +283,38 @@ public sealed class CreativeTests : IDisposable
         var dark = new ImageStatistics(0.18, 0.01, 0.05, 0.35, 0.5, 0.3, 0, 0.1, 0);
         Assert.Equal(["brighten", "crisp", "auto"], LookService.Recommend(Photo(), dark).Select(look => look.Key));
         Assert.True(LookService.Recommend(Photo("Sonnenuntergang", "Wald", "Schnee", "Stadt", "Hochzeit"), dark).Count <= 4);
+    }
+
+    [Fact]
+    public void The_looks_for_a_photo_go_by_whole_words_and_the_ends_of_compounds_never_the_inside_of_a_word()
+    {
+        PhotoRecord In(string album, params string[] keywords) => new() { FileName = "a.jpg", AlbumPath = album, Marks = new PhotoMarks { Keywords = keywords } };
+        PhotoRecord Described(string caption) => new() { FileName = "a.jpg", Marks = new PhotoMarks { Caption = caption } };
+        string[] For(PhotoRecord photo) => [.. LookService.Recommend(photo, null).Select(look => look.Key)];
+
+        // the samples' city trip: Reise holds "eis" but is no winter, and Städtetrip is a city
+        var lisbon = For(In("2026/2026.03.08 Städtetrip Lissabon", "Reise|Portugal|Lissabon"));
+        Assert.DoesNotContain("winter-light", lisbon);
+        Assert.Equal("cinema", lisbon[0]);
+        Assert.Equal(["auto"], For(In("2024/2024.12.24 Weihnachten")));
+        Assert.Equal(["auto"], For(In("", "Weihnacht", "Weihnachtsbaum", "Fasnacht", "Nachtisch")));
+        Assert.DoesNotContain("lush-green", For(Described("A quiet street in the old town")));
+        Assert.Equal(["auto"], For(In("2025/2025.08.01 Urlaub", "Kreis", "Preis", "Gleis", "Honeymoon", "Surface", "Parkplatz", "Meerschweinchen")));
+        Assert.Equal(["auto"], For(In("2025/2025.06.14 Nürnberg", "Heidelberg")));
+
+        // whole words, the end of a compound (Badesee, Sommernacht), the start of one (Schneelandschaft, Wolken, Trees) and two words in a row
+        Assert.Equal("dramatic-sky", For(In("", "Badesee"))[0]);
+        Assert.Equal("dramatic-sky", For(In("", "Ostsee"))[0]);
+        Assert.Equal("dramatic-sky", For(In("", "Wolken"))[0]);
+        Assert.Equal("winter-light", For(In("", "Schneelandschaft"))[0]);
+        Assert.Equal("winter-light", For(In("", "Eis"))[0]);
+        Assert.Equal("lush-green", For(In("", "Nadelwald"))[0]);
+        Assert.Equal("lush-green", For(In("", "Herbstlaub"))[0]);
+        Assert.Equal("blue-hour", For(In("", "Sommernacht"))[0]);
+        Assert.Equal("blue-hour", For(In("", "Blaue Stunde"))[0]);
+        Assert.Equal("golden-hour", For(In("2024/2024.08.02 Sommerabend am Meer"))[0]);
+        Assert.Equal(["lush-green", "dramatic-sky", "auto"], For(Described("Tall trees by a lake.")));
+        Assert.Equal("cinema", For(In("", "Altstadt"))[0]);
     }
 
     [Fact]
@@ -211,16 +360,72 @@ public sealed class CreativeTests : IDisposable
 
         Assert.Equal((25.0, 40.0, 5.0, 10.0, 0.1), (adjustment.Settings.Temperature, adjustment.Settings.Sky, adjustment.Settings.Exposure, adjustment.Settings.Contrast,
             adjustment.Settings.CropLeft));
-        Assert.Equal(["Belichtung +5,00", "Temperatur +25", "Himmel +40"], adjustment.Changes);
+        Assert.Equal(["Belichtung 0,00 → +5,00", "Temperatur 0 → +25", "Himmel 0 → 40"], adjustment.Changes);
+        Assert.Equal(new Dictionary<string, double> { ["Exposure"] = 5, ["Temperature"] = 25, ["Sky"] = 40 }, adjustment.Values);
         Assert.Equal("Wärmer und ein satterer Himmel.", adjustment.Note);
         var prompt = ai.Prompts.Single();
         Assert.Contains("wärmer und den Himmel betonen", prompt, StringComparison.Ordinal);
         Assert.Contains("GoldenHour (Goldene Stunde): 0 … 100, now 0", prompt, StringComparison.Ordinal);
         Assert.Contains("Contrast (Kontrast): -100 … 100, now 10", prompt, StringComparison.Ordinal);
+        Assert.Contains("Grayscale (Schwarzweiß): true or false, now false", prompt, StringComparison.Ordinal);
 
         ai.Answer = _ => "{\"changes\": {}, \"note\": \"Das Foto ist schon gut.\"}";
         Assert.Contains("schon gut", (await Assert.ThrowsAsync<BusinessException>(() => AiService.AdjustAsync(photo, current, "besser"))).Message, StringComparison.Ordinal);
         Assert.Equal("Wish", (await Assert.ThrowsAsync<BusinessException>(() => AiService.AdjustAsync(photo, current, "  "))).Field);
+    }
+
+    [Fact]
+    public void The_answer_of_the_assistant_goes_on_the_settings_of_when_it_arrives_and_only_what_it_changed()
+    {
+        // asked with contrast 10; while the model thought, the person brightened, put on black and white, raised the contrast and turned the photo
+        var asked = new DevelopSettings { Contrast = 10, CropLeft = 0.1 };
+        var adjustment = AiService.ParseAdjustment("{\"changes\": {\"Temperature\": 25, \"Contrast\": 10, \"Sky\": 40}}", asked);
+        var now = asked with { Exposure = 1, Grayscale = true, Contrast = 30, Rotation = 1, CropLeft = 0.2, ShadowHue = 30, ShadowSaturation = 40 };
+
+        Assert.Equal(new Dictionary<string, double> { ["Temperature"] = 25, ["Sky"] = 40 }, adjustment.Values);
+        Assert.Equal(now with { Temperature = 25, Sky = 40 }, AiService.ApplyAdjustment(now, adjustment));
+        Assert.Equal(now with { Temperature = 25, Sky = 40 }, AiService.ApplyAdjustment(now with { Temperature = -50 }, adjustment));
+    }
+
+    [Fact]
+    public void The_assistant_switches_black_and_white_and_its_list_says_from_what_to_what()
+    {
+        var colour = new DevelopSettings { Contrast = 40, Exposure = 0.5 };
+        var blackAndWhite = AiService.ParseAdjustment("{\"changes\": {\"Grayscale\": true, \"Contrast\": 20, \"Exposure\": -0.3, \"ShadowHue\": 220, \"ShadowSaturation\": 30}}",
+            colour);
+        Assert.True(blackAndWhite.Settings.Grayscale);
+        Assert.Equal(["Belichtung +0,50 → -0,30", "Kontrast +40 → +20", "Schwarzweiß an", "Farbton der Tiefen 0° → 220°", "Farbe der Tiefen 0 → 30"],
+            blackAndWhite.Changes);
+        Assert.True(AiService.ApplyAdjustment(colour, blackAndWhite).Grayscale);
+
+        var back = AiService.ParseAdjustment("{\"changes\": {\"Schwarzweiß\": \"nein\", \"Temperature\": 15}}", new DevelopSettings { Grayscale = true });
+        Assert.False(back.Settings.Grayscale);
+        Assert.Equal(["Temperatur 0 → +15", "Schwarzweiß aus"], back.Changes);
+        Assert.Equal(0, back.Values["Grayscale"]);
+        Assert.Equal(["Schwarzweiß an"], AiService.ParseAdjustment("{\"Grayscale\": 1}", DevelopSettings.Default).Changes);
+        Assert.Contains("Grayscale (Schwarzweiß): true or false, now true", AiService.AdjustPrompt(new DevelopSettings { Grayscale = true }, "Farbe", "de"),
+            StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void The_assistant_reads_json_that_is_a_little_off_and_says_in_german_when_it_cannot()
+    {
+        var current = new DevelopSettings { Contrast = 10 };
+
+        // a '+' before the numbers (a '+' in the note stays), comments, commas at the end, a decimal comma in a text, a second suggestion after the first
+        var signed = AiService.ParseAdjustment("{\"changes\": {\"Temperature\": +20, \"Vibrance\": +10}, \"note\": \"Wärmer: +20.\"}", current);
+        Assert.Equal((20.0, 10.0, "Wärmer: +20."), (signed.Settings.Temperature, signed.Settings.Vibrance, signed.Note));
+        var commented = AiService.ParseAdjustment(
+            "```json\n{\n  \"changes\": {\n    \"Exposure\": \"0,5\", // etwas heller\n    \"Contrast\": \"+25\",\n  },\n  /* warum */ \"note\": \"Heller.\",\n}\n```", current);
+        Assert.Equal((0.5, 25.0, "Heller."), (commented.Settings.Exposure, commented.Settings.Contrast, commented.Note));
+        var two = AiService.ParseAdjustment("{\"changes\": {\"Sky\": 30}} Oder kräftiger: {\"changes\": {\"Sky\": 80}}", current);
+        Assert.Equal(30, two.Settings.Sky);
+
+        // broken or missing JSON: a German message, never the parser's
+        Assert.Contains("versuch es noch einmal", Assert.Throws<BusinessException>(() => AiService.ParseAdjustment("{\"changes\": [", current)).Message,
+            StringComparison.Ordinal);
+        Assert.Contains("keine Werte", Assert.Throws<BusinessException>(() => AiService.ParseAdjustment("Ich würde es wärmer machen.", current)).Message,
+            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -267,6 +472,10 @@ public sealed class CreativeTests : IDisposable
 
         return bitmap;
     }
+
+    /// <summary>The photo made smaller by a whole factor, each pixel the mean of the ones it covers (as a photo is shown smaller).</summary>
+    private static SKBitmap Shrink(SKBitmap bitmap, int factor) =>
+        bitmap.Resize(new SKImageInfo(bitmap.Width / factor, bitmap.Height / factor, SKColorType.Rgba8888, SKAlphaType.Premul), SKFilterQuality.Medium);
 
     private static SKColor Pixel(SKBitmap bitmap) => bitmap.GetPixel(bitmap.Width / 2, bitmap.Height / 2);
 

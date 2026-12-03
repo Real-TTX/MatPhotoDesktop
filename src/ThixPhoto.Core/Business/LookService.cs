@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using SkiaSharp;
 using ThixPhoto.Core.Imaging;
 using ThixPhoto.Core.Models;
@@ -9,10 +10,17 @@ namespace ThixPhoto.Core.Business;
 /// suit a photo (by its keywords, title, description and album – as a person or the AI wrote them – and by what the analysis of the photo finds); and small
 /// previews of a photo with every look. A look changes tone and colour only: the crop and turn of the photo stay.
 /// </summary>
-public static class LookService
+public static partial class LookService
 {
     /// <summary>The group of the looks that suit the photo shown.</summary>
     public const string ForThisPhoto = "Für dieses Foto";
+
+    /// <summary>Words that only look like one of <see cref="Recommend"/>'s (Weihnachten is no night, Nachtisch no night, Gründung nothing green): left out.</summary>
+    private static readonly string[] Misleading = ["weihnacht", "fastnacht", "fasnacht", "nachtisch", "gründ"];
+
+    /// <summary>What separates words: everything that is no letter.</summary>
+    [GeneratedRegex(@"[^\p{L}]+")]
+    private static partial Regex WordPattern();
 
     public static IReadOnlyList<string> Groups { get; } = ["Wesentlich", "Landschaft", "Stimmung", "Film", "Schwarzweiß", "Porträt"];
 
@@ -87,11 +95,29 @@ public static class LookService
     /// The looks that suit a photo, the best first (at most four): by the words of its keywords, title, description and album (sunset → Goldene Stunde, forest →
     /// Sattes Grün …), then by what the analysis found (dark → Aufhellen, flat → Klar und kräftig, much sky → Dramatischer Himmel), and Automatisch.
     /// </summary>
+    /// <remarks>
+    /// The texts are cut into words (letters only: "Reise|Portugal|Lissabon", "2024/2024.12.24 Weihnachten"). A word of the lists below matches a whole word;
+    /// <c>*see</c> also a German compound that ends with it (Badesee, Ostsee), <c>schnee*</c> also a word that starts with it (Schneemann; plurals like Wolken)
+    /// – never the inside of a word (eis in Reise, nacht in Weihnachten, tree in street). The stars are set per word: no end for laub (Urlaub), eis (Kreis),
+    /// berg (Nürnberg), moon (Honeymoon); no start for park (Parkplatz), meer (Meerschweinchen). Two words ("blaue stunde") match the two in a row.
+    /// </remarks>
     public static IReadOnlyList<Look> Recommend(PhotoRecord photo, ImageStatistics? statistics)
     {
         var text = string.Join(' ', [.. photo.Marks.Keywords, photo.Marks.Title, photo.Marks.Caption, photo.AlbumPath]).ToLowerInvariant();
+        var words = WordPattern().Split(text).Where(word => word.Length > 0 && !Misleading.Any(start => word.StartsWith(start, StringComparison.Ordinal))).ToArray();
+        var line = " " + string.Join(' ', words) + " ";
         var keys = new List<string>();
-        bool Has(params string[] words) => words.Any(word => text.Contains(word, StringComparison.Ordinal));
+        bool Matches(string word, string stem)
+        {
+            var compound = stem.StartsWith('*');
+            var start = stem.EndsWith('*');
+            stem = stem.Trim('*');
+            return word == stem || (compound && word.EndsWith(stem, StringComparison.Ordinal)) || (start && word.StartsWith(stem, StringComparison.Ordinal));
+        }
+
+        bool Has(params string[] stems) => stems.Any(stem => stem.Contains(' ')
+            ? line.Contains(" " + stem + " ", StringComparison.Ordinal)
+            : words.Any(word => Matches(word, stem)));
         void Suggest(string key)
         {
             if (!keys.Contains(key))
@@ -100,39 +126,42 @@ public static class LookService
             }
         }
 
-        if (Has("sonnenuntergang", "sonnenaufgang", "abend", "dämmerung", "sunset", "sunrise", "golden"))
+        if (Has("*sonnenuntergang*", "*sonnenuntergänge", "*sonnenaufgang*", "*sonnenaufgänge", "*abend*", "*dämmerung", "sunset*", "sunrise*", "golden*"))
         {
             Suggest("golden-hour");
             Suggest("warm-evening");
         }
 
-        if (Has("nacht", "mond", "blaue stunde", "night", "moon"))
+        if (Has("*nacht*", "*nächte", "*mond*", "blaue stunde", "night*", "midnight", "moon*"))
         {
             Suggest("blue-hour");
         }
 
-        if (Has("schnee", "winter", "eis", "snow"))
+        if (Has("*schnee*", "*winter*", "eis", "*glatteis", "snow*"))
         {
             Suggest("winter-light");
         }
 
-        if (Has("porträt", "portrait", "gesicht", "person", "menschen", "hochzeit", "familie", "kind", "baby", "face", "wedding"))
+        if (Has("*porträt*", "portrait*", "*gesicht*", "person", "personen", "*menschen*", "*hochzeit*", "*familie*", "*kind", "kinder*", "*baby*", "face*",
+                "wedding*"))
         {
             Suggest("portrait-soft");
             Suggest("portrait-bright");
         }
 
-        if (Has("wald", "baum", "bäume", "wiese", "laub", "grün", "garten", "park", "forest", "tree", "meadow"))
+        if (Has("*wald*", "*wälder", "*baum*", "*bäume*", "*wiese*", "laub*", "*herbstlaub", "*grün*", "*garten*", "*park", "*parks", "forest*", "tree*",
+                "meadow*"))
         {
             Suggest("lush-green");
         }
 
-        if (Has("himmel", "wolke", "see", "meer", "strand", "küste", "berg", "landschaft", "horizont", "sky", "cloud", "sea", "lake", "mountain", "beach"))
+        if (Has("*himmel*", "*wolke*", "*see", "*meer", "meeres*", "*strand*", "*küste*", "berg*", "*landschaft*", "*horizont*", "sky", "skies", "cloud*", "sea",
+                "seas", "lake*", "mountain*", "beach*"))
         {
             Suggest("dramatic-sky");
         }
 
-        if (Has("stadt", "straße", "gebäude", "architektur", "city", "street", "building"))
+        if (Has("*stadt*", "*städte*", "*straße*", "*strasse*", "*gebäude*", "*architektur*", "city*", "cities", "street*", "building*"))
         {
             Suggest("cinema");
         }

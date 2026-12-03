@@ -20,7 +20,8 @@ public sealed class DevelopTests : IDisposable
         DevelopEngine.ApplyTexture(source, 0.8, 3);
         DevelopEngine.ApplyLocalContrast(source, 0.6, 20);
         DevelopEngine.ApplyGlow(source, 0.5, 15);
-        DevelopEngine.ApplyNoiseReduction(source, 0.8, 0.8);
+        // the radii of a photo of 4000 px: the fine blur is computed exactly, the wide one by Skia
+        DevelopEngine.ApplyNoiseReduction(source, 0.8, 0.8, 1);
         Assert.Equal(source.GetPixel(100, 60), source.GetPixel(0, 0));
         Assert.Equal(source.GetPixel(100, 60), source.GetPixel(199, 119));
     }
