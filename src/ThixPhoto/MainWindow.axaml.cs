@@ -494,7 +494,8 @@ public partial class MainWindow : MatWindow
                 e.Handled = true;
                 _ = RescanAsync();
                 break;
-            case Key.Escape when OwnedWindows.Count == 0 && (_history.Count > 0 || PageHost.Content is not Pages.PhotosPage):
+            case Key.Escape when OwnedWindows.Count == 0 && PageHost.Content is not Pages.DevelopPage { IsCropping: true }
+                                 && (_history.Count > 0 || PageHost.Content is not Pages.PhotosPage):
                 e.Handled = true;
                 GoBack();
                 break;

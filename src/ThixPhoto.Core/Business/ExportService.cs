@@ -64,6 +64,47 @@ public static class ExportService
         return new ExportResult(exported, errors.Count, folder, errors);
     }
 
+    /// <summary>
+    /// Kopie im Album speichern: the photo as developed, at its full size, as a JPEG beside the original in its album ("IMG_2047 (bearbeitet).jpg") – a new photo of
+    /// the library (with the date, camera and place of the original) for programs that do not read the development. The original and its development stay.
+    /// </summary>
+    public static async Task<PhotoRecord> SaveCopyAsync(long id, CancellationToken cancellationToken = default)
+    {
+        var session = LibraryService.RequireSession();
+        session.EnsureWritable();
+        var photo = CatalogService.Find(id) ?? throw new BusinessException("Das Foto gibt es nicht mehr.");
+        if (photo.Kind != MediaKind.Photo)
+        {
+            throw new BusinessException("Von einem Video speichert ThixPhoto keine Kopie.");
+        }
+
+        var original = await session.Source.GetOriginalAsync(photo, cancellationToken);
+        var develop = DevelopService.Get(id);
+        var preset = new ExportPreset { Format = ExportFormat.Jpeg, Quality = 92, LongEdge = 0 };
+        var bytes = await Task.Run(() => Render(original, develop, preset), cancellationToken);
+        var folder = Path.Combine(Path.GetTempPath(), "thixphoto-copy", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        var file = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(photo.FileName)} (bearbeitet).jpg");
+        try
+        {
+            await File.WriteAllBytesAsync(file, bytes, cancellationToken);
+            var path = await session.Source.ImportFileAsync(session.Store, file, photo.AlbumPath, move: true, cancellationToken);
+            LibraryService.RaiseChanged();
+            return session.Store.FindByPath(path) ?? throw new BusinessException("Die Kopie ist gespeichert, aber noch nicht im Verzeichnis – lies die Bibliothek neu ein.");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // the system cleans its temporary folder
+            }
+        }
+    }
+
     /// <summary>The name of an exported file without its extension (the placeholders of <see cref="ExportPreset.FileNamePattern"/>).</summary>
     public static string FileNameOf(ExportPreset preset, PhotoRecord photo, int number, int total)
     {

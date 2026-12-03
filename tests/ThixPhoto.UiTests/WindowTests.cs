@@ -1,4 +1,7 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.VisualTree;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
@@ -138,6 +141,83 @@ public sealed class WindowTests : IDisposable
         await TestData.SettleAsync();
         Assert.IsType<PhotosPage>(window.CurrentPage);
         Assert.True(CatalogService.Find(photo.Id)!.IsEdited);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_photo_view_puts_on_looks_crops_on_the_photo_compares_zooms_and_says_where_it_saved()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var ai = new FakeAi
+        {
+            Answer = prompt => prompt.Contains("You edit this photo", StringComparison.Ordinal) ? "{\"changes\": {\"Temperature\": 30}, \"note\": \"Wärmer.\"}" : null,
+        };
+        Core.Infrastructure.AiClient.HandlerFactory = () => ai;
+        AiService.Save(new Core.Models.AiSettings { IsEnabled = true, VisionModel = "gemma3" });
+        var window = await TestData.WindowAsync();
+        var grid = window.PhotosPage.Grid;
+        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        var photo = grid.Photos.First(each => each.FileName == "IMG_2047.JPG");
+        var sidecarPath = Path.Combine(folder, photo.Path.Replace('/', Path.DirectorySeparatorChar));
+        window.ShowDevelop(photo.Id, grid.Photos);
+        var page = window.DevelopPage;
+        await TestData.UntilAsync(() => page.Photo?.Id == photo.Id, "the photo in the view");
+        await page.Rendering;
+        Assert.Equal("Gespeichert", page.SaveState);
+
+        // a look of the gallery (the lake: a dramatic sky is among the ones for this photo), then at half its strength
+        page.Tabs.SelectedItem = page.LooksTab;
+        await TestData.UntilAsync(() => page.Looks.Choices.Count > 0, "the looks drawn on the photo");
+        Assert.Contains("look:dramatic-sky", page.Looks.Recommended);
+        var tile = page.Looks.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetName(button) == "Look Goldene Stunde");
+        tile.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(60, page.Settings.GoldenHour);
+        page.Looks.Strength.Value = 50;
+        Assert.Equal(30, page.Settings.GoldenHour);
+        await page.FlushAsync();
+        Assert.Equal(30, XmpSidecar.Read(sidecarPath)!.Develop.GoldenHour);
+        Assert.Equal("Gespeichert", page.SaveState);
+
+        // the crop frame on the whole photo: Esc leaves it as it was, Fertig takes it
+        page.StartCrop();
+        Assert.True(page.IsCropping);
+        page.Stage.Crop.Frame = new Rect(0.3, 0.3, 0.2, 0.2);
+        page.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
+        Assert.False(page.IsCropping);
+        Assert.Same(page, window.CurrentPage);
+        Assert.Equal(1, page.Settings.CropRight);
+        page.StartCrop();
+        page.Stage.Crop.Frame = new Rect(0.1, 0.1, 0.5, 0.6);
+        page.EndCrop(apply: true);
+        await page.FlushAsync();
+        var cropped = XmpSidecar.Read(sidecarPath)!.Develop;
+        Assert.Equal((0.1, 0.6, 0.7), (Math.Round(cropped.CropLeft, 3), Math.Round(cropped.CropRight, 3), Math.Round(cropped.CropBottom, 3)));
+        Assert.Equal(30, cropped.GoldenHour);
+
+        // before | after, zoom, the photo only
+        page.CompareToggle.IsChecked = true;
+        await TestData.UntilAsync(() => page.Stage.BeforeSource is not null, "the photo before its development");
+        page.CompareToggle.IsChecked = false;
+        page.Stage.ZoomTo(page.Stage.Scale * 2);
+        Assert.False(page.Stage.IsFitted);
+        Press(page, Key.Z);
+        Assert.True(page.Stage.IsFitted);
+        Press(page, Key.E);
+        Assert.False(page.PanelToggle.IsChecked == true);
+        Press(page, Key.E);
+        Assert.True(page.PanelToggle.IsChecked == true);
+
+        // the assistant: a wish in words, the sliders move, undo takes it back
+        Assert.True(page.AssistantTab.IsVisible);
+        page.Tabs.SelectedItem = page.AssistantTab;
+        page.Wish.Text = "wärmer";
+        page.Ask.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await page.Asking;
+        Assert.Equal(30, page.Settings.Temperature);
+        Assert.Equal(0.1, Math.Round(page.Settings.CropLeft, 3));
+        Press(page, Key.Z, Ui.CommandKey.Modifier);
+        Assert.Equal(0, page.Settings.Temperature);
         window.IsExiting = true;
         window.Close();
     }

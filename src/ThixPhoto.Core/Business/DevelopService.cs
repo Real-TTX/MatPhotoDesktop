@@ -97,6 +97,22 @@ public static class DevelopService
         }, cancellationToken);
     }
 
+    /// <summary>The photo developed at its full size (zooming to 100 % and more), from the original.</summary>
+    public static async Task<DevelopResult> RenderFullAsync(PhotoRecord photo, DevelopSettings settings, CancellationToken cancellationToken = default)
+    {
+        var original = await ThumbnailService.GetFullAsync(photo, cancellationToken);
+        return await Task.Run(() =>
+        {
+            SKBitmap image;
+            lock (original)
+            {
+                image = DevelopEngine.Render(original, Validate(settings));
+            }
+
+            return new DevelopResult(image, DevelopEngine.ComputeHistogram(image));
+        }, cancellationToken);
+    }
+
     /// <summary>The settings within their ranges (a broken sidecar, a value of a newer program).</summary>
     public static DevelopSettings Validate(DevelopSettings settings)
     {
@@ -119,6 +135,20 @@ public static class DevelopService
             Dehaze = Math.Round(Clamp(settings.Dehaze, -100, 100)),
             Sharpness = Math.Round(Clamp(settings.Sharpness, 0, 150)),
             Vignette = Math.Round(Clamp(settings.Vignette, -100, 100)),
+            Enhance = Math.Round(Clamp(settings.Enhance, 0, 100)),
+            Texture = Math.Round(Clamp(settings.Texture, -100, 100)),
+            Sky = Math.Round(Clamp(settings.Sky, 0, 100)),
+            GoldenHour = Math.Round(Clamp(settings.GoldenHour, 0, 100)),
+            Foliage = Math.Round(Clamp(settings.Foliage, 0, 100)),
+            Glow = Math.Round(Clamp(settings.Glow, 0, 100)),
+            ShadowHue = Math.Round(Clamp(settings.ShadowHue, 0, 360)),
+            ShadowSaturation = Math.Round(Clamp(settings.ShadowSaturation, 0, 100)),
+            HighlightHue = Math.Round(Clamp(settings.HighlightHue, 0, 360)),
+            HighlightSaturation = Math.Round(Clamp(settings.HighlightSaturation, 0, 100)),
+            ToningBalance = Math.Round(Clamp(settings.ToningBalance, -100, 100)),
+            Grain = Math.Round(Clamp(settings.Grain, 0, 100)),
+            NoiseReduction = Math.Round(Clamp(settings.NoiseReduction, 0, 100)),
+            ColorNoiseReduction = Math.Round(Clamp(settings.ColorNoiseReduction, 0, 100)),
             Rotation = ((settings.Rotation % 4) + 4) % 4,
             Angle = Math.Round(Clamp(settings.Angle, -45, 45), 2),
             CropLeft = left,

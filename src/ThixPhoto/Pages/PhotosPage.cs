@@ -711,7 +711,8 @@ internal sealed class InfoPanel : StackPanel
     private readonly KeywordEditor _keywords = new();
     private readonly TextBox _title = new() { Watermark = "Titel" };
     private readonly TextBox _caption = new() { Watermark = "Beschreibung", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 64 };
-    private readonly ComboBox _preset = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "Vorgabe anwenden …" };
+    private readonly ComboBox _preset = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "Look oder Vorgabe anwenden …" };
+    private List<(string Text, Func<IReadOnlyCollection<long>, Task> Apply)> _quickLooks = [];
     private readonly Button _paste = Ui.Button("paste", "Einfügen");
     private readonly StackPanel _editors = new() { Spacing = 8 };
     private readonly TextBlock _empty = new() { Text = "Wähle ein Foto, um es hier zu sehen und zu bewerten.", TextWrapping = TextWrapping.Wrap };
@@ -730,7 +731,7 @@ internal sealed class InfoPanel : StackPanel
         _facts.FontSize = MatTokens.Type.FsSm;
         AutomationProperties.SetName(_title, "Titel");
         AutomationProperties.SetName(_caption, "Beschreibung");
-        AutomationProperties.SetName(_preset, "Vorgabe anwenden");
+        AutomationProperties.SetName(_preset, "Look oder Vorgabe anwenden");
         var previewFrame = new Border { Child = _preview, CornerRadius = new CornerRadius(10), ClipToBounds = true, Padding = new Thickness(8) };
         previewFrame.Use(Border.BackgroundProperty, "Mat.Surface2");
 
@@ -756,8 +757,8 @@ internal sealed class InfoPanel : StackPanel
                 return;
             }
 
-            var preset = PresetService.ListDevelop()[_preset.SelectedIndex];
-            _ = _page.ChangeMarksAsync(ids => DevelopService.ApplyPresetAsync(ids, preset.Id));
+            var (_, apply) = _quickLooks[_preset.SelectedIndex];
+            _ = _page.ChangeMarksAsync(apply);
             Dispatcher.UIThread.Post(() =>
             {
                 _isShowing = true;
@@ -835,7 +836,14 @@ internal sealed class InfoPanel : StackPanel
             }
 
             _title.Watermark = marks.All(each => each.Title == marks[0].Title) ? "Titel" : "(verschiedene)";
-            _preset.ItemsSource = PresetService.ListDevelop().Select(preset => preset.Group.Length > 0 ? $"{preset.Group} › {preset.Name}" : preset.Name).ToList();
+            // ThixPhoto's looks and the person's own presets – for every chosen photo at once
+            _quickLooks =
+            [
+                .. LookService.All.Select(look => ($"{look.Group} › {look.Name}", (Func<IReadOnlyCollection<long>, Task>)(ids => LookService.ApplyAsync(ids, look.Key)))),
+                .. PresetService.ListDevelop().Select(preset => ($"Eigene › {(preset.Group.Length > 0 ? $"{preset.Group} › " : "")}{preset.Name}",
+                    (Func<IReadOnlyCollection<long>, Task>)(ids => DevelopService.ApplyPresetAsync(ids, preset.Id)))),
+            ];
+            _preset.ItemsSource = _quickLooks.Select(look => look.Text).ToList();
             _paste.IsEnabled = _page.HasCopiedDevelop;
             if (changedPhoto || _preview.Source is null)
             {

@@ -308,6 +308,155 @@ public static class AiService
         }
     }
 
+    // ---- The assistant of the develop view ---------------------------------------------------------------------------
+
+    /// <summary>The sliders the assistant may move: the name the model sees, the German one, the range.</summary>
+    internal static readonly (string Name, string Label, double Min, double Max, Func<DevelopSettings, double> Get, Func<DevelopSettings, double, DevelopSettings> Set)[] Controls =
+    [
+        ("Exposure", "Belichtung", -5, 5, s => s.Exposure, (s, v) => s with { Exposure = v }),
+        ("Contrast", "Kontrast", -100, 100, s => s.Contrast, (s, v) => s with { Contrast = v }),
+        ("Highlights", "Lichter", -100, 100, s => s.Highlights, (s, v) => s with { Highlights = v }),
+        ("Shadows", "Tiefen", -100, 100, s => s.Shadows, (s, v) => s with { Shadows = v }),
+        ("Whites", "Weiß", -100, 100, s => s.Whites, (s, v) => s with { Whites = v }),
+        ("Blacks", "Schwarz", -100, 100, s => s.Blacks, (s, v) => s with { Blacks = v }),
+        ("Temperature", "Temperatur", -100, 100, s => s.Temperature, (s, v) => s with { Temperature = v }),
+        ("Tint", "Tönung", -100, 100, s => s.Tint, (s, v) => s with { Tint = v }),
+        ("Vibrance", "Dynamik", -100, 100, s => s.Vibrance, (s, v) => s with { Vibrance = v }),
+        ("Saturation", "Sättigung", -100, 100, s => s.Saturation, (s, v) => s with { Saturation = v }),
+        ("Enhance", "Verstärken", 0, 100, s => s.Enhance, (s, v) => s with { Enhance = v }),
+        ("Texture", "Struktur", -100, 100, s => s.Texture, (s, v) => s with { Texture = v }),
+        ("Clarity", "Klarheit", -100, 100, s => s.Clarity, (s, v) => s with { Clarity = v }),
+        ("Dehaze", "Dunst entfernen", -100, 100, s => s.Dehaze, (s, v) => s with { Dehaze = v }),
+        ("Sky", "Himmel", 0, 100, s => s.Sky, (s, v) => s with { Sky = v }),
+        ("GoldenHour", "Goldene Stunde", 0, 100, s => s.GoldenHour, (s, v) => s with { GoldenHour = v }),
+        ("Foliage", "Laub und Grün", 0, 100, s => s.Foliage, (s, v) => s with { Foliage = v }),
+        ("Glow", "Leuchten", 0, 100, s => s.Glow, (s, v) => s with { Glow = v }),
+        ("ShadowHue", "Farbton der Tiefen", 0, 360, s => s.ShadowHue, (s, v) => s with { ShadowHue = v }),
+        ("ShadowSaturation", "Farbe der Tiefen", 0, 100, s => s.ShadowSaturation, (s, v) => s with { ShadowSaturation = v }),
+        ("HighlightHue", "Farbton der Lichter", 0, 360, s => s.HighlightHue, (s, v) => s with { HighlightHue = v }),
+        ("HighlightSaturation", "Farbe der Lichter", 0, 100, s => s.HighlightSaturation, (s, v) => s with { HighlightSaturation = v }),
+        ("Vignette", "Vignette", -100, 100, s => s.Vignette, (s, v) => s with { Vignette = v }),
+        ("Grain", "Filmkorn", 0, 100, s => s.Grain, (s, v) => s with { Grain = v }),
+        ("Sharpness", "Schärfen", 0, 150, s => s.Sharpness, (s, v) => s with { Sharpness = v }),
+        ("NoiseReduction", "Rauschen entfernen", 0, 100, s => s.NoiseReduction, (s, v) => s with { NoiseReduction = v }),
+    ];
+
+    /// <summary>
+    /// The assistant of the develop view (like Luminar's): the person says in words what should change ("wärmer und etwas dramatischer"), the model that sees
+    /// pictures looks at the photo as it is developed now and answers with new values for the sliders. Nothing is saved: the develop view shows the result,
+    /// undo takes it back. Crop and turn are never touched.
+    /// </summary>
+    public static async Task<AiAdjustment> AdjustAsync(PhotoRecord photo, DevelopSettings current, string wish, CancellationToken cancellationToken = default)
+    {
+        AccessPolicy.EnsureAiAllowed();
+        var settings = Settings;
+        if (!settings.IsEnabled || settings.VisionModel.Length == 0)
+        {
+            throw new BusinessException("Schalte die KI ein und wähle ein Bildmodell (Einstellungen › KI).");
+        }
+
+        wish = wish.Trim();
+        if (wish.Length == 0)
+        {
+            throw new BusinessException("Schreib, was sich ändern soll – zum Beispiel „wärmer und etwas dramatischer“.", "Wish");
+        }
+
+        if (wish.Length > 500)
+        {
+            throw new BusinessException("Der Wunsch ist zu lang (höchstens 500 Zeichen).", "Wish");
+        }
+
+        current = DevelopService.Validate(current);
+        var result = await DevelopService.RenderAsync(photo, current, cancellationToken);
+        var picture = await Task.Run(() =>
+        {
+            using var fitted = ImageDecoder.Fit(result.Image, 768);
+            return ImageEncoder.Jpeg(fitted, 80);
+        }, cancellationToken);
+        using var client = AiClient.Create(settings.Endpoint, ApiKey(settings));
+        var answer = await client.AskAboutPictureAsync(settings.VisionModel, AdjustPrompt(current, wish, settings.Language), picture, cancellationToken);
+        return ParseAdjustment(answer, current);
+    }
+
+    internal static string AdjustPrompt(DevelopSettings current, string wish, string language)
+    {
+        var sliders = string.Join("\n", Controls.Select(control =>
+            $"- {control.Name} ({control.Label}): {Number(control.Min)} … {Number(control.Max)}, now {Number(control.Get(current))}"));
+        var noteLanguage = language == "en" ? "English" : "German";
+        return "You edit this photo in a photo editor. The person wants: \"" + wish + "\".\n" +
+               "The sliders (name, range, value now):\n" + sliders + "\n" +
+               "Hue sliders are degrees: 0 red, 30 orange, 45 gold, 120 green, 190 teal, 220 blue, 300 magenta. Exposure is in stops; small steps look natural " +
+               "(exposure ±0.3 to ±1, others ±10 to ±40).\n" +
+               "Answer only with JSON in exactly this form: {\"changes\": {\"SliderName\": newValue}, \"note\": \"…\"}. " +
+               "Give only the sliders that should change, with their new absolute value. The note is one short sentence in " + noteLanguage +
+               " about what you changed and why.";
+    }
+
+    /// <summary>Reads the answer of the assistant: the sliders it names (any case, inside a code block or with words around it), within their ranges.</summary>
+    internal static AiAdjustment ParseAdjustment(string answer, DevelopSettings current)
+    {
+        var start = answer.IndexOf('{');
+        var end = answer.LastIndexOf('}');
+        if (start < 0 || end <= start)
+        {
+            throw new BusinessException("Die KI hat keine Werte geschickt – versuch es mit anderen Worten.");
+        }
+
+        using var document = JsonDocument.Parse(answer[start..(end + 1)]);
+        var root = document.RootElement;
+        var changes = root.TryGetProperty("changes", out var named) && named.ValueKind == JsonValueKind.Object ? named : root;
+        var settings = current;
+        var described = new List<string>();
+        foreach (var property in changes.EnumerateObject())
+        {
+            var control = Controls.FirstOrDefault(each => each.Name.Equals(property.Name, StringComparison.OrdinalIgnoreCase)
+                || each.Label.Equals(property.Name, StringComparison.OrdinalIgnoreCase));
+            if (control.Name is null)
+            {
+                continue;
+            }
+
+            double? value = property.Value.ValueKind switch
+            {
+                JsonValueKind.Number => property.Value.GetDouble(),
+                JsonValueKind.String when double.TryParse(property.Value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) => parsed,
+                _ => null,
+            };
+            if (value is not { } number || !double.IsFinite(number))
+            {
+                continue;
+            }
+
+            var clamped = Math.Clamp(number, control.Min, control.Max);
+            if (Math.Abs(clamped - control.Get(settings)) < 0.005)
+            {
+                continue;
+            }
+
+            settings = control.Set(settings, clamped);
+        }
+
+        settings = DevelopService.Validate(settings);
+        foreach (var control in Controls)
+        {
+            var before = control.Get(current);
+            var after = control.Get(settings);
+            if (Math.Abs(after - before) >= 0.005)
+            {
+                described.Add($"{control.Label} {(control.Name == "Exposure" ? after.ToString("+0.00;-0.00;0", Culture) : after.ToString("+0;-0;0", Culture))}");
+            }
+        }
+
+        var note = root.TryGetProperty("note", out var text) && text.ValueKind == JsonValueKind.String ? Clean(text.GetString()) : "";
+        return described.Count == 0
+            ? throw new BusinessException(note.Length > 0 ? $"Die KI hat nichts geändert: {note}" : "Die KI hat nichts geändert – versuch es mit anderen Worten.")
+            : new AiAdjustment(settings, described, Cut(note, 300));
+    }
+
+    private static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("de-DE");
+
+    private static string Number(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+
     /// <summary>What the model is asked: one picture, the album and the day as hints, an answer in JSON.</summary>
     internal static string Prompt(PhotoRecord photo, AiSettings settings)
     {

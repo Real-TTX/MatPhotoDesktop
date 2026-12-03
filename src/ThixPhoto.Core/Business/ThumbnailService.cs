@@ -16,6 +16,7 @@ public static class ThumbnailService
     private static readonly SemaphoreSlim Gate = new(Math.Clamp(Environment.ProcessorCount - 2, 2, 6));
     private static readonly Lock BaseGate = new();
     private static readonly LinkedList<(string Key, SKBitmap Bitmap)> Bases = new();
+    private static (string Key, SKBitmap Bitmap)? _full;
 
     /// <summary>The thumbnail of a photo as JPEG (null: a video of a folder library, or a file that cannot be read).</summary>
     public static Task<byte[]?> GetThumbnailAsync(PhotoRecord photo, CancellationToken cancellationToken = default) =>
@@ -56,9 +57,38 @@ public static class ThumbnailService
         return bitmap;
     }
 
+    /// <summary>The photo as it is at its full size (zooming to 100 % and more); only the last photo is kept in memory.</summary>
+    public static async Task<SKBitmap> GetFullAsync(PhotoRecord photo, CancellationToken cancellationToken = default)
+    {
+        var session = LibraryService.RequireSession();
+        var key = $"{session.Library.Id}|{photo.Path}|{photo.Size}|{photo.Modified.ToUnixTimeMilliseconds()}";
+        lock (BaseGate)
+        {
+            if (_full is { } cached && cached.Key == key)
+            {
+                return cached.Bitmap;
+            }
+        }
+
+        var path = await session.Source.GetOriginalAsync(photo, cancellationToken);
+        var bitmap = await Task.Run(() => ImageDecoder.Decode(path, 0), cancellationToken);
+        lock (BaseGate)
+        {
+            // the one before may still be on the screen: the garbage collector frees it
+            _full = (key, bitmap);
+        }
+
+        return bitmap;
+    }
+
     /// <summary>Forgets what is cached in memory (another library, tests).</summary>
     public static void ClearMemory()
     {
+        lock (BaseGate)
+        {
+            _full = null;
+        }
+
         lock (BaseGate)
         {
             Bases.Clear();

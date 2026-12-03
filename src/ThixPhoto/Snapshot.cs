@@ -44,7 +44,7 @@ internal static class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-photos", "main-album", "main-favorites", "main-develop", "main-albums", "main-album-form", "main-collections", "main-collection-form",
+        "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-albums", "main-album-form", "main-collections", "main-collection-form",
         "main-import", "main-libraries", "main-library-form", "main-library-connection", "main-presets", "main-presets-export", "main-preset-form",
         "main-export-preset-form", "main-trash",
         .. SettingsTabs.Select(tab => $"main-settings-{tab}"),
@@ -259,6 +259,40 @@ internal static class Snapshot
         Wait(window.DevelopPage.Rendering);
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-develop-{theme}.png", report);
+
+        // the looks drawn on the photo, the ones for this photo first
+        var develop = window.DevelopPage;
+        develop.Tabs.SelectedItem = develop.LooksTab;
+        Settle(window, waitLonger: true);
+        Wait(develop.LooksShown);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-develop-looks-{theme}.png", report);
+        develop.Tabs.SelectedIndex = 0;
+
+        // before | after
+        develop.CompareToggle.IsChecked = true;
+        Settle(window, waitLonger: true);
+        Wait(develop.Rendering);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-develop-compare-{theme}.png", report);
+        develop.CompareToggle.IsChecked = false;
+
+        // the crop frame on the photo
+        develop.StartCrop();
+        Settle(window, waitLonger: true);
+        Wait(develop.Rendering);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-develop-crop-{theme}.png", report);
+        develop.EndCrop(apply: false);
+        Settle(window, waitLonger: true);
+        Wait(develop.Rendering);
+
+        // the viewer: the photo only
+        develop.ShowPanels(panel: false, filmstrip: false);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-viewer-{theme}.png", report);
+        develop.ShowPanels(panel: true, filmstrip: true);
+        Settle(window);
 
         window.ShowAlbums();
         Settle(window);

@@ -35,13 +35,16 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     similarities of nine searches – run it after changing the prompt, the embedding prefixes or the cut),
     setup/autostart/updates (`PlatformTests`). No internet, no accounts.
   - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
-    view writing sliders, album form, smart collection, the KI tab with describing and the search by meaning, every page light/dark).
+    view writing sliders, album form, smart collection, the KI tab with describing and the search by meaning, the photo view (a look and its
+    strength, the crop frame, Esc out of cropping, before | after, zoom, E, the assistant, undo), every page light/dark).
+  `THIXPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
+  changing the engine or a look.
   Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`). `SamplePhotos` (Core) draws 17 photos in five
   albums with EXIF (dates, cameras, places) and marks/developments: tests, self test and snapshots use it.
 - **Snapshots:** `dotnet run --project src/ThixPhoto -- --snapshot docs/images` draws every window headless (light, dark) from the
   sample library "Familienfotos" (+ a NAS and a MatPhoto library that stay closed, two collections) with pinned clock 12.11.2026 14:32,
   version 1.0.0, computer ANNA-PC: `setup-*`, `main-{photos,album,favorites,develop,albums,album-form,collections,collection-form,import,
-  libraries,library-form,library-connection,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`,
+  libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`,
   `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`).
 - `ThixPhoto.exe --self-test <report>` checks the published (trimmed) program (JSON, SQLite, Skia, Magick, EXIF, XMP, develop,
   export, token store, shortcuts, every window); CI runs it after every Windows publish.
@@ -66,8 +69,10 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
   Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, XmpSidecar (read/update/write, keeps foreign
                        properties), LibraryJournal (own file per device, whole lines only), LibraryFiles (manifest, collections JSON)
   Imaging/             ImageDecoder (Skia, else Magick; RAW: embedded preview, else LibRaw), MetadataReader, DevelopEngine (geometry →
-                       white balance/exposure → tone curve → colour → vignette → clarity → sharpening; histogram), ImageEncoder,
-                       ThumbnailCache
+                       noise reduction → [Verstärken: Analyze + Enhanced add to the sliders] → white balance/exposure → tone curve →
+                       colour, foliage, sky (SkyMask), golden hour, split toning → vignette → texture → clarity → glow → sharpening →
+                       grain; Blur pads the photo with its own edge pixels; histogram), ImageEncoder, ThumbnailCache. MatPhoto's
+                       server has a port of this engine (../MatPhoto, Services/Library/DevelopEngine.cs): change both together
   Sources/             IPhotoSource (the contract of a library), FolderSource (folder and SMB share: scan with sidecar stamps,
                        journals, albums, trash, import, collections), MatPhotoClient + MatPhotoSource (the app API)
   Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state), CatalogStore (index.db per library: the index –
@@ -79,15 +84,21 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        CatalogService (query, marks) + TrashService, AlbumService, CollectionService, DevelopService, ThumbnailService,
                        PresetService, ImportService, ExportService, SettingsService, AccessPolicy, CloudSyncService + CloudSyncItems,
                        UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database,
-                       AiService (settings + API key in the token store, check/suggest models, DescribeAsync: developed preview ≤ 1024 px
+                       LookService (the 22 looks in six groups, Apply with a strength via DevelopSettings.Blend, ApplyAsync for many
+                       photos, Recommend by words and ImageStatistics, RenderPreviewsAsync), ExportService.SaveCopyAsync ("Kopie
+                       speichern": a developed JPEG beside the original), DevelopService.RenderFullAsync (100 % zoom),
+                       AiService (settings + API key in the token store, AdjustAsync = the assistant of the photo view (a wish → slider
+                       values), check/suggest models, DescribeAsync: developed preview ≤ 1024 px
                        → JSON {title, description, keywords} → marks as the settings say; DescribeInBackground after an import;
                        SearchAsync: filters of the view + cosine, cut 40 % from the median to the best match, plain matches first;
                        EmbeddingPrefixes: the task prefixes of embeddinggemma/nomic/mxbai; IndexAsync)
 src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (title bar with the library chooser,
                        PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel, DevelopPage, AlbumPages, CollectionPages,
                        LibraryPages, PresetPages, ImportPage, TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
-                       rows), PhotoSidebar, PageFrame, EntryList, DataTable, ListToolbar, Pager, ActionBar, DevelopPanel, MarkEditors,
-                       PhotoImages, …), Dialogs/ (ChooseDialog, ExportDialog, ConfirmDialog, FolderPicker), Tray/, Setup/, SelfTest, Snapshot
+                       rows), PhotoSidebar, PageFrame, EntryList, DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
+                       that open and close), PhotoStage (fit/zoom/pan, before | after divider), CropOverlay (the crop frame on the
+                       photo), LookGallery, MarkEditors, PhotoImages, …). DevelopPage is the photo view: viewer and editor in one;
+                       Dialogs/ (ChooseDialog, ExportDialog, ConfirmDialog, FolderPicker), Tray/, Setup/, SelfTest, Snapshot
 tests/                 ThixPhoto.Tests, ThixPhoto.UiTests
 docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what MatPhoto provides), images/ (snapshots)
 ```

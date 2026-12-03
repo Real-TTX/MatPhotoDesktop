@@ -47,6 +47,48 @@ public sealed record DevelopSettings
 
     public bool Grayscale { get; init; }
 
+    /// <summary>Verstärken: the light, colour and detail the photo needs, found by ThixPhoto's analysis of the photo, with one slider (0 to 100).</summary>
+    public double Enhance { get; init; }
+
+    /// <summary>Struktur: fine detail – Lightroom's Texture (<c>crs:Texture</c>).</summary>
+    public double Texture { get; init; }
+
+    /// <summary>Himmel: a deeper, richer sky; the sky is found by its place, brightness, colour and smoothness (0 to 100).</summary>
+    public double Sky { get; init; }
+
+    /// <summary>Goldene Stunde: the warm light of the evening on the mid tones and the lights (0 to 100).</summary>
+    public double GoldenHour { get; init; }
+
+    /// <summary>Laub und Grün: fresher, richer greens and yellow-greens (0 to 100).</summary>
+    public double Foliage { get; init; }
+
+    /// <summary>Leuchten: a soft glow of the lights, the Orton effect (0 to 100).</summary>
+    public double Glow { get; init; }
+
+    /// <summary>Farbstimmung of the shadows (Lightroom's split toning): the hue, 0 to 360.</summary>
+    public double ShadowHue { get; init; }
+
+    /// <summary>0 to 100.</summary>
+    public double ShadowSaturation { get; init; }
+
+    /// <summary>Farbstimmung of the lights: the hue, 0 to 360.</summary>
+    public double HighlightHue { get; init; }
+
+    /// <summary>0 to 100.</summary>
+    public double HighlightSaturation { get; init; }
+
+    /// <summary>More of the shadows' colour (−) or of the lights' (+).</summary>
+    public double ToningBalance { get; init; }
+
+    /// <summary>Filmkorn, 0 to 100.</summary>
+    public double Grain { get; init; }
+
+    /// <summary>Rauschen entfernen: the noise of the brightness, 0 to 100 (<c>crs:LuminanceSmoothing</c>).</summary>
+    public double NoiseReduction { get; init; }
+
+    /// <summary>Farbrauschen entfernen, 0 to 100 (<c>crs:ColorNoiseReduction</c>).</summary>
+    public double ColorNoiseReduction { get; init; }
+
     /// <summary>Quarter turns to the right (0 to 3).</summary>
     public int Rotation { get; init; }
 
@@ -69,7 +111,11 @@ public sealed record DevelopSettings
     public bool HasGeometry => HasCrop || Rotation != 0 || FlipHorizontal;
 
     public bool HasTone => Exposure != 0 || Contrast != 0 || Highlights != 0 || Shadows != 0 || Whites != 0 || Blacks != 0 || Temperature != 0 || Tint != 0
-        || Vibrance != 0 || Saturation != 0 || Clarity != 0 || Dehaze != 0 || Sharpness != 0 || Vignette != 0 || Grayscale;
+        || Vibrance != 0 || Saturation != 0 || Clarity != 0 || Dehaze != 0 || Sharpness != 0 || Vignette != 0 || Grayscale || HasCreativeTone;
+
+    /// <summary>One of the tools beyond Lightroom's basic panel is used (Verstärken, Himmel, Farbstimmung, Korn, Rauschen …).</summary>
+    public bool HasCreativeTone => Enhance != 0 || Texture != 0 || Sky != 0 || GoldenHour != 0 || Foliage != 0 || Glow != 0 || ShadowSaturation != 0
+        || HighlightSaturation != 0 || Grain != 0 || NoiseReduction != 0 || ColorNoiseReduction != 0;
 
     public bool IsDefault => !HasTone && !HasGeometry;
 
@@ -98,10 +144,69 @@ public sealed record DevelopSettings
 
         var text = string.Join('|', Exposure, Contrast, Highlights, Shadows, Whites, Blacks, Temperature, Tint, Vibrance, Saturation, Clarity, Dehaze,
             Sharpness, Vignette, Grayscale, Rotation, FlipHorizontal, Angle, CropLeft, CropTop, CropRight, CropBottom);
+        if (HasCreativeTone || ShadowHue != 0 || HighlightHue != 0 || ToningBalance != 0)
+        {
+            // only then: the stamps (and thumbnails) of photos developed before these tools stay as they were
+            text += "|" + string.Join('|', Enhance, Texture, Sky, GoldenHour, Foliage, Glow, ShadowHue, ShadowSaturation, HighlightHue, HighlightSaturation,
+                ToningBalance, Grain, NoiseReduction, ColorNoiseReduction);
+        }
+
         var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text));
         return Convert.ToHexString(hash, 0, 6).ToLowerInvariant();
     }
+
+    /// <summary>
+    /// The way from these settings to <paramref name="target"/> (0: these, 1: the target) – the strength of a look. The geometry is the target's; black and white
+    /// fades in as the saturation goes down and switches on at full strength.
+    /// </summary>
+    public DevelopSettings Blend(DevelopSettings target, double amount)
+    {
+        amount = Math.Clamp(amount, 0, 1);
+        double Mix(double from, double to) => from + (to - from) * amount;
+        var fadesToGrey = target.Grayscale && !Grayscale && amount < 1;
+        return target with
+        {
+            Exposure = Mix(Exposure, target.Exposure),
+            Contrast = Mix(Contrast, target.Contrast),
+            Highlights = Mix(Highlights, target.Highlights),
+            Shadows = Mix(Shadows, target.Shadows),
+            Whites = Mix(Whites, target.Whites),
+            Blacks = Mix(Blacks, target.Blacks),
+            Temperature = Mix(Temperature, target.Temperature),
+            Tint = Mix(Tint, target.Tint),
+            Vibrance = Mix(Vibrance, target.Vibrance),
+            Saturation = fadesToGrey ? Mix(Saturation, -100) : Mix(Saturation, target.Saturation),
+            Clarity = Mix(Clarity, target.Clarity),
+            Dehaze = Mix(Dehaze, target.Dehaze),
+            Sharpness = Mix(Sharpness, target.Sharpness),
+            Vignette = Mix(Vignette, target.Vignette),
+            Grayscale = fadesToGrey ? false : amount >= 0.5 ? target.Grayscale : Grayscale,
+            Enhance = Mix(Enhance, target.Enhance),
+            Texture = Mix(Texture, target.Texture),
+            Sky = Mix(Sky, target.Sky),
+            GoldenHour = Mix(GoldenHour, target.GoldenHour),
+            Foliage = Mix(Foliage, target.Foliage),
+            Glow = Mix(Glow, target.Glow),
+            ShadowHue = target.ShadowSaturation > 0 ? target.ShadowHue : ShadowHue,
+            ShadowSaturation = Mix(ShadowSaturation, target.ShadowSaturation),
+            HighlightHue = target.HighlightSaturation > 0 ? target.HighlightHue : HighlightHue,
+            HighlightSaturation = Mix(HighlightSaturation, target.HighlightSaturation),
+            ToningBalance = Mix(ToningBalance, target.ToningBalance),
+            Grain = Mix(Grain, target.Grain),
+            NoiseReduction = Mix(NoiseReduction, target.NoiseReduction),
+            ColorNoiseReduction = Mix(ColorNoiseReduction, target.ColorNoiseReduction),
+        };
+    }
 }
+
+/// <summary>
+/// A look of ThixPhoto (Entwickeln › Looks, Schnellentwicklung): a named development in a group to put on photos with one click – and, in the develop view, with a
+/// strength. Looks come with the program (<see cref="Business.LookService"/>); the person's own looks are the develop presets.
+/// </summary>
+public sealed record Look(string Key, string Name, string Group, string Description, DevelopSettings Settings);
+
+/// <summary>What the analysis of a photo found: the brightness in steps (sRGB, 0 to 1), the shares of very dark and of burnt-out pixels, the mean colourfulness and the share of sky.</summary>
+public sealed record ImageStatistics(double Median, double P01, double P10, double P90, double P99, double DarkShare, double BrightShare, double Saturation, double SkyShare);
 
 /// <summary>A develop preset: a named look (tone and colour) to put on photos with one click. Kept on this computer and in the ThixCloud.</summary>
 public sealed record DevelopPreset

@@ -13,6 +13,19 @@ public sealed class DevelopTests : IDisposable
     public void Dispose() => _data.Dispose();
 
     [Fact]
+    public void The_local_tools_leave_a_flat_photo_flat_to_its_edges()
+    {
+        // a blur that faded to transparent at the edges drew a light frame with every tool that compares with it
+        using var source = Gray(128, 200, 120);
+        DevelopEngine.ApplyTexture(source, 0.8, 3);
+        DevelopEngine.ApplyLocalContrast(source, 0.6, 20);
+        DevelopEngine.ApplyGlow(source, 0.5, 15);
+        DevelopEngine.ApplyNoiseReduction(source, 0.8, 0.8);
+        Assert.Equal(source.GetPixel(100, 60), source.GetPixel(0, 0));
+        Assert.Equal(source.GetPixel(100, 60), source.GetPixel(199, 119));
+    }
+
+    [Fact]
     public void Exposure_brightens_and_darkens()
     {
         using var source = Gray(100, 60, 120);

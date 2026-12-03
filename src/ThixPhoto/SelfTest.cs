@@ -95,7 +95,7 @@ internal static class SelfTest
             return $"{photos.Count} photos, {AlbumService.List().Count} albums";
         });
 
-        await Check("thumbnail, develop, export", async () =>
+        await Check("thumbnail, develop, looks, export", async () =>
         {
             var photo = CatalogService.Query(new PhotoQuery()).Items.First(each => each.IsEdited);
             var thumbnail = await ThumbnailService.GetThumbnailAsync(photo);
@@ -103,6 +103,14 @@ internal static class SelfTest
             var result = await DevelopService.RenderAsync(photo, DevelopService.Get(photo.Id) with { Exposure = 0.5 });
             Ensure(result.Image.Width > 100 && result.Histogram.Luminance.Sum() > 0, "nothing developed");
             result.Image.Dispose();
+
+            // every tool of the looks at once (noise, sky mask, toning, glow, grain …)
+            var look = await DevelopService.RenderAsync(photo, LookService.Find("cinema")!.Settings with
+            {
+                Enhance = 40, Sky = 60, GoldenHour = 30, Foliage = 30, Glow = 20, Texture = 15, Grain = 20, NoiseReduction = 30, ColorNoiseReduction = 30,
+            });
+            Ensure(look.Image.Width > 100, "the look was not developed");
+            look.Image.Dispose();
             var folder = Path.Combine(AppPaths.DataDirectory, "Export");
             var export = await ExportService.ExportAsync([photo.Id], PresetService.ListExport()[0], folder);
             Ensure(export.Exported == 1 && Directory.GetFiles(folder).Length == 1, $"export failed: {string.Join(", ", export.Errors)}");

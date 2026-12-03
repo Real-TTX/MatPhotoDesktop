@@ -72,3 +72,6 @@ public sealed record AiDescribeResult(int Described, int Skipped, int Failed, IR
 
 /// <summary>What a test of the connection found: the models the service offers.</summary>
 public sealed record AiCheck(IReadOnlyList<string> Models, bool HasVisionModel, bool HasEmbeddingModel);
+
+/// <summary>What the AI assistant changed for a wish ("wärmer und dramatischer"): the new settings, the changes in words, its note.</summary>
+public sealed record AiAdjustment(DevelopSettings Settings, IReadOnlyList<string> Changes, string Note);

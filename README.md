@@ -19,9 +19,23 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   wählbarer Größe; virtualisiert, auch für 100.000 Fotos.
 - **Markieren wie in Lightroom**: 0–5 Sterne, Favorit (P), abgelehnt (X), Farben (6–9), Stichwörter mit Hierarchie
   (`Familie|Julius`), Titel und Beschreibung – für ein Foto oder alle gewählten.
-- **Entwickeln** (nicht-destruktiv): Belichtung, Kontrast, Lichter, Tiefen, Weiß, Schwarz, Temperatur, Tönung, Dynamik, Sättigung,
-  Schwarzweiß, Klarheit, Dunst entfernen, Schärfen, Vignette, Drehen, Spiegeln, Ausrichten, Zuschnitt mit Seitenverhältnis;
-  Histogramm, Vorher/Nachher (\\), Rückgängig, Filmstreifen, Entwicklung kopieren und einfügen, **Vorgaben**.
+- **Fotoansicht** – Betrachter und Editor in einem: das Foto so groß wie möglich, **Zoom** (Mausrad, Doppelklick, Z, bis 400 %, bei
+  100 % in voller Auflösung) und Verschieben, **Vorher | Nachher** mit Trennlinie (Y), Drehen, Spiegeln und **Zuschneiden am Foto**
+  (Rahmen ziehen, Seitenverhältnis, Ausrichten) direkt in der Leiste; Filmstreifen und das Panel „Bearbeiten“ lassen sich ausblenden
+  (E, F: nur das Foto).
+- **Entwickeln** (nicht-destruktiv) in Gruppen wie bei Luminar: **Wesentliches** (**Verstärken** – ein Regler für Licht, Farbe und
+  Details nach dem, was das Foto braucht –, Belichtung, Kontrast, Lichter, Tiefen, Weiß, Schwarz), **Farbe**, **Landschaft** (**Himmel**,
+  **Goldene Stunde**, **Laub und Grün**, Dunst), **Kreativ** (**Farbstimmung** der Tiefen und Lichter, **Leuchten**, **Filmkorn**, Vignette),
+  **Details** (**Struktur**, Klarheit, Schärfen, **Rauschen entfernen**), Geometrie; Histogramm, Rückgängig (Strg+Z), Entwicklung
+  kopieren und einfügen.
+- **Looks**: 22 Looks in sechs Gruppen (Wesentlich, Landschaft, Stimmung, Film, Schwarzweiß, Porträt) und die eigenen Vorgaben – als
+  Vorschau am eigenen Foto, mit **Stärke**-Regler; „**Für dieses Foto**“ schlägt die passenden vor (nach Stichwörtern, Titel und
+  Beschreibung – auch denen der KI – und nach Licht und Himmel des Fotos). In der Schnellentwicklung für viele Fotos auf einmal.
+- **KI-Assistent** beim Entwickeln: in eigenen Worten sagen, wie das Foto werden soll („wärmer und etwas dramatischer“) – die lokale KI
+  stellt die Regler.
+- **Wo wird gespeichert?** Sofort und automatisch in der XMP-Datei neben dem Foto (in MatPhoto auf dem Server); die Anzeige
+  „Gespeichert“ oben sagt es. Das **Original bleibt immer unverändert**. Ein entwickeltes Bild machen **Exportieren** oder
+  **Kopie speichern** (ein JPEG „… (bearbeitet).jpg“ neben dem Original im Album).
 - **RAW** (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 …), HEIC, AVIF, TIFF, JPEG XL, Videos. Auf Macs mit Intel-Prozessor liest ThixPhoto
   JPEG, PNG, WebP, GIF und BMP; RAW, HEIC und TIFF brauchen dort ImageMagick, das es für Intel-Macs nicht mehr gibt.
 - **Importieren** von Speicherkarte, Telefon oder Ordner: ThixPhoto schlägt die Alben vor (ein benannter Ordner ist ein Album, der
@@ -41,9 +55,13 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - Startet auf Wunsch mit der Anmeldung im Infobereich / in der Menüleiste und hält die Bibliothek aktuell; **Updates** kommen von
   selbst (OTA), auf Wunsch vollautomatisch.
 
-| Entwickeln | Alben |
+| Entwickeln | Looks |
 |---|---|
-| ![Entwickeln](docs/images/main-develop-light.png) | ![Alben](docs/images/main-albums-light.png) |
+| ![Entwickeln](docs/images/main-develop-light.png) | ![Looks](docs/images/main-develop-looks-light.png) |
+| **Vorher \| Nachher** | **Zuschneiden am Foto** |
+| ![Vergleichen](docs/images/main-develop-compare-light.png) | ![Zuschneiden](docs/images/main-develop-crop-light.png) |
+| **Nur das Foto (F)** | **Alben** |
+| ![Betrachter](docs/images/main-viewer-dark.png) | ![Alben](docs/images/main-albums-light.png) |
 | **Bibliothek auf der NAS** | **Dunkel** |
 | ![Bibliothek](docs/images/main-library-connection-light.png) | ![Dunkel](docs/images/main-photos-dark.png) |
 
@@ -64,7 +82,7 @@ Builds heißen `local-<datum>`. Die Version steht unten links im Menü – ein K
    oder bei MatPhoto im Browser anmelden und die Bibliothek wählen.
 2. ThixPhoto liest die Ordner, die Vorschaubilder entstehen im Hintergrund.
 3. **Importieren** (Strg+I) holt neue Fotos von der Karte in passende Alben.
-4. Doppelklick oder Enter öffnet ein Foto zum **Entwickeln**; Esc geht zurück.
+4. Doppelklick oder Enter öffnet die **Fotoansicht**; Esc geht zurück.
 5. **KI** (optional): [Ollama](https://ollama.com) installieren, `ollama pull gemma3` (sieht Bilder) und `ollama pull embeddinggemma`
    (für die Suche nach Bedeutung), dann Einstellungen › KI › „Verbindung prüfen“ und Speichern. Fotos wählen und „Mit KI beschreiben“;
    in der Suche „Nach Bedeutung“ einschalten. Ohne passende Grafikkarte rechnet Ollama auf dem Prozessor: gemma3 braucht dann etwa

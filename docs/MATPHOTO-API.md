@@ -72,12 +72,16 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
   "marks": { "rating": 4, "flag": "pick", "label": "green", "keywords": ["Familie|Julius"], "title": "", "caption": "", "creator": "", "copyright": "" },
   "develop": { "exposure": 0.3, "contrast": 15, "highlights": 0, "shadows": 0, "whites": 0, "blacks": 0, "temperature": 0, "tint": 0,
                "vibrance": 25, "saturation": 0, "clarity": 12, "dehaze": 0, "sharpness": 0, "vignette": 0, "grayscale": false,
+               "enhance": 0, "texture": 0, "sky": 0, "goldenHour": 0, "foliage": 0, "glow": 0, "shadowHue": 0, "shadowSaturation": 0,
+               "highlightHue": 0, "highlightSaturation": 0, "toningBalance": 0, "grain": 0, "noiseReduction": 0, "colorNoiseReduction": 0,
                "rotation": 0, "flipHorizontal": false, "angle": 0, "cropLeft": 0, "cropTop": 0, "cropRight": 1, "cropBottom": 1 },
   "version": "a41c9e"
 }
 ```
 
 `kind`: `photo` | `video`. `flag`: `none` | `pick` | `reject`. `label`: `none` | `red` | `yellow` | `green` | `blue` | `purple`.
+The development has the fields (and ranges) of FORMAT.md; a field a client leaves out is 0, so older clients keep working. MatPhoto develops the
+thumbnails and previews with the same pipeline as ThixPhoto (Verstärken, Himmel, Farbstimmung, Korn … included).
 `takenDate` is local time without offset (as the camera wrote it). `version` changes whenever marks, development or the file change
 (ThixPhoto compares it). Every change raises the library's `revision`; a moved photo keeps its `id` and appears in `changes.items`
 with its new `albumPath`.

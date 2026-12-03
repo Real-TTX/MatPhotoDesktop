@@ -61,6 +61,11 @@ atomar (temporäre Datei, dann umbenennen), damit ein anderer Computer nie eine 
 | Schärfen | `crs:Sharpness` | 0 … 150 |
 | Vignette | `crs:PostCropVignetteAmount` | −100 … +100 |
 | Schwarzweiß | `crs:ConvertToGrayscale` | `True` |
+| Struktur | `crs:Texture` | −100 … +100 |
+| Filmkorn | `crs:GrainAmount` | 0 … 100 |
+| Rauschen entfernen, Farbrauschen | `crs:LuminanceSmoothing`, `crs:ColorNoiseReduction` | 0 … 100 |
+| Farbstimmung (Tonung) | `crs:SplitToningShadowHue`, `ShadowSaturation`, `HighlightHue`, `HighlightSaturation`, `Balance` | Farbton 0 … 360°, Stärke 0 … 100, Balance −100 … +100 |
+| Verstärken, Himmel, Goldene Stunde, Laub und Grün, Leuchten | `thixphoto:Enhance`, `Sky`, `GoldenHour`, `Foliage`, `Glow` | 0 … 100 (ThixPhotos eigene Werkzeuge; Lightroom lässt sie stehen) |
 | Drehen, Spiegeln | `thixphoto:Rotation`, `thixphoto:FlipHorizontal` | Vierteldrehungen im Uhrzeigersinn |
 | Ausrichten | `thixphoto:Angle` | −45° … +45° |
 | Zuschnitt | `thixphoto:CropLeft`, `CropTop`, `CropRight`, `CropBottom` | Anteile 0…1 des gedrehten Fotos |
