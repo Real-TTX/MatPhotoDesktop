@@ -103,15 +103,6 @@ public partial class MainWindow : MatWindow
             _sizeTimer.Start();
         };
 
-        // after maximise, minimise and restore the word mark of the title bar is measured again (RefreshTitleBar says why)
-        PropertyChanged += (_, e) =>
-        {
-            if (e.Property == WindowStateProperty && WindowState != WindowState.Minimized)
-            {
-                Avalonia.Threading.Dispatcher.UIThread.Post(Sidebar.RefreshTitleBar, Avalonia.Threading.DispatcherPriority.Loaded);
-            }
-        };
-
         WireForms();
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
         LibraryService.CurrentChanged += OnLibrary;
