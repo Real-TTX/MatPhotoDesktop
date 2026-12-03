@@ -87,7 +87,8 @@ internal sealed class DevelopPanel : StackPanel
             new("Klarheit", -100, 100, 1, s => s.Clarity, (s, v) => s with { Clarity = v }),
             new("Schärfen", 0, 150, 1, s => s.Sharpness, (s, v) => s with { Sharpness = v }),
             new("Rauschen entfernen", 0, 100, 1, s => s.NoiseReduction, (s, v) => s with { NoiseReduction = v }),
-            new("Farbrauschen entfernen", 0, 100, 1, s => s.ColorNoiseReduction, (s, v) => s with { ColorNoiseReduction = v }),
+            new("Farbrauschen entfernen", 0, 100, 1, s => s.ColorNoiseReduction, (s, v) => s with { ColorNoiseReduction = v },
+                tip: "Bunte Flecken in dunklen, glatten Flächen glätten. Wirkt erst über 25 – so viel stellt Lightroom bei RAW-Dateien von sich aus ein."),
         ]);
 
         if (withGeometry)

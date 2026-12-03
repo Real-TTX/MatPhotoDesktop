@@ -213,7 +213,10 @@ public partial class MainWindow : MatWindow
         }
     }
 
-    /// <summary>Opens another library; the photo view first drops a crop that was not taken and writes what is pending – into the library it belongs to.</summary>
+    /// <summary>
+    /// Opens another library (the title bar, the tray, the libraries, the form of a new one); the photo view first drops a crop that was not taken and writes what
+    /// is pending – into the library it belongs to – and then goes: its photo and filmstrip are the library's before.
+    /// </summary>
     public async Task OpenLibraryAsync(Guid id)
     {
         if (_develop.IsValueCreated)
@@ -222,6 +225,10 @@ public partial class MainWindow : MatWindow
         }
 
         await LibraryService.OpenAsync(id);
+        if (_develop.IsValueCreated)
+        {
+            LeavePhotoView(_develop.Value);
+        }
     }
 
     /// <summary>Tray, second start, Dock: show the window in front.</summary>
@@ -403,6 +410,27 @@ public partial class MainWindow : MatWindow
             default:
                 ShowPhotos(PhotoScope.All);
                 break;
+        }
+    }
+
+    /// <summary>The photo view of a library that is no longer open goes: shown, the grid takes its place; under a form, going back leads past it.</summary>
+    private void LeavePhotoView(DevelopPage develop)
+    {
+        if (PageHost.Content == develop)
+        {
+            ShowPhotos(PhotoScope.All);
+            return;
+        }
+
+        if (_history.Any(entry => entry.Page == develop))
+        {
+            // the pages under the photo view stay; it and what was opened from it go
+            var below = _history.Reverse().TakeWhile(entry => entry.Page != develop).ToList();
+            _history.Clear();
+            foreach (var entry in below)
+            {
+                _history.Push(entry);
+            }
         }
     }
 

@@ -21,10 +21,10 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   (`Familie|Julius`), Titel und Beschreibung – für ein Foto oder alle gewählten.
 - **Fotoansicht** – Betrachter und Editor in einem: das Foto so groß wie möglich, **Zoom** (Mausrad und Touchpad stufenlos,
   Doppelklick, Z, bis 400 %; 100 % ist ein Pixel des Fotos auf einem Pixel des Bildschirms, in voller Auflösung – beim Ändern bleibt
-  das scharfe Bild stehen, bis die volle Auflösung neu gerechnet ist) und Verschieben, **Vorher | Nachher** mit Trennlinie (Y; nur
-  vorher, solange V gedrückt ist), Rückgängig und Wiederholen, Drehen (der Zuschnitt dreht mit), Spiegeln und **Zuschneiden am Foto**
+  das scharfe Bild stehen, bis die volle Auflösung neu gerechnet ist; ausgezoomt zeigt es die Änderung sofort) und Verschieben, **Vorher | Nachher** mit Trennlinie (Y; nur
+  vorher, solange V gedrückt ist), Rückgängig und Wiederholen, Drehen (Strg+← →, im Raster genauso; der Zuschnitt dreht mit), Spiegeln und **Zuschneiden am Foto**
   (Rahmen ziehen und verschieben, Seitenverhältnis hoch oder quer, Ausrichten – gespeichert erst mit „Fertig“; wer die Ansicht,
-  das Foto oder die Bibliothek wechselt, bricht ab) direkt in der Leiste; Filmstreifen und das Panel „Bearbeiten“ lassen sich
+  das Foto oder die Bibliothek wechselt, bricht ab; ein Wechsel der Bibliothek schließt die Fotoansicht) direkt in der Leiste; Filmstreifen und das Panel „Bearbeiten“ lassen sich
   ausblenden (E, F: nur das Foto – dann klappt auch das Menü ein). Was passiert (eine Kopie, ein Fehler, der Assistent), steht kurz
   über dem Foto, auch ohne Panel.
 - **Entwickeln** (nicht-destruktiv) in Gruppen wie bei Luminar: **Wesentliches** (**Verstärken** – ein Regler für Licht, Farbe und
@@ -40,7 +40,7 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - **Wo wird gespeichert?** Sofort und automatisch in der XMP-Datei neben dem Foto (in MatPhoto auf dem Server); die Anzeige
   „Gespeichert · Original unverändert“ oben und die Zeile über den Werkzeugen sagen es. Das **Original bleibt immer unverändert**;
   MatPhoto und ThixPhoto auf den anderen Computern sehen die Entwicklung. Ein entwickeltes Bild machen **Exportieren** oder
-  **Kopie speichern** (ein JPEG „… (bearbeitet).jpg“ neben dem Original im Album).
+  **Kopie speichern** (ein JPEG „… (bearbeitet).jpg“ neben dem Original im Album) – beide unten im Panel „Bearbeiten“.
 - **RAW** (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 …), HEIC, AVIF, TIFF, JPEG XL, Videos. Auf Macs mit Intel-Prozessor liest ThixPhoto
   JPEG, PNG, WebP, GIF und BMP; RAW, HEIC und TIFF brauchen dort ImageMagick, das es für Intel-Macs nicht mehr gibt.
 - **Importieren** von Speicherkarte, Telefon oder Ordner: ThixPhoto schlägt die Alben vor (ein benannter Ordner ist ein Album, der

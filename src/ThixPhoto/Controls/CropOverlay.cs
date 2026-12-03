@@ -142,30 +142,31 @@ internal sealed class CropOverlay : Control, ICustomHitTest
         double left = start.Left, top = start.Top, right = start.Right, bottom = start.Bottom;
         if (_edges == Edges.Move)
         {
-            var moveX = Math.Clamp(dx, -start.Left, 1 - start.Right);
-            var moveY = Math.Clamp(dy, -start.Top, 1 - start.Bottom);
+            var moveX = Math.Clamp(dx, -start.Left, Math.Max(-start.Left, 1 - start.Right));
+            var moveY = Math.Clamp(dy, -start.Top, Math.Max(-start.Top, 1 - start.Bottom));
             _frame = new Rect(start.Left + moveX, start.Top + moveY, start.Width, start.Height);
         }
         else
         {
+            // a frame of a ratio can be narrower than the smallest frame dragged by hand (a strip of a panorama): the limits never cross
             if (_edges.HasFlag(Edges.Left))
             {
-                left = Math.Clamp(start.Left + dx, 0, right - MinimumShare);
+                left = Math.Clamp(start.Left + dx, 0, Math.Max(0, right - MinimumShare));
             }
 
             if (_edges.HasFlag(Edges.Right))
             {
-                right = Math.Clamp(start.Right + dx, left + MinimumShare, 1);
+                right = Math.Clamp(start.Right + dx, Math.Min(1, left + MinimumShare), 1);
             }
 
             if (_edges.HasFlag(Edges.Top))
             {
-                top = Math.Clamp(start.Top + dy, 0, bottom - MinimumShare);
+                top = Math.Clamp(start.Top + dy, 0, Math.Max(0, bottom - MinimumShare));
             }
 
             if (_edges.HasFlag(Edges.Bottom))
             {
-                bottom = Math.Clamp(start.Bottom + dy, top + MinimumShare, 1);
+                bottom = Math.Clamp(start.Bottom + dy, Math.Min(1, top + MinimumShare), 1);
             }
 
             var dragged = new Rect(left, top, right - left, bottom - top);
@@ -188,7 +189,10 @@ internal sealed class CropOverlay : Control, ICustomHitTest
         EndDrag();
     }
 
-    /// <summary>The largest frame of the aspect ratio in the middle of the photo (the page decides whether it stands upright or lies across).</summary>
+    /// <summary>
+    /// The largest frame of the aspect ratio in the middle of the photo (the page decides whether it stands upright or lies across) – in its ratio also when it is
+    /// narrower than the smallest frame dragged by hand (an upright ratio on a panorama).
+    /// </summary>
     public void CentreRatio(double? ratio)
     {
         Ratio = ratio;
@@ -208,7 +212,8 @@ internal sealed class CropOverlay : Control, ICustomHitTest
             width = shape / PhotoAspect;
         }
 
-        Frame = new Rect((1 - width) / 2, (1 - height) / 2, width, height);
+        _frame = new Rect((1 - width) / 2, (1 - height) / 2, width, height);
+        InvalidateVisual();
         FrameChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -221,7 +226,8 @@ internal sealed class CropOverlay : Control, ICustomHitTest
     /// <summary>
     /// The frame with the aspect ratio after a drag from <paramref name="start"/>: the dimension dragged leads (a corner: the one that moved more), the edges
     /// across from the drag stay where they were, an edge dragged alone keeps the frame centred the other way, and the size stops at the border of the photo
-    /// instead of pushing the edges that stay.
+    /// instead of pushing the edges that stay. It grows to the smallest frame dragged by hand only as far as the room allows: a ratio that cannot be that wide
+    /// and high inside the photo keeps its ratio and stays inside.
     /// </summary>
     private Rect KeepRatio(Rect start, Rect dragged, double ratio)
     {
@@ -243,14 +249,17 @@ internal sealed class CropOverlay : Control, ICustomHitTest
         height *= fit;
         if (width < MinimumShare || height < MinimumShare)
         {
-            var grow = Math.Max(MinimumShare / width, MinimumShare / height);
-            width *= grow;
-            height *= grow;
+            var grow = Math.Min(Math.Max(MinimumShare / width, MinimumShare / height), Math.Min(roomX / width, roomY / height));
+            if (grow > 1)
+            {
+                width *= grow;
+                height *= grow;
+            }
         }
 
         var x = left ? start.Right - width : right ? start.Left : centreX - width / 2;
         var y = top ? start.Bottom - height : bottom ? start.Top : centreY - height / 2;
-        return new Rect(x, y, width, height);
+        return new Rect(Math.Clamp(x, 0, Math.Max(0, 1 - width)), Math.Clamp(y, 0, Math.Max(0, 1 - height)), width, height);
     }
 
     private Edges EdgesAt(Point point)

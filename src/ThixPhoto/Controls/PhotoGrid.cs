@@ -317,10 +317,13 @@ public sealed class PhotoGrid : UserControl
         var command = e.KeyModifiers.HasFlag(Ui.CommandKey.Modifier);
         var shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift);
         var rowsPerPage = Math.Max(1, (int)(_scroll.Viewport.Height / Math.Max(1, _cell + Gap)));
+
+        // Ctrl/Cmd+← → turn the chosen photos (the page does it, as the photo view does); AltGr (Ctrl+Alt) is no command
+        var turns = command && !e.KeyModifiers.HasFlag(KeyModifiers.Alt);
         int? target = e.Key switch
         {
-            Key.Left => _current - 1,
-            Key.Right => _current + 1,
+            Key.Left when !turns => _current - 1,
+            Key.Right when !turns => _current + 1,
             Key.Up => _current - Columns,
             Key.Down => _current + Columns,
             Key.Home => 0,

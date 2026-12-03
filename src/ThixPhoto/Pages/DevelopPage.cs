@@ -68,10 +68,10 @@ public sealed class DevelopPage : UserControl
     private readonly Button _redo = IconButton("redo", $"Wiederholen ({Ui.CommandKey.Name}+Y)");
     private readonly Button _rotateLeft = IconButton(Ui.TurnIcon(right: false, 18), $"Nach links drehen ({Ui.CommandKey.Name}+←)");
     private readonly Button _rotateRight = IconButton(Ui.TurnIcon(right: true, 18), $"Nach rechts drehen ({Ui.CommandKey.Name}+→)");
-    private readonly ToggleButton _flip = IconToggle("orientation", "Spiegeln");
+    private readonly ToggleButton _flip = IconToggle("columns", "Spiegeln");
     private readonly Button _crop = IconButton("crop", "Zuschneiden und ausrichten am Foto (R)");
-    private readonly ToggleButton _compare = IconToggle("columns", "Vergleichen (Y): vorher | nachher – nur vorher, solange V gedrückt ist");
-    private readonly Button _copy = IconButton("save-as", "Kopie speichern: das entwickelte Foto als JPEG neben das Original ins Album legen – für Programme, die die Entwicklung nicht lesen");
+    private readonly ToggleButton _compare = IconToggle("split-cells", "Vergleichen (Y): vorher | nachher – nur vorher, solange V gedrückt ist");
+    private readonly Button _copy = Ui.Button("save-as", "Kopie speichern");
     private readonly ToggleButton _panelToggle = new() { Content = new IconLabel { Icon = "sliders", Text = "Bearbeiten" } };
     private readonly ToggleButton _filmstripToggle = IconToggle("footer", "Filmstreifen zeigen oder ausblenden");
     private readonly Button _zoomText = new() { MinWidth = 86 };
@@ -114,7 +114,13 @@ public sealed class DevelopPage : UserControl
     private DevelopSettings _lookBase = DevelopSettings.Default;
     private DevelopSettings? _beforeSettings;
     private LookChoice? _look;
-    private FullPicture? _full;
+    private DevelopedPicture? _full;
+
+    /// <summary>The newest preview while the stage keeps the sharp full size of older settings: it shows once that full size is no longer wanted.</summary>
+    private DevelopedPicture? _preview;
+
+    /// <summary>The settings whose full size could not be developed (not tried again until they change).</summary>
+    private DevelopSettings? _fullFailed;
     private MainWindow? _main;
     private string? _mergeKey;
     private string? _saveError;
@@ -122,11 +128,25 @@ public sealed class DevelopPage : UserControl
     private bool _isCropPortrait;
     private int _previewWidth;
     private int _historyIndex = -1;
+
+    /// <summary>Counts the photos asked for (a newer one drops the loading of an older one).</summary>
+    private int _loadVersion;
+
+    /// <summary>
+    /// Counts the photos shown: it changes in the same step as <see cref="_photo"/>, so a develop, a mark or an answer of the assistant that started on one photo
+    /// is never taken for another.
+    /// </summary>
     private int _showVersion;
     private bool _isRendering;
     private bool _renderPending;
     private bool _isRenderingFull;
     private bool _fullPending;
+
+    /// <summary>The settings the full-size develop under way is for (null: none).</summary>
+    private DevelopSettings? _fullDeveloping;
+
+    /// <summary>Cancels the full-size develop under way once its photo or settings are no longer shown: the newest settings need not wait for it.</summary>
+    private CancellationTokenSource _fullCancel = new();
     private bool _isSelecting;
     private bool _isSaving;
     private bool _isCopying;
@@ -134,6 +154,9 @@ public sealed class DevelopPage : UserControl
     private bool _looksStale = true;
     private bool _isHoldingBefore;
     private bool _toastIsSaveError;
+
+    /// <summary>The view was left while cropping: the stage still has the crop picture and develops the photo again when it is shown again.</summary>
+    private bool _renderOnReturn;
     private CancellationTokenSource? _asking;
 
     public DevelopPage()
@@ -202,6 +225,16 @@ public sealed class DevelopPage : UserControl
         {
             _main = Ui.MainOf(this);
             _main?.SetPhotoOnly(!_isPanelOpen && !_isFilmstripOpen);
+
+            // back from a form opened over a crop that was dropped: the photo as it is saved again, not the crop picture (a photo opened anew renders anyway)
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_renderOnReturn && TopLevel.GetTopLevel(this) is not null)
+                {
+                    _renderOnReturn = false;
+                    _ = RenderAsync();
+                }
+            });
         };
         DetachedFromVisualTree += (_, _) =>
         {
@@ -244,6 +277,8 @@ public sealed class DevelopPage : UserControl
 
     internal ToggleButton CompareToggle => _compare;
 
+    internal ToggleButton MirrorToggle => _flip;
+
     internal ToggleButton PanelToggle => _panelToggle;
 
     internal Button UndoButton => _undo;
@@ -268,6 +303,9 @@ public sealed class DevelopPage : UserControl
     /// <summary>What the view says over the photo (null: nothing).</summary>
     internal string? Feedback => _toast.IsVisible ? _toastText.Text : null;
 
+    /// <summary>What the stage says instead of the photo ("Lädt …", a read error; null: nothing).</summary>
+    internal string? Status => _status.IsVisible ? _status.Text : null;
+
     /// <summary>The stage shows the photo developed at its full size with the current settings.</summary>
     internal bool ShowsFullSize => _full is { } full && full.Settings == _settings && ReferenceEquals(_stage.Source, full.Bitmap);
 
@@ -291,6 +329,9 @@ public sealed class DevelopPage : UserControl
 
     /// <summary>The last question to the assistant (tests wait for it).</summary>
     internal Task Asking { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Develops the photo for the stage in place of <see cref="DevelopService.RenderAsync"/> (tests: a develop that waits or fails).</summary>
+    internal static Func<PhotoRecord, DevelopSettings, Task<DevelopResult>>? DevelopForTests { get; set; }
 
     /// <summary>The photo shown belongs to the library that is open (after a switch of the library nothing of it is developed or written).</summary>
     private bool IsOwnLibrary => _photoLibrary is not null && LibraryService.Current?.Id == _photoLibrary;
@@ -358,6 +399,7 @@ public sealed class DevelopPage : UserControl
     /// <summary>The view is left (another page, another library): a crop not taken is dropped, a question to the assistant is cancelled, the changes are written.</summary>
     public async Task LeaveAsync()
     {
+        _renderOnReturn |= _stage.IsCropping;
         EndCrop(apply: false, render: false);
         _asking?.Cancel();
         _fullTimer.Stop();
@@ -369,7 +411,7 @@ public sealed class DevelopPage : UserControl
 
     private Control BuildLayout()
     {
-        // the bar above: back, photos, name | undo, redo | turn, mirror, crop | compare, copy | saved | panel
+        // the bar above: back, photos, name | undo, redo | turn, mirror, crop | compare | saved | panel
         var back = IconButton("back", "Zurück zum Raster (Esc)");
         back.Click += (_, _) => Ui.MainOf(this)?.GoBack();
         _previous.Click += (_, _) => Step(-1);
@@ -399,7 +441,7 @@ public sealed class DevelopPage : UserControl
             Orientation = Orientation.Horizontal,
             Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _undo, _redo, Separator(), _rotateLeft, _rotateRight, _flip, _crop, Separator(), _compare, _copy, Separator(), _saveChip, Spacer(4), _panelToggle },
+            Children = { _undo, _redo, Separator(), _rotateLeft, _rotateRight, _flip, _crop, Separator(), _compare, Separator(), _saveChip, Spacer(4), _panelToggle },
         }, Dock.Right));
         top.Children.Add(new StackPanel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _detail } });
 
@@ -430,7 +472,8 @@ public sealed class DevelopPage : UserControl
         ScrollViewer.SetVerticalScrollBarVisibility(_filmstrip, ScrollBarVisibility.Disabled);
         _filmstrip.SelectionChanged += (_, _) =>
         {
-            if (!_isSelecting && _filmstrip.SelectedItem is PhotoRecord photo && photo.Id != _photo?.Id)
+            // the filmstrip holds ids of the library of the photo shown: after a switch of the library they are another library's
+            if (!_isSelecting && _filmstrip.SelectedItem is PhotoRecord photo && photo.Id != _photo?.Id && IsOwnLibrary)
             {
                 Showing = ShowPhotoAsync(photo);
             }
@@ -492,8 +535,10 @@ public sealed class DevelopPage : UserControl
         var head = new StackPanel { Spacing = 8, Margin = new Thickness(14, 12, 10, 0) };
         head.Children.Add(new Border { Child = _histogram, CornerRadius = new CornerRadius(8), ClipToBounds = true }.Use(Border.BackgroundProperty, "Mat.Surface2"));
         head.Children.Add(_saveWhere);
+        // "Kopie speichern" makes another photo – down here with Exportieren, not beside the chip that says the development is saved
+        ToolTip.SetTip(_copy, "Das entwickelte Foto als JPEG neben das Original ins Album legen – für Programme, die die Entwicklung nicht lesen");
         var foot = new WrapPanel { Margin = new Thickness(14, 8, 10, 10) };
-        foreach (var button in new[] { _reset, export })
+        foreach (var button in new[] { _reset, _copy, export })
         {
             button.Margin = new Thickness(0, 0, 6, 6);
             foot.Children.Add(button);
@@ -681,10 +726,16 @@ public sealed class DevelopPage : UserControl
     private async Task ShowPhotoAsync(PhotoRecord photo)
     {
         // another photo: a crop that was not taken and a question about the photo before are dropped, its changes are written
+        var load = ++_loadVersion;
+        var library = LibraryService.Current?.Id;
         EndCrop(apply: false, render: false);
         _asking?.Cancel();
         await FlushAsync();
-        var version = ++_showVersion;
+        if (load != _loadVersion)
+        {
+            return;
+        }
+
         var record = CatalogService.Find(photo.Id) ?? photo;
         DevelopSettings settings;
         try
@@ -697,13 +748,30 @@ public sealed class DevelopPage : UserControl
             settings = DevelopService.Get(record.Id);
         }
 
-        if (version != _showVersion)
+        // the photo before is shown until here (reading the development of this one can take a moment): what was changed on it meanwhile is written too
+        while (load == _loadVersion && _settings != _saved && IsOwnLibrary && LibraryService.CanWrite)
+        {
+            var pending = _settings;
+            await FlushAsync();
+            if (_saved != pending)
+            {
+                // not written: the error says so over the photo
+                break;
+            }
+        }
+
+        if (load != _loadVersion || LibraryService.Current?.Id != library)
         {
             return;
         }
 
+        // a crop or a question started on the photo before meanwhile is dropped; then the photo shown changes in one step with what tells it apart
+        EndCrop(apply: false, render: false);
+        _asking?.Cancel();
         _photo = record;
-        _photoLibrary = LibraryService.Current?.Id;
+        _showVersion++;
+        _photoLibrary = library;
+        _renderOnReturn = false;
         _pixelSize = null;
         _settings = _saved = settings;
         _saveError = null;
@@ -715,12 +783,15 @@ public sealed class DevelopPage : UserControl
         _looks.ShowActive(null);
         _looksStale = true;
         _beforeSettings = null;
-        _stage.BeforeSource = null;
+        _stage.ShowBefore(null);
         _histogram.Show(null);
         DevelopedId = null;
         _full = null;
+        _preview = null;
+        _fullFailed = null;
         _previewWidth = 0;
         _fullTimer.Stop();
+        CancelOutdatedFull(photoChanged: true);
         _fullLoading.IsVisible = false;
         _assistantMessage.Hide();
         _panel.Settings = _settings;
@@ -750,26 +821,27 @@ public sealed class DevelopPage : UserControl
         _status.IsVisible = true;
         _stage.Show(PhotoImages.Cached(record), PhotoSizeOf(_settings), fit: true);
         var preview = await PhotoImages.PreviewAsync(record, CancellationToken.None);
-        if (version == _showVersion && preview is not null)
+        if (load == _loadVersion && preview is not null && DevelopedId is null && !_stage.IsCropping)
         {
             _stage.Show(preview, PhotoSizeOf(_settings));
             _status.IsVisible = false;
         }
 
-        if (version != _showVersion)
+        if (load != _loadVersion)
         {
             return;
         }
 
         var pixelSize = await PixelSizeAsync(record);
-        if (version != _showVersion)
+        if (load != _loadVersion)
         {
             return;
         }
 
+        // the true shape of the photo: the develop shows it, and a crop started meanwhile measures its ratio in it (FollowPhotoShape)
         _pixelSize = pixelSize;
         await RenderAsync();
-        if (version == _showVersion && IsLooksShown)
+        if (load == _loadVersion && IsLooksShown)
         {
             await ShowLooksAsync();
         }
@@ -855,7 +927,7 @@ public sealed class DevelopPage : UserControl
     /// </summary>
     private void ShowEditing()
     {
-        var canWrite = LibraryService.CanWrite && _photo is not null;
+        var canWrite = LibraryService.CanWrite && _photo is not null && IsOwnLibrary;
         var cropping = _stage.IsCropping;
         _side.IsEnabled = !cropping;
         _panel.IsEnabled = canWrite;
@@ -1054,11 +1126,13 @@ public sealed class DevelopPage : UserControl
 
     /// <summary>
     /// Develops the photo shown with the current settings; while one develop runs the next waits, and only the newest settings are developed – also of a photo
-    /// shown meanwhile. The picture comes with its size, so the stage never stretches an older picture to a new shape.
+    /// shown meanwhile, also when the photo before could not be read. The picture comes with its size, so the stage never stretches an older picture to a new
+    /// shape.
     /// </summary>
     private async Task RenderAsync()
     {
         _fullTimer.Stop();
+        CancelOutdatedFull();
         if (_photo is null || !IsOwnLibrary)
         {
             return;
@@ -1073,66 +1147,43 @@ public sealed class DevelopPage : UserControl
         _isRendering = true;
         var done = new TaskCompletionSource();
         Rendering = done.Task;
-        PhotoRecord? photo = null;
         try
         {
             do
             {
                 _renderPending = false;
-                if (_photo is not { } shown || !IsOwnLibrary)
+                if (_photo is not { } photo || !IsOwnLibrary)
                 {
                     break;
                 }
 
-                photo = shown;
+                // the photo and its version are taken in one step: whatever comes back counts only while this photo is shown
                 var version = _showVersion;
-                var settings = Shown();
-                var cropView = _stage.IsCropping;
-                var before = _isHoldingBefore;
-                var result = await DevelopService.RenderAsync(photo, settings);
-                if (version != _showVersion)
+                try
                 {
-                    // the photo changed while this develop ran: the one shown now is developed next
-                    result.Image.Dispose();
-                    _renderPending = true;
-                    continue;
+                    if (!await DevelopShownAsync(photo, version))
+                    {
+                        // the photo changed while this develop ran: the one shown now is developed next
+                        _renderPending = true;
+                    }
                 }
+                catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BusinessException or Core.Platform.StorageException
+                                                      or Core.Imaging.ImageDecodeException)
+                {
+                    Log.Warning($"Develop of {photo.Path}: {exception.Message}");
+                    if (version != _showVersion)
+                    {
+                        // the photo before could not be read: nothing of it shows over the photo shown now, which is developed next
+                        _renderPending = true;
+                        continue;
+                    }
 
-                var size = PhotoSizeOf(settings);
-                if (!cropView && !before)
-                {
-                    _previewWidth = result.Image.Width;
+                    _status.Text = $"Das Foto kann nicht gelesen werden: {exception.Message}";
+                    _status.IsVisible = true;
+                    break;
                 }
-
-                if (KeepsFullPicture(settings, result.Image.Width, cropView || before))
-                {
-                    result.Image.Dispose();
-                }
-                else
-                {
-                    var bitmap = PhotoImages.ToBitmap(result.Image);
-                    result.Image.Dispose();
-                    _stage.Show(bitmap, size, cropFrame: cropView);
-                }
-
-                _histogram.Show(result.Histogram);
-                DevelopedId = photo.Id;
-                _status.IsVisible = false;
-                if (_stage.IsComparing && !_stage.IsCropping)
-                {
-                    await RenderBeforeAsync(photo, version);
-                }
-
-                ScheduleFull();
             }
             while (_renderPending);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BusinessException or Core.Platform.StorageException
-                                              or Core.Imaging.ImageDecodeException)
-        {
-            Log.Warning($"Develop of {photo?.Path}: {exception.Message}");
-            _status.Text = $"Das Foto kann nicht gelesen werden: {exception.Message}";
-            _status.IsVisible = true;
         }
         finally
         {
@@ -1141,13 +1192,70 @@ public sealed class DevelopPage : UserControl
         }
     }
 
+    /// <summary>Develops what the stage shows of the photo once (false: another photo is shown meanwhile – nothing of this develop shows).</summary>
+    private async Task<bool> DevelopShownAsync(PhotoRecord photo, int version)
+    {
+        var settings = Shown();
+        var cropView = _stage.IsCropping;
+        var isOtherView = cropView || _isHoldingBefore;
+        var result = await DevelopAsync(photo, settings);
+        if (version != _showVersion)
+        {
+            result.Image.Dispose();
+            return false;
+        }
+
+        if (!isOtherView)
+        {
+            _previewWidth = result.Image.Width;
+        }
+
+        var bitmap = PhotoImages.ToBitmap(result.Image);
+        result.Image.Dispose();
+        if (!isOtherView && KeepsFullPicture(settings, bitmap.PixelSize.Width))
+        {
+            // the sharp full size of older settings stays while the full size of these is developed; this preview shows when that is no longer wanted
+            _preview = new DevelopedPicture(bitmap, settings);
+        }
+        else
+        {
+            _preview = null;
+            _stage.Show(bitmap, PhotoSizeOf(settings), cropFrame: cropView);
+            if (cropView)
+            {
+                FollowPhotoShape();
+            }
+            else if (_beforeSettings is { } before && !SameGeometry(before, settings))
+            {
+                // the picture before the development of another crop or turn never stands beside this one
+                _beforeSettings = null;
+                _stage.ShowBefore(null);
+            }
+        }
+
+        _histogram.Show(result.Histogram);
+        DevelopedId = photo.Id;
+        _status.IsVisible = false;
+        if (_stage.IsComparing && !_stage.IsCropping)
+        {
+            await RenderBeforeAsync(photo, version, settings);
+        }
+
+        ScheduleFull();
+        return true;
+    }
+
+    /// <summary>Develops the photo at the size of the stage (tests can put a develop that waits or fails in its place).</summary>
+    private static Task<DevelopResult> DevelopAsync(PhotoRecord photo, DevelopSettings settings) =>
+        DevelopForTests?.Invoke(photo, settings) ?? DevelopService.RenderAsync(photo, settings);
+
     /// <summary>
     /// Zoomed in past the pixels of the preview, a change keeps the sharp picture of the full size (of the same crop and turn) until the full size of the new
     /// settings is there – "Volle Auflösung wird gerechnet …" says so; the before view and the crop frame always show the preview.
     /// </summary>
-    private bool KeepsFullPicture(DevelopSettings settings, int previewWidth, bool isOtherView)
+    private bool KeepsFullPicture(DevelopSettings settings, int previewWidth)
     {
-        if (isOtherView || _stage.IsFitted || _full is not { } full || !SameGeometry(full.Settings, settings)
+        if (_stage.IsFitted || _full is not { } full || !SameGeometry(full.Settings, settings) || _fullFailed == settings
             || previewWidth >= _stage.PictureRect.Width * _stage.DeviceScale * 0.95)
         {
             return false;
@@ -1161,34 +1269,58 @@ public sealed class DevelopPage : UserControl
         return true;
     }
 
-    /// <summary>What the stage shows: the photo before its development while V or \ is held, the whole photo (with the straightening of the crop bar) while cropping, else the development.</summary>
-    private DevelopSettings Shown()
+    /// <summary>
+    /// The full size of older settings stays on the stage only while the full size of the current ones is coming: zoomed out, or when that full size cannot be
+    /// developed, the newest preview takes its place – the stage never keeps an older development.
+    /// </summary>
+    private void ShowPreviewInsteadOfOldFull()
     {
-        if (_isHoldingBefore)
+        if (_full is not { } full || full.Settings == _settings || !ReferenceEquals(_stage.Source, full.Bitmap) || WantsFull())
         {
-            return _settings.WithToneOf(DevelopSettings.Default);
+            return;
         }
 
-        return _stage.IsCropping ? _settings with { Angle = _cropAngle, CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 } : _settings;
+        if (_preview is { } preview && preview.Settings == _settings)
+        {
+            _stage.Show(preview.Bitmap, PhotoSizeOf(preview.Settings));
+        }
+        else
+        {
+            _ = RenderAsync();
+        }
     }
 
-    /// <summary>The photo without its tone on the same crop and turn (comparing); developed again only when the crop or turn changed.</summary>
-    private async Task RenderBeforeAsync(PhotoRecord photo, int version)
+    /// <summary>What the stage shows: the whole photo (with the straightening of the crop bar) while cropping, the photo before its development while V or \ is held, else the development.</summary>
+    private DevelopSettings Shown()
     {
-        var before = _settings.WithToneOf(DevelopSettings.Default);
+        if (_stage.IsCropping)
+        {
+            return _settings with { Angle = _cropAngle, CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 };
+        }
+
+        return _isHoldingBefore ? _settings.WithToneOf(DevelopSettings.Default) : _settings;
+    }
+
+    /// <summary>
+    /// The photo without its tone on the crop and turn of the picture just shown (comparing) – never of other settings than the stage has; developed again only
+    /// when the crop or turn changed.
+    /// </summary>
+    private async Task RenderBeforeAsync(PhotoRecord photo, int version, DevelopSettings shown)
+    {
+        var before = shown.WithToneOf(DevelopSettings.Default);
         if (before == _beforeSettings && _stage.BeforeSource is not null)
         {
             return;
         }
 
-        var result = await DevelopService.RenderAsync(photo, before);
+        var result = await DevelopAsync(photo, before);
         if (version != _showVersion)
         {
             result.Image.Dispose();
             return;
         }
 
-        _stage.BeforeSource = PhotoImages.ToBitmap(result.Image);
+        _stage.ShowBefore(PhotoImages.ToBitmap(result.Image));
         result.Image.Dispose();
         _beforeSettings = before;
     }
@@ -1205,11 +1337,15 @@ public sealed class DevelopPage : UserControl
         }
 
         ScheduleFull();
+        ShowPreviewInsteadOfOldFull();
     }
 
-    /// <summary>The full size of the current settings is wanted: zoomed in further than the preview has pixels of the screen, and not shown yet.</summary>
+    /// <summary>
+    /// The full size of the current settings is wanted: zoomed in further than the preview has pixels of the screen, not shown yet, and not failed for these
+    /// settings.
+    /// </summary>
     private bool WantsFull() =>
-        _photo is not null && IsOwnLibrary && !_stage.IsFitted && !_stage.IsCropping && !_isHoldingBefore && _full?.Settings != _settings
+        _photo is not null && IsOwnLibrary && !_stage.IsFitted && !_stage.IsCropping && !_isHoldingBefore && _full?.Settings != _settings && _fullFailed != _settings
         && _previewWidth > 0 && _previewWidth < _stage.PictureRect.Width * _stage.DeviceScale * 0.95;
 
     /// <summary>Zoomed in further than the preview has pixels: the photo is developed at its full size a moment later (one at a time, the newest settings win).</summary>
@@ -1236,6 +1372,8 @@ public sealed class DevelopPage : UserControl
         var done = new TaskCompletionSource();
         FullRendering = done.Task;
         PhotoRecord? photo = null;
+        DevelopSettings? settings = null;
+        var version = 0;
         try
         {
             do
@@ -1247,21 +1385,40 @@ public sealed class DevelopPage : UserControl
                 }
 
                 photo = shown;
-                var version = _showVersion;
-                var settings = _settings;
-                var result = await DevelopService.RenderFullAsync(photo, settings);
+                version = _showVersion;
+                settings = _settings;
+                _fullDeveloping = settings;
+                DevelopResult result;
+                try
+                {
+                    result = await DevelopService.RenderFullAsync(photo, settings, _fullCancel.Token);
+                }
+                catch (OperationCanceledException)
+                {
+                    // the settings or the photo changed meanwhile: the newest are developed next when they are still wanted
+                    continue;
+                }
+                finally
+                {
+                    _fullDeveloping = null;
+                }
 
-                // only what the stage should show now: the same photo and settings, zoomed in, not cropping, not the before view
-                if (version != _showVersion || settings != _settings || !WantsFull())
+                if (version != _showVersion || settings != _settings)
                 {
                     result.Image.Dispose();
                     continue;
                 }
 
+                // the full size of the settings of now: kept for zooming in again also when the stage should not show it now (zoomed out, cropping, the before view)
                 var bitmap = PhotoImages.ToBitmap(result.Image);
                 result.Image.Dispose();
-                _full = new FullPicture(bitmap, settings);
-                _stage.Show(bitmap, PhotoSizeOf(settings));
+                var wanted = WantsFull();
+                _full = new DevelopedPicture(bitmap, settings);
+                if (wanted)
+                {
+                    _stage.Show(bitmap, PhotoSizeOf(settings));
+                }
+
                 _fullLoading.IsVisible = false;
             }
             while (_fullPending);
@@ -1269,14 +1426,35 @@ public sealed class DevelopPage : UserControl
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BusinessException or Core.Platform.StorageException
                                               or Core.Imaging.ImageDecodeException or OutOfMemoryException)
         {
+            // the sharp picture cannot be had for these settings: the preview of them shows (not tried again until they change)
             Log.Warning($"Full size develop of {photo?.Path}: {exception.Message}");
+            if (version == _showVersion)
+            {
+                _fullFailed = settings;
+            }
+
             _fullLoading.IsVisible = false;
+            ShowPreviewInsteadOfOldFull();
         }
         finally
         {
             _isRenderingFull = false;
             done.TrySetResult();
         }
+    }
+
+    /// <summary>A full-size develop of settings that are no longer the current ones, or of the photo before, is cancelled.</summary>
+    private void CancelOutdatedFull(bool photoChanged = false)
+    {
+        if (_fullDeveloping is not { } developing || (!photoChanged && developing == _settings))
+        {
+            return;
+        }
+
+        // not disposed: the develop under way may still look at its token
+        _fullCancel.Cancel();
+        _fullCancel = new CancellationTokenSource();
+        _fullDeveloping = null;
     }
 
     private async Task ShowLooksAsync()
@@ -1321,6 +1499,9 @@ public sealed class DevelopPage : UserControl
         _fullTimer.Stop();
         _fullLoading.IsVisible = false;
         _compare.IsChecked = false;
+
+        // the frame goes on the whole photo, never on the picture before the development (V held when the crop started; V does nothing while cropping)
+        _isHoldingBefore = false;
         _cropAngle = _settings.Angle;
         var whole = PhotoSizeOf(_settings with { CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 });
         _stage.Crop.PhotoAspect = whole.Width / whole.Height;
@@ -1374,6 +1555,31 @@ public sealed class DevelopPage : UserControl
         if (TopLevel.GetTopLevel(this) is not null)
         {
             Focus();
+        }
+    }
+
+    /// <summary>
+    /// The crop frame measures its ratio in the shape of the whole photo the stage shows: when that turns out other than it was when the crop started (the size of
+    /// the original's pixels came later, the index knew it wrongly), the ratio follows – a chosen ratio is laid on again, and Hoch/Quer turns with the photo.
+    /// </summary>
+    private void FollowPhotoShape()
+    {
+        var shape = _stage.PhotoSize.Width / _stage.PhotoSize.Height;
+        var before = _stage.Crop.PhotoAspect;
+        if (!_stage.IsCropping || !double.IsFinite(shape) || shape <= 0 || Math.Abs(shape / before - 1) < 1e-6)
+        {
+            return;
+        }
+
+        _stage.Crop.PhotoAspect = shape;
+        if (shape < 1 != before < 1)
+        {
+            _isCropPortrait = !_isCropPortrait;
+        }
+
+        if (_ratio.SelectedIndex > 0)
+        {
+            ApplyRatio();
         }
     }
 
@@ -1536,7 +1742,7 @@ public sealed class DevelopPage : UserControl
             await change([photo.Id]);
 
             // still the same photo shown (the record is new, the photo is the same – its development and a question to the assistant go on)
-            if (version == _showVersion)
+            if (version == _showVersion && _photo?.Id == photo.Id)
             {
                 _photo = CatalogService.Find(photo.Id) ?? photo;
                 ShowMarks();
@@ -1550,7 +1756,8 @@ public sealed class DevelopPage : UserControl
 
     private void Step(int delta)
     {
-        if (_photo is null || _photos.Count == 0 || _stage.IsCropping)
+        // the photos of the filmstrip are the library's of the photo shown: after a switch of the library there is no next one
+        if (_photo is null || _photos.Count == 0 || _stage.IsCropping || !IsOwnLibrary)
         {
             return;
         }
@@ -1776,8 +1983,8 @@ public sealed class DevelopPage : UserControl
         Padding = new Thickness(0, 0, 10, 0),
     };
 
-    /// <summary>The photo developed at its full size, with the settings it was developed with.</summary>
-    private sealed record FullPicture(Bitmap Bitmap, DevelopSettings Settings);
+    /// <summary>The photo developed (at its full size, or as a preview), with the settings it was developed with.</summary>
+    private sealed record DevelopedPicture(Bitmap Bitmap, DevelopSettings Settings);
 
     /// <summary>A photo in the filmstrip.</summary>
     private sealed class FilmstripTile : Border
