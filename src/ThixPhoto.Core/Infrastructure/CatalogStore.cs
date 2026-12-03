@@ -173,15 +173,20 @@ internal sealed class CatalogStore : IDisposable
                 }
             }
 
+            // paths compare without case (the column's collation): two photos that move onto paths differing only in case meet on one row, the later wins
+            using (var clear = Command("DELETE FROM Photo WHERE Path = $to AND Id <> $id"))
             using (var move = Command("UPDATE Photo SET Path = $to, UpdateDate = $now, UpdateState = 2 WHERE Id = $id"))
             {
+                var clearTo = clear.Parameters.Add("$to", SqliteType.Text);
+                var clearId = clear.Parameters.Add("$id", SqliteType.Integer);
                 var to = move.Parameters.Add("$to", SqliteType.Text);
                 var id = move.Parameters.Add("$id", SqliteType.Integer);
                 move.Parameters.AddWithValue("$now", Now());
                 foreach (var row in moving)
                 {
-                    to.Value = row.To;
-                    id.Value = row.Id;
+                    clearTo.Value = to.Value = row.To;
+                    clearId.Value = id.Value = row.Id;
+                    clear.ExecuteNonQuery();
                     move.ExecuteNonQuery();
                 }
             }

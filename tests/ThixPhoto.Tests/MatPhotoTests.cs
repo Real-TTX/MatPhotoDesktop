@@ -121,6 +121,20 @@ public sealed class MatPhotoTests : IDisposable
     }
 
     [Fact]
+    public async Task Two_photos_moved_onto_names_that_differ_only_in_case_do_not_stop_the_watching()
+    {
+        // the index compares paths without case; a server on a case-sensitive disk may have both
+        await OpenAsync();
+        _server.MoveFromElsewhere("1", "2026/2026.06.01 Neu", "img_9.jpg");
+        _server.MoveFromElsewhere("3", "2026/2026.06.01 Neu", "IMG_9.JPG");
+
+        Assert.True(await LibraryService.PollAsync());
+
+        Assert.Single(CatalogService.Query(new PhotoQuery()).Items, photo => photo.Path.Equals("2026/2026.06.01 Neu/IMG_9.JPG", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(2, CatalogService.Count(PhotoScope.All));
+    }
+
+    [Fact]
     public async Task Thumbnails_come_from_the_server_and_photos_move_and_go_to_its_trash()
     {
         await OpenAsync();

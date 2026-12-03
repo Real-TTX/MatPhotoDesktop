@@ -435,6 +435,12 @@ public static class LibraryService
                 {
                     Log.Warning($"Watching {session.Library.Id}: {ex.Message}");
                 }
+                catch (System.Data.Common.DbException ex)
+                {
+                    // the index could not take a change: watching goes on, and the next round reads the library again in full
+                    Log.Warning($"Watching {session.Library.Id}: the index refused a change ({ex.Message}); reading the library again");
+                    lastFullScan = DateTimeOffset.MinValue;
+                }
             }
         }
         catch (OperationCanceledException)
