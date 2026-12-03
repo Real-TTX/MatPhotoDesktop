@@ -15,7 +15,7 @@ every device. **Local AI** (like IMatch's AutoTagger): a model in Ollama / LM St
 (title, description, keywords into the XMP) and makes the search by meaning possible (text embeddings, cosine). UI language German;
 code, comments and identifiers English.
 
-Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.3.2** (the desktop toolkit of MatDesign, its ribbon line `feature/ribbon`), SQLite
+Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.4.0** (the desktop toolkit of MatDesign, branch `dev`: the ribbon line and the window placement), SQLite
 (Microsoft.Data.Sqlite), **SkiaSharp 2.88** (decode, develop, encode – use the 2.88 APIs), **Magick.NET-Q8** (HEIC, TIFF, RAW via
 LibRaw, EXIF writing; optional at run time: `MagickSupport.IsAvailable` – Magick.NET 15 has no native library for Intel Macs, there
 ThixPhoto reads only what Skia reads, the sample photos have no EXIF and `[MagickFact]` tests are skipped), **MetadataExtractor** (EXIF, XMP, QuickTime). The scaffolding (setup, updates, autostart, tray, self test,
