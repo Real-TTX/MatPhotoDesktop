@@ -73,6 +73,32 @@ internal sealed class LibrarySession : IDisposable
         }
     }
 
+    /// <summary>
+    /// The photos a change starts from, as the index has them – a photo whose sidecar could not be read when it was indexed (<see cref="PhotoRecord.SidecarUnread"/>)
+    /// is read first, so the change starts from what its file says and never writes the marks the index could not know over it. One that still cannot be read
+    /// stops the change (an <see cref="IOException"/> with a German message).
+    /// </summary>
+    public async Task<List<PhotoRecord>> FindToChangeAsync(IReadOnlyCollection<long> ids, CancellationToken cancellationToken)
+    {
+        var photos = Store.FindMany(ids);
+        var unread = photos.Where(photo => photo.SidecarUnread).ToList();
+        if (unread.Count == 0)
+        {
+            return photos;
+        }
+
+        // the next scan reads their time (and them) again
+        var read = new List<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>();
+        foreach (var photo in unread)
+        {
+            var sidecar = await Source.ReadMarksAsync(photo, cancellationToken);
+            read.Add((photo.Id, sidecar.Marks, sidecar.Develop, CatalogStore.SidecarUnread));
+        }
+
+        Store.UpdateReadAgain(read);
+        return Store.FindMany(ids);
+    }
+
     /// <summary>Changes are allowed (checked by every service before it writes).</summary>
     public void EnsureWritable() => AccessPolicy.EnsureLibraryWritable(Source.CanWrite, Library.Name);
 

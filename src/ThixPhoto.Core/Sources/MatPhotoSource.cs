@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ThixPhoto.Core.Files;
 using ThixPhoto.Core.Infrastructure;
 using ThixPhoto.Core.Models;
@@ -15,6 +17,8 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
 {
     private const string RevisionKey = "matphoto-revision";
     private const int PageSize = 500;
+
+    private static readonly string ColorNoiseReductionName = JsonNamingPolicy.CamelCase.ConvertName(nameof(DevelopSettings.ColorNoiseReduction));
 
     private readonly MatPhotoClient _client = MatPhotoClient.Create(library.ServerUrl, token);
     private readonly string _downloads = Path.Combine(Path.GetTempPath(), "ThixPhoto", library.Id.ToString("N"));
@@ -133,9 +137,8 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
 
     /// <summary>
     /// Puts the marks, then a change of the development onto the one MatPhoto has (its answer to the marks reads the sidecar, so it knows what the index may not
-    /// know yet: Lightroom's texture, split toning, noise reduction). MatPhoto gets what the change made and every other setting of the result that is not at
-    /// its default – a MatPhoto that merges keeps what it is not sent, an older one that takes the body as the whole development loses nothing – and nothing
-    /// when the change makes no difference there. The index remembers what MatPhoto answered (a MatPhoto that does not know a tool yet keeps less).
+    /// know yet: Lightroom's texture, split toning, noise reduction) – see <see cref="DevelopBody"/>. The index remembers what MatPhoto answered (a MatPhoto
+    /// that does not know a tool yet keeps less).
     /// </summary>
     public async Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
         IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopEdit? Develop)> changes, CancellationToken cancellationToken)
@@ -145,21 +148,9 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         foreach (var (photo, marks, develop) in changes)
         {
             var result = await _client.PutMarksAsync(RemoteId, photo.RemoteId!, marks, cancellationToken);
-            if (develop is not null)
+            if (develop is not null && DevelopBody(result.Develop, develop.To.ChangesFrom(develop.From)) is { } body)
             {
-                var stored = result.Develop ?? DevelopSettings.Default;
-                var changed = develop.To.ChangesFrom(develop.From);
-                var wanted = stored.With(changed);
-                if (wanted != stored)
-                {
-                    var body = wanted.ChangesFrom(DevelopSettings.Default);
-                    foreach (var (name, value) in changed)
-                    {
-                        body[name] = value?.DeepClone();
-                    }
-
-                    result = await _client.PutDevelopAsync(RemoteId, photo.RemoteId!, body, cancellationToken);
-                }
+                result = await _client.PutDevelopAsync(RemoteId, photo.RemoteId!, body, cancellationToken);
             }
 
             written.Add((photo.Id, result.Marks?.ToMarks() ?? marks, result.Develop ?? DevelopSettings.Default, VersionStamp(result.Version)));
@@ -294,6 +285,47 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         {
             throw new BusinessException($"In MatPhoto darfst du die Bibliothek „{Library.Name}“ nur ansehen.");
         }
+    }
+
+    /// <summary>
+    /// What <c>PUT …/develop</c> gets for a change (<paramref name="changed"/>, see <see cref="DevelopSettings.ChangesFrom"/>) of the development MatPhoto
+    /// answered (null: nothing to send). Onto a development: what the change made and every other setting of the result that is not at its default – a
+    /// MatPhoto that merges keeps what it is not sent, an older one that takes the body as the whole development loses nothing –, and nothing when the change
+    /// makes no difference there. MatPhoto answers no development for one that develops nothing, but its sidecar may still keep values nobody sees (a split
+    /// toning hue without its colour, a balance, a straightening of a thousandth of a degree): then every setting goes as the photo view shows it, so none of
+    /// them comes back with the change – but Lightroom's colour noise reduction of its RAWs only when the change made it (0 to 25 develop alike).
+    /// </summary>
+    private static JsonObject? DevelopBody(DevelopSettings? stored, JsonObject changed)
+    {
+        if (changed.Count == 0)
+        {
+            return null;
+        }
+
+        if (stored is null)
+        {
+            var whole = DevelopSettings.Default.With(changed).ToJson();
+            if (!changed.ContainsKey(ColorNoiseReductionName))
+            {
+                whole.Remove(ColorNoiseReductionName);
+            }
+
+            return whole;
+        }
+
+        var wanted = stored.With(changed);
+        if (wanted == stored)
+        {
+            return null;
+        }
+
+        var body = wanted.ChangesFrom(DevelopSettings.Default);
+        foreach (var (name, value) in changed)
+        {
+            body[name] = value?.DeepClone();
+        }
+
+        return body;
     }
 
     private static (PhotoRecord Photo, DevelopSettings Develop, long SidecarModified) ToRecord(MatPhotoMediaDto media) => (new PhotoRecord

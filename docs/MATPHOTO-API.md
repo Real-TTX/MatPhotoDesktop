@@ -84,9 +84,10 @@ The development has the fields (and ranges) of FORMAT.md; in `PUT …/develop` a
 photo without a development starts from 0 and the crop 0, 0, 1, 1), so older clients keep working and erase nothing. `develop` is `null` for a
 development that develops nothing (MatPhoto keeps such values only in the sidecar). MatPhoto develops the thumbnails and previews with the same
 pipeline as ThixPhoto (Verstärken, Himmel, Farbstimmung, Korn … included; `colorNoiseReduction` works only above 25, Lightroom's value for RAWs).
-`takenDate` is local time without offset (as the camera wrote it). `version` changes whenever marks, development or the file change
-(ThixPhoto compares it). Every change raises the library's `revision`; a moved photo keeps its `id` and appears in `changes.items`
-with its new `albumPath`.
+`takenDate` is local time without offset (as the camera wrote it). `version` changes whenever marks, development or the file change,
+and whenever MatPhoto renders the thumbnails and previews of a photo anew (its engine changed) – such a photo appears in `changes.items`
+too. ThixPhoto compares it and keeps the server's thumbnails and previews per version. Every change raises the library's `revision`; a
+moved photo keeps its `id` and appears in `changes.items` with its new `albumPath`.
 
 ## Changes
 
@@ -108,8 +109,10 @@ A change of marks sends only `marks` (the development stays as MatPhoto has it).
 the answer has the development of the sidecar, which may hold more than ThixPhoto's index knows (Lightroom's texture or split toning
 before MatPhoto read the sidecar again). ThixPhoto puts its change on that one and sends `develop` only when that makes a difference,
 with the fields the change made and every other field of the result that is not at its default – nothing else, so a MatPhoto that
-merges keeps the rest and an older one that takes the body as the whole development loses nothing. ThixPhoto keeps what the answers
-say. When MatPhoto did not keep what was changed (a version that does not know a tool yet), ThixPhoto says "Bitte MatPhoto
+merges keeps the rest and an older one that takes the body as the whole development loses nothing. When the answer has no development
+(`null`: the sidecar holds at most values that develop nothing – a split toning hue without its saturation, a balance, a straightening
+of a thousandth of a degree), ThixPhoto sends every field as its view shows it, so none of those comes back with the change – but
+`colorNoiseReduction` only when the change made it (Lightroom's 25 of a RAW stays). ThixPhoto keeps what the answers say. When MatPhoto did not keep what was changed (a version that does not know a tool yet), ThixPhoto says "Bitte MatPhoto
 aktualisieren" – compared as MatPhoto keeps it (a development that develops nothing comes back as `null`); the crop and the
 straightening are sent rounded to five decimals, as MatPhoto keeps them.
 

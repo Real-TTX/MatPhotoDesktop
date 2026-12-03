@@ -225,7 +225,7 @@ public sealed class UpgradeTests : IDisposable
         DevelopSettings[] unchanged =
         [
             new() { Exposure = 0.5 }, new() { Sharpness = 40 }, new() { Rotation = 1, CropLeft = 0.1 }, new() { Vignette = -20, Grayscale = true },
-            new() { ShadowHue = 220, ShadowSaturation = 30 }, new() { Grain = 20, Sky = 40 },
+            new() { ShadowHue = 220, ShadowSaturation = 30 }, new() { Sky = 40, GoldenHour = 20 },
         ];
         foreach (var develop in unchanged)
         {
@@ -236,6 +236,9 @@ public sealed class UpgradeTests : IDisposable
         [
             new() { Clarity = 30 }, new() { Dehaze = 20 }, new() { Texture = 20 }, new() { Glow = 10 }, new() { NoiseReduction = 20 },
             new() { ColorNoiseReduction = 30 }, new() { Sharpness = 40, Clarity = 10 },
+
+            // and where the engine's grain and foliage changed
+            new() { Grain = 20, Sky = 40 }, new() { Foliage = 30 },
         ];
         foreach (var develop in changed)
         {

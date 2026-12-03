@@ -147,9 +147,9 @@ public sealed record DevelopSettings
     /// </summary>
     public JsonObject ChangesFrom(DevelopSettings from)
     {
-        var before = JsonSerializer.SerializeToNode(from, Json)!.AsObject();
+        var before = from.ToJson();
         var changes = new JsonObject();
-        foreach (var (name, value) in JsonSerializer.SerializeToNode(this, Json)!.AsObject())
+        foreach (var (name, value) in ToJson())
         {
             if (!JsonNode.DeepEquals(value, before[name]))
             {
@@ -163,7 +163,7 @@ public sealed record DevelopSettings
     /// <summary>These settings with the ones <paramref name="changes"/> names (see <see cref="ChangesFrom"/>); a name these settings do not have is left out.</summary>
     public DevelopSettings With(JsonObject changes)
     {
-        var settings = JsonSerializer.SerializeToNode(this, Json)!.AsObject();
+        var settings = ToJson();
         foreach (var (name, value) in changes)
         {
             if (value is not null && settings.ContainsKey(name))
@@ -174,6 +174,9 @@ public sealed record DevelopSettings
 
         return settings.Deserialize<DevelopSettings>(Json) ?? this;
     }
+
+    /// <summary>Every setting by its name in JSON: the whole development as MatPhoto's <c>PUT …/develop</c> takes it.</summary>
+    public JsonObject ToJson() => JsonSerializer.SerializeToNode(this, Json)!.AsObject();
 
     /// <summary>The tone and colour of these settings without crop and turn (what a preset carries and what "Einstellungen einfügen" pastes).</summary>
     public DevelopSettings ToneOnly() => this with { Rotation = 0, FlipHorizontal = false, Angle = 0, CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 };
@@ -235,11 +238,18 @@ public sealed record DevelopSettings
     private const string BlurRevision = "blur2";
 
     /// <summary>
+    /// The revision of the engine's grain, foliage and noise reduction, part of the stamp of every development that uses one of them (2: the grain cells and
+    /// the radii of the noise reduction follow the size of the photo before the crop, so a thumbnail looks like the export made small; Laub und Grün fades out
+    /// towards the oranges; the colour noise is removed only above Lightroom's 25). MatPhoto's server renders them anew too.
+    /// </summary>
+    private const string EngineRevision = "engine2";
+
+    /// <summary>
     /// A short fingerprint of the settings (empty when they develop nothing); thumbnails of a developed photo are kept per fingerprint. The stamps (and
     /// thumbnails) of photos developed before stay where the picture stays: the tools that came later count only when one is used – the colour noise reduction
     /// with what it removes above its zero line (<see cref="ColorNoiseAmount"/>: 0 to 25 develop alike, Lightroom's RAWs keep the stamp they had before
-    /// ThixPhoto read their 25) – and the tools that compare with a blur add <see cref="BlurRevision"/> (sharpening does not: its radius at the size of a
-    /// thumbnail drew no frame).
+    /// ThixPhoto read their 25) – the tools that compare with a blur add <see cref="BlurRevision"/> (sharpening does not: its radius at the size of a
+    /// thumbnail drew no frame), and grain, foliage and the noise reduction add <see cref="EngineRevision"/>.
     /// </summary>
     public string Stamp()
     {
@@ -260,6 +270,11 @@ public sealed record DevelopSettings
         if (Clarity != 0 || Dehaze != 0 || Texture != 0 || Glow != 0 || NoiseReduction != 0 || colourNoise > 0)
         {
             text += "|" + BlurRevision;
+        }
+
+        if (Grain != 0 || Foliage != 0 || NoiseReduction != 0 || colourNoise > 0)
+        {
+            text += "|" + EngineRevision;
         }
 
         var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text));

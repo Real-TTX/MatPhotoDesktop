@@ -19,14 +19,23 @@ internal sealed record FileState(long Id, long Size, long Modified, long Sidecar
 /// </summary>
 internal sealed class CatalogStore : IDisposable
 {
-    /// <summary>2: the developments are read with Struktur, Farbstimmung, Korn and Rauschen, and the stamps know the engine's blur revision.</summary>
-    private const int SchemaVersion = 2;
+    /// <summary>
+    /// The sidecar time of a photo whose sidecar could not be read (<see cref="PhotoRecord.SidecarUnread"/>): never the time of a real one, so every scan reads
+    /// that sidecar again until it can.
+    /// </summary>
+    public const long SidecarUnread = -1;
+
+    /// <summary>
+    /// 2: the developments are read with Struktur, Farbstimmung, Korn and Rauschen, and the stamps know the engine's blur revision. 3: the stamps know the
+    /// engine revision of grain, foliage and noise reduction.
+    /// </summary>
+    private const int SchemaVersion = 3;
 
     private const string DevelopOutdatedKey = "develop-outdated";
 
     private const string PhotoColumns = """
         Id, Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber, ExposureTime, Iso,
-        FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId
+        FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId, SidecarModified
         """;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -130,6 +139,28 @@ internal sealed class CatalogStore : IDisposable
     /// changed the photos, so the time of their last change ("Zuletzt geändert") stays.
     /// </summary>
     public void UpdateReadAgain(IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)> changes) => Update(changes, changed: false);
+
+    /// <summary>
+    /// The sidecars of these photos could not be read now: the index keeps their marks and development, and every scan reads them again until it can
+    /// (<see cref="SidecarUnread"/>).
+    /// </summary>
+    public void MarkSidecarUnread(IReadOnlyCollection<long> ids)
+    {
+        if (ids.Count == 0)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "UPDATE Photo SET SidecarModified = $unread, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2 WHERE Id IN (SELECT value FROM json_each($ids))";
+            command.Parameters.AddWithValue("$unread", SidecarUnread);
+            command.Parameters.AddWithValue("$now", Now());
+            command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids));
+            command.ExecuteNonQuery();
+        }
+    }
 
     private void Update(IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)> changes, bool changed)
     {
@@ -571,11 +602,12 @@ internal sealed class CatalogStore : IDisposable
 
     /// <summary>
     /// The developments in the index were read by an older ThixPhoto that read less of a sidecar (Struktur, Farbstimmung, Korn and Rauschen were other
-    /// programs' then): the next scan reads every sidecar again and then calls <see cref="DevelopRead"/>.
+    /// programs' then): the next scan reads every sidecar again and then calls <see cref="DevelopRead"/> – a sidecar it could not read is read again by
+    /// itself (<see cref="MarkSidecarUnread"/>).
     /// </summary>
     public bool DevelopOutdated => GetState(DevelopOutdatedKey) is not null;
 
-    /// <summary>A scan read the development of every photo as this ThixPhoto reads it.</summary>
+    /// <summary>A scan tried the sidecar of every photo as this ThixPhoto reads it.</summary>
     public void DevelopRead()
     {
         lock (_gate)
@@ -728,7 +760,7 @@ internal sealed class CatalogStore : IDisposable
         command.ExecuteNonQuery();
         if (version is > 0 and < SchemaVersion)
         {
-            Upgrade();
+            Upgrade(version);
         }
 
         command.CommandText = $"PRAGMA user_version = {SchemaVersion}";
@@ -736,10 +768,10 @@ internal sealed class CatalogStore : IDisposable
     }
 
     /// <summary>
-    /// An index of an older ThixPhoto: the stamps of its developments are made again (the blur revision), and the next scan reads every sidecar again
-    /// (<see cref="DevelopOutdated"/>) – its developments lack what that ThixPhoto did not read.
+    /// An index of an older ThixPhoto: the stamps of its developments are made again (the engine's revisions), and – before schema 2 – the next scan reads every
+    /// sidecar again (<see cref="DevelopOutdated"/>): its developments lack what that ThixPhoto did not read.
     /// </summary>
-    private void Upgrade()
+    private void Upgrade(int version)
     {
         var stamps = new List<(long Id, string Stamp)>();
         using (var select = _connection.CreateCommand())
@@ -765,10 +797,14 @@ internal sealed class CatalogStore : IDisposable
             command.ExecuteNonQuery();
         }
 
-        command.CommandText = "INSERT INTO State (Key, Value) VALUES ($key, '1') ON CONFLICT (Key) DO NOTHING";
-        command.Parameters.Clear();
-        command.Parameters.AddWithValue("$key", DevelopOutdatedKey);
-        command.ExecuteNonQuery();
+        if (version < 2)
+        {
+            command.CommandText = "INSERT INTO State (Key, Value) VALUES ($key, '1') ON CONFLICT (Key) DO NOTHING";
+            command.Parameters.Clear();
+            command.Parameters.AddWithValue("$key", DevelopOutdatedKey);
+            command.ExecuteNonQuery();
+        }
+
         transaction.Commit();
     }
 
@@ -938,6 +974,10 @@ internal sealed class CatalogStore : IDisposable
             IsEdited = reader.GetString(29).Length > 0,
             EditStamp = reader.GetString(29),
             RemoteId = Text(30),
+
+            // a MatPhoto photo keeps the server's version where a folder library keeps the time of the sidecar
+            ServerVersion = reader.IsDBNull(30) ? 0 : reader.GetInt64(31),
+            SidecarUnread = reader.GetInt64(31) == SidecarUnread,
         };
     }
 

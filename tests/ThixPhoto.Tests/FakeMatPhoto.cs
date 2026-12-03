@@ -99,6 +99,15 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         }
     }
 
+    /// <summary>The server renders a photo anew (its engine changed): the photo gets a new version and is in the change feed, its development stays.</summary>
+    public void Rerender(string id)
+    {
+        lock (_gate)
+        {
+            Store(_media[id] with { Version = Guid.NewGuid().ToString("N") });
+        }
+    }
+
     protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         var path = request.RequestUri!.AbsolutePath["/api/apps/v1/".Length..];
@@ -237,7 +246,10 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         return new HttpResponseMessage(HttpStatusCode.NotFound);
     }
 
-    /// <summary>What MatPhoto keeps of a development in its record and answers: none for one that develops nothing.</summary>
+    /// <summary>
+    /// What MatPhoto keeps of a development in its record and answers: none for one that develops nothing – like ThixPhoto, a colour noise reduction up to
+    /// Lightroom's 25 develops nothing (MatPhoto since it counts the zero line too).
+    /// </summary>
     private static DevelopSettings? Answer(DevelopSettings develop) => develop.IsDefault ? null : develop;
 
     private static MatPhotoMarksDto Marks(int rating) => new(rating, "none", "none", [], "", "", "", "");

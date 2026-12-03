@@ -135,7 +135,7 @@ public static class CatalogService
         session.EnsureWritable();
         var changed = await session.ChangeOneByOneAsync(async () =>
         {
-            var photos = session.Store.FindMany(ids);
+            var photos = await session.FindToChangeAsync(ids, cancellationToken);
             var changes = photos
                 .Select(photo => (Photo: photo, Marks: change(photo.Marks), Develop: (DevelopEdit?)null))
                 .Where(item => !item.Marks.Equals(item.Photo.Marks))

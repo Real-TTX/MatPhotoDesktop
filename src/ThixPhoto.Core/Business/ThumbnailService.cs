@@ -7,7 +7,7 @@ namespace ThixPhoto.Core.Business;
 
 /// <summary>
 /// Thumbnails for the grid and previews for the loupe: developed with the photo's settings, kept in the cache (the library's own for thumbnails, so other
-/// computers find them; this computer's for the large previews). A MatPhoto library takes the pictures its server made.
+/// computers find them; this computer's for the large previews). A MatPhoto library takes the pictures its server made, kept per version of the server.
 /// </summary>
 public static class ThumbnailService
 {
@@ -134,6 +134,13 @@ public static class ThumbnailService
 
         var cache = shared ? session.Source.CacheDirectory : Path.Combine(AppPaths.LibraryDirectory(session.Library.Id), "previews");
         var stamp = shared || (photo.EditStamp.Length == 0 && !photo.IsRaw) ? photo.EditStamp : photo.EditStamp + "|" + PreviewRevision;
+
+        // the pictures of a server: also per its version of them – it renders a photo anew when its engine changed, whatever this ThixPhoto's stamp says
+        if (photo.ServerVersion != 0)
+        {
+            stamp += "|" + photo.ServerVersion.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        }
+
         var key = ThumbnailCache.Key(photo.Path, photo.Size, photo.Modified, stamp, edge);
         if (ThumbnailCache.Read(cache, key) is { } cached)
         {

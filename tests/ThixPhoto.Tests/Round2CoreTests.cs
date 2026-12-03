@@ -44,7 +44,10 @@ public sealed class Round2CoreTests : IDisposable
             var photo = TestData.Photo("IMG_0001.JPG");
             Assert.Equal((3, "Familie"), (photo.Marks.Rating, photo.Marks.Keywords.Single()));
             Assert.Equal(new DevelopSettings { Exposure = 0.5 }, DevelopService.Get(photo.Id));
-            Assert.True(LibraryService.Session!.Store.DevelopOutdated, "read again at the next scan");
+
+            // read again at the next scan by itself, not with every other sidecar of the library
+            Assert.True(photo.SidecarUnread);
+            Assert.False(LibraryService.Session!.Store.DevelopOutdated);
 
             // the photo view does not start from nothing
             await Assert.ThrowsAsync<IOException>(() => DevelopService.GetAsync(photo.Id));
@@ -54,7 +57,7 @@ public sealed class Round2CoreTests : IDisposable
         var read = TestData.Photo("IMG_0001.JPG");
         Assert.Equal((3, "Familie"), (read.Marks.Rating, read.Marks.Keywords.Single()));
         Assert.Equal(developed, DevelopService.Get(read.Id));
-        Assert.False(LibraryService.Session!.Store.DevelopOutdated);
+        Assert.False(read.SidecarUnread);
     }
 
     [Fact]

@@ -76,7 +76,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        Import, Trash, AppSettings, SyncState, InstallerConfig, BusinessException
   Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, XmpSidecar (read/update/write, keeps foreign
                        properties; Read tells "none" from "cannot be read now" (SidecarStatus): such a sidecar keeps what the index knows
-                       and is read at the next scan, nothing is written over it), LibraryJournal (own file per device, whole lines only),
+                       (a new photo is indexed without it: PhotoRecord.SidecarUnread) and is read at every scan until it can, a change
+                       reads it first, nothing is written over it), LibraryJournal (own file per device, whole lines only),
                        LibraryFiles (manifest, collections JSON)
   Imaging/             ImageDecoder (Skia, else Magick; RAW: the camera's JPEG, else LibRaw – what is edited and exported (preview, full
                        size) comes from one picture per photo, the JPEG only when it is about the sensor's size; thumbnails may take a
@@ -87,11 +88,15 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        reduction: radii for 4000 px of the photo before the crop, small ones exact in ExactBlur, colour noise only above
                        25 – Lightroom's value for RAWs is the zero line, DevelopSettings.ColorNoiseAmount; grain: cells of 1/1600 of the
                        cropped picture, weaker below 1600 px);
-                       Blur pads the photo with its own edge pixels; histogram), ImageEncoder, ThumbnailCache. MatPhoto's
+                       Blur pads the photo with its own edge pixels; histogram), ImageEncoder, ThumbnailCache (keyed by the stamp of a
+                       development, DevelopSettings.Stamp: a change of the engine adds a revision to the stamps of the tools it changed and
+                       raises CatalogStore's schema, which makes the stored stamps again). MatPhoto's
                        server has a port of this engine (../MatPhoto, Services/Library/DevelopEngine.cs): change both together
   Sources/             IPhotoSource (the contract of a library), FolderSource (folder and SMB share: scan with sidecar stamps,
                        journals, albums, trash, import, collections), MatPhotoClient + MatPhotoSource (the app API; a development
-                       change (DevelopEdit) goes onto the development MatPhoto has: only what changed plus what is not at its default)
+                       change (DevelopEdit) goes onto the development MatPhoto has: only what changed plus what is not at its default;
+                       when MatPhoto answers none, every setting but Lightroom's colour noise reduction; the server's pictures are kept per
+                       version too, PhotoRecord.ServerVersion)
   Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state), CatalogStore (index.db per library: the index –
                        a cache, rebuilt from the files; also the vectors of the search by meaning), AppPaths, AppInfo, SettingsStore,
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log

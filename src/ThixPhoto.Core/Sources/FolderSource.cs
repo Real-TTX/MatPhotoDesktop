@@ -94,10 +94,9 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var folders = new List<string>();
         var toIndex = new List<string>();
-        var sidecarOnly = new List<(long Id, string Path, bool Listed)>();
+        var sidecarOnly = new List<(long Id, string Path, bool Listed, bool Unread)>();
         var readAgain = new List<(long Id, string Path)>();
         var failed = 0;
-        var unread = 0;
 
         var pending = new Stack<string>();
         pending.Push("");
@@ -146,7 +145,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                 }
                 else if (state.SidecarModified != sidecar)
                 {
-                    sidecarOnly.Add((state.Id, libraryPath, sidecar != 0));
+                    sidecarOnly.Add((state.Id, libraryPath, sidecar != 0, state.SidecarModified == CatalogStore.SidecarUnread));
                 }
                 else if (developOutdated && sidecar != 0)
                 {
@@ -168,13 +167,18 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             var records = new List<(PhotoRecord, DevelopSettings, long)>();
             foreach (var path in batch)
             {
-                if (ReadPhoto(root, path) is { } record)
-                {
-                    records.Add(record);
-                }
-                else
+                // a photo whose sidecar cannot be read now: a new one is indexed without what the sidecar says (every scan reads it again), a known one keeps its
+                // row and its old time, so the next scan reads it again
+                var record = ReadPhoto(root, path);
+                var sidecarUnread = record?.SidecarModified == CatalogStore.SidecarUnread;
+                if (record is null || sidecarUnread)
                 {
                     failed++;
+                }
+
+                if (record is { } read && (!sidecarUnread || !known.ContainsKey(path)))
+                {
+                    records.Add(read);
                 }
             }
 
@@ -183,18 +187,19 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             progress?.Report(new WorkProgress(done, toIndex.Count, batch[^1]));
         }
 
-        // a sidecar that cannot be read now keeps what the index knows and its old time: the next scan reads it again
+        // a sidecar that cannot be read now keeps what the index knows and its old time: the next scan reads it again; one that could not be read before says
+        // now what the index did not know, which is no change of the photo
         var sidecarsRead = new List<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>();
+        var readAtLast = new List<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>();
         foreach (var item in sidecarOnly)
         {
-            if (ReadMarksOf(root, item.Id, item.Path, item.Listed, out var unreadable) is { } read)
+            if (ReadMarksOf(root, item.Id, item.Path, item.Listed, out _) is { } read)
             {
-                sidecarsRead.Add(read);
+                (item.Unread ? readAtLast : sidecarsRead).Add(read);
             }
             else
             {
                 failed++;
-                unread += unreadable ? 1 : 0;
             }
         }
 
@@ -203,14 +208,20 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             store.UpdateMarks(sidecarsRead);
         }
 
+        if (readAtLast.Count > 0)
+        {
+            store.UpdateReadAgain(readAtLast);
+        }
+
         // the sidecars an older ThixPhoto read: only a development that reads differently now changes, without counting as a change of the photo; a sidecar that
-        // cannot be read now keeps the index as it is, and the next scan reads them all again (a broken one: that ThixPhoto saw the same file)
+        // cannot be read now keeps the index as it is and is read again by itself at the next scans (a broken one: that ThixPhoto saw the same file)
         var readDifferently = 0;
         done = 0;
         foreach (var batch in readAgain.Chunk(BatchSize))
         {
             cancellationToken.ThrowIfCancellationRequested();
             var changed = new List<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>();
+            var unread = new List<long>();
             foreach (var item in batch)
             {
                 if (ReadMarksOf(root, item.Id, item.Path, listed: true, out var unreadable) is { } read)
@@ -223,7 +234,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                 else if (unreadable)
                 {
                     failed++;
-                    unread++;
+                    unread.Add(item.Id);
                 }
             }
 
@@ -233,21 +244,26 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                 readDifferently += changed.Count;
             }
 
+            store.MarkSidecarUnread(unread);
             done += batch.Length;
             progress?.Report(new WorkProgress(done, readAgain.Count, batch[^1].Path));
         }
 
-        if (developOutdated && unread == 0)
+        // every sidecar was tried: one that could not be read waits by itself, not with every other one of the library
+        if (developOutdated)
         {
             store.DevelopRead();
         }
 
         store.ReplaceFolders(folders);
         store.SetState("last-scan", AppClock.Now.ToString("O", CultureInfo.InvariantCulture));
-        return new ScanResult(added, toIndex.Count - added + sidecarsRead.Count + readDifferently, removed.Count, failed, seen.Count);
+        return new ScanResult(added, toIndex.Count - added + sidecarsRead.Count + readAtLast.Count + readDifferently, removed.Count, failed, seen.Count);
     }
 
-    /// <summary>Reads one file of the library: its metadata, its sidecar (or the marks it carries itself). Null when it or its sidecar cannot be read now.</summary>
+    /// <summary>
+    /// Reads one file of the library: its metadata, its sidecar (or the marks it carries itself). Null when the file cannot be read now; a sidecar that cannot
+    /// be read now gives the photo without what it says (the marks the file carries itself, no development) and the time <see cref="CatalogStore.SidecarUnread"/>.
+    /// </summary>
     private static (PhotoRecord Photo, DevelopSettings Develop, long SidecarModified)? ReadPhoto(string root, string libraryPath)
     {
         var local = LibraryLayout.ToLocal(root, libraryPath);
@@ -280,9 +296,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             var sidecar = XmpSidecar.Read(local, out var status);
             if (status == SidecarStatus.Unreadable)
             {
-                // read again later, rather than indexed without its marks
                 Log.Warning($"Scan: the sidecar of {libraryPath} could not be read");
-                return null;
             }
 
             var photo = new PhotoRecord
@@ -308,7 +322,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                 Longitude = metadata.Longitude,
                 Marks = sidecar?.Marks ?? metadata.EmbeddedMarks ?? PhotoMarks.Empty,
             };
-            return (photo, sidecar?.Develop ?? DevelopSettings.Default, SidecarStamp(local));
+            return (photo, sidecar?.Develop ?? DevelopSettings.Default, status == SidecarStatus.Unreadable ? CatalogStore.SidecarUnread : SidecarStamp(local));
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -337,7 +351,10 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         return (id, sidecar?.Marks ?? PhotoMarks.Empty, sidecar?.Develop ?? DevelopSettings.Default, SidecarStamp(local));
     }
 
-    /// <summary>Indexes these paths again (they changed somewhere else); paths that are gone leave the index.</summary>
+    /// <summary>
+    /// Indexes these paths again (they changed somewhere else); paths that are gone leave the index. A photo whose sidecar cannot be read now keeps the row the
+    /// index has (a new one comes without what its sidecar says, which every scan tries again).
+    /// </summary>
     private void Reindex(CatalogStore store, IEnumerable<string> libraryPaths)
     {
         var root = RootOrThrow;
@@ -347,7 +364,10 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         {
             if (ReadPhoto(root, path) is { } record)
             {
-                records.Add(record);
+                if (record.SidecarModified != CatalogStore.SidecarUnread || store.FindByPath(path) is null)
+                {
+                    records.Add(record);
+                }
             }
             else if (!File.Exists(LibraryLayout.ToLocal(root, path)))
             {

@@ -18,8 +18,9 @@ public static class DevelopService
 
     /// <summary>
     /// The development of a photo as the library has it: the index's – or, while the index still holds what an older ThixPhoto read
-    /// (<see cref="Infrastructure.CatalogStore.DevelopOutdated"/>, until the first scan read every sidecar again), the one of the photo's sidecar, so a change made
-    /// from it keeps Lightroom's texture, split toning and noise reduction.
+    /// (<see cref="Infrastructure.CatalogStore.DevelopOutdated"/>, until the first scan read every sidecar again) or the photo's sidecar could not be read
+    /// (<see cref="PhotoRecord.SidecarUnread"/>), the one of the photo's sidecar, so a change made from it keeps Lightroom's texture, split toning and noise
+    /// reduction.
     /// </summary>
     public static async Task<DevelopSettings> GetAsync(long id, CancellationToken cancellationToken = default)
     {
@@ -67,7 +68,7 @@ public static class DevelopService
         var incomplete = false;
         var changed = await session.ChangeOneByOneAsync(async () =>
         {
-            var photos = session.Store.FindMany(ids);
+            var photos = await session.FindToChangeAsync(ids, cancellationToken);
             var changes = new List<(PhotoRecord Photo, PhotoMarks Marks, DevelopEdit? Develop)>();
             foreach (var photo in photos)
             {
@@ -152,10 +153,13 @@ public static class DevelopService
         return Kept(valid) == Kept(Validate(valid.With(change.To.ChangesFrom(change.From))));
     }
 
-    /// <summary>The development the library has: the index's, or – in a folder library – the sidecar's while the index holds what an older ThixPhoto read.</summary>
+    /// <summary>
+    /// The development the library has: the index's, or – in a folder library – the sidecar's while the index holds what an older ThixPhoto read or the sidecar
+    /// could not be read when the photo was indexed.
+    /// </summary>
     private static async Task<DevelopSettings> CurrentAsync(LibrarySession session, PhotoRecord photo, CancellationToken cancellationToken)
     {
-        if (!session.Store.DevelopOutdated || session.Source.Root is null)
+        if ((!session.Store.DevelopOutdated && !photo.SidecarUnread) || session.Source.Root is null)
         {
             return session.Store.DevelopOf(photo.Id);
         }

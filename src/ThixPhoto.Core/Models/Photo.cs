@@ -114,6 +114,18 @@ public sealed record PhotoRecord
     /// <summary>For MatPhoto: the id on the server.</summary>
     public string? RemoteId { get; init; }
 
+    /// <summary>
+    /// For MatPhoto: its version of the photo as a number (0: a photo ThixPhoto develops itself). It changes whenever the server renders the photo anew, so its
+    /// thumbnails and previews are kept per version too.
+    /// </summary>
+    public long ServerVersion { get; init; }
+
+    /// <summary>
+    /// The sidecar could not be read when the photo was indexed (another program held it, the access was missing): the marks and the development the index has
+    /// are not (all) what the file says. Every scan reads it again, and a change reads it first.
+    /// </summary>
+    public bool SidecarUnread { get; init; }
+
     /// <summary>The camera in words: the model, with the make in front when the model does not name it (<c>Canon EOS R6</c>, <c>NIKON Z 6</c>).</summary>
     public string Camera
     {
