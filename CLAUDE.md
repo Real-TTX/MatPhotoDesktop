@@ -40,7 +40,11 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     or switching the library writes nothing, never into another library –, the crop frame by pointer with and without a ratio, Enter in the
     crop bar and in the wish, the assistant's answer on the settings of now and dropped after leaving, undo per slider, turning with the
     crop, the full size kept while zoomed and never over the before view, wheel and zoom limits, the looks redrawn, a read-only library,
-    "Nur das Foto" folding the menu, a photo whose size the index did not know), every page light/dark).
+    "Nur das Foto" folding the menu, a photo whose size the index did not know; a star given while the next photo loads stays with its photo,
+    a photo that cannot be read does not stop the develop of the next, zoomed out (or the full size failing) the change shows, back from a form
+    opened while cropping, a library switch from the tray or the form takes the view away, a crop started before the size is known, V while
+    cropping, the before picture never beside another crop, turn or mirror, the zoom kept within the rounding of a preview, a change of the
+    display scaling, an upright ratio on a panorama, Strg+← → turning in the grid), every page light/dark).
   `THIXPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
   changing the engine or a look.
   Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`). `SamplePhotos` (Core) draws 17 photos in five
@@ -106,8 +110,11 @@ src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, t
                        rows), PhotoSidebar, PageFrame, EntryList, DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
                        that open and close), PhotoStage (fit/zoom/pan, before | after divider), CropOverlay (the crop frame on the
                        photo), LookGallery, MarkEditors, PhotoImages, …). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to
-                       its library id; cropping is modal and keeps frame and straightening apart until "Fertig"; PhotoStage.Show takes a
-                       picture together with its size, so nothing is stretched);
+                       its library id and to a version that changes in the same step as the photo – develops, marks and answers of the assistant
+                       compare it; a switch of the library through the window takes the view away; cropping is modal and keeps frame and
+                       straightening apart until "Fertig"; PhotoStage.Show takes a picture together with its size, so nothing is stretched – a
+                       shape within the rounding of a preview to whole pixels counts as the same, and the before picture shows only in the
+                       shape of the photo on the stage; DevelopForTests: a develop that waits or fails in the UI tests);
                        Dialogs/ (ChooseDialog, ExportDialog, ConfirmDialog, FolderPicker), Tray/, Setup/, SelfTest, Snapshot
 tests/                 ThixPhoto.Tests, ThixPhoto.UiTests
 docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what MatPhoto provides), images/ (snapshots)

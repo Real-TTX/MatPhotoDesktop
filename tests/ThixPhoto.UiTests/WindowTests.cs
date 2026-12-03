@@ -812,14 +812,19 @@ public sealed class WindowTests : IDisposable
         Press(page, Key.F);
         Assert.True(window.IsSidebarCollapsed);
         Assert.False(SettingsService.Get().IsSidebarCollapsed);
+        Press(page, Key.F);
+        Assert.False(window.IsSidebarCollapsed);
 
-        // without the panel a copy says where it is, over the photo, and shows in the filmstrip
+        // "Kopie speichern" sits with Exportieren, not beside the chip that says the development is saved; a copy says where it is, over the photo, and shows in
+        // the filmstrip
+        var chip = page.GetVisualDescendants().OfType<Border>().First(border => AutomationProperties.GetName(border) == "Gespeichert");
+        Assert.DoesNotContain(page.CopyButton, ((Panel)chip.Parent!).Children);
+        Assert.Equal("Kopie speichern", Assert.IsType<IconLabel>(page.CopyButton.Content).Text);
+        Assert.True(page.CopyButton.IsEffectivelyVisible);
         page.CopyButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await TestData.UntilAsync(() => page.Feedback?.Contains("liegt jetzt im Album", StringComparison.Ordinal) == true, "the copy saved");
         Assert.Contains(page.Filmstrip.Items.OfType<PhotoRecord>(), photo => photo.FileName == "IMG_2047 (bearbeitet).jpg");
 
-        Press(page, Key.F);
-        Assert.False(window.IsSidebarCollapsed);
         Press(page, Key.F);
         window.GoBack();
         await TestData.SettleAsync();
@@ -899,6 +904,448 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(4.0 / 3, page.Stage.PhotoSize.Width / page.Stage.PhotoSize.Height, 2);
         window.IsExiting = true;
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_mark_given_while_the_next_photo_loads_stays_with_its_photo_and_the_view_goes_on_with_the_next()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        var first = page.Photo!;
+        var firstDevelop = page.Settings;
+        var stars = (CatalogService.Find(first.Id)!.Marks.Rating + 1) % 6;
+        var ratings = window.PhotosPage.Grid.Photos.ToDictionary(photo => photo.Id, photo => CatalogService.Find(photo.Id)!.Marks.Rating);
+
+        // the index still holds what an older ThixPhoto read: the development of the next photo is read from its sidecar, which takes a moment; the writes of
+        // the marks wait meanwhile
+        var session = LibraryService.Session!;
+        session.Store.SetState("develop-outdated", "1");
+        var writes = new TaskCompletionSource();
+        var held = session.ChangeOneByOneAsync(async () =>
+        {
+            await writes.Task;
+            return true;
+        }, CancellationToken.None);
+
+        // → and at once a star and R – on the photo still shown
+        Press(page, Key.Right);
+        Press(page, Key.D0 + stars);
+        Press(page, Key.R);
+        await page.Showing;
+        var next = page.Photo!;
+        Assert.NotEqual(first.Id, next.Id);
+        writes.SetResult();
+        await held;
+        await TestData.UntilAsync(() => CatalogService.Find(first.Id)!.Marks.Rating == stars, "the star of the first photo");
+        await TestData.SettleAsync();
+        await page.Rendering;
+        Assert.Equal((next.Id, next.Id), (page.Photo!.Id, page.DevelopedId));
+        Assert.Equal(ratings[next.Id], CatalogService.Find(next.Id)!.Marks.Rating);
+        Assert.False(page.IsCropping);
+
+        // a change now is the next photo's; the first one keeps its own development
+        page.Panel.SliderOf("Belichtung").Value = 0.7;
+        await page.FlushAsync();
+        Assert.Equal(0.7, XmpSidecar.Read(PathOf(folder, next))!.Develop.Exposure);
+        Assert.Equal(firstDevelop, DevelopService.Validate(XmpSidecar.Read(PathOf(folder, first))!.Develop));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_photo_that_cannot_be_read_does_not_stop_the_develop_of_the_next_one()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        var first = page.Photo!;
+
+        // the develop of the first photo takes long and then fails (a truncated RAW on the NAS); → is pressed meanwhile
+        var gate = new TaskCompletionSource();
+        Pages.DevelopPage.DevelopForTests = async (photo, settings) =>
+        {
+            if (photo.Id == first.Id)
+            {
+                await gate.Task;
+                throw new Core.Imaging.ImageDecodeException($"{photo.FileName} ist abgeschnitten.");
+            }
+
+            return await DevelopService.RenderAsync(photo, settings);
+        };
+        page.Panel.SliderOf("Belichtung").Value = 0.4;
+        Press(page, Key.Right);
+        await page.Showing;
+        Assert.NotEqual(first.Id, page.Photo!.Id);
+        Assert.False(page.Rendering.IsCompleted);
+
+        // the next photo is developed all the same, and the error of the first one is not said over it
+        gate.SetResult();
+        await TestData.UntilAsync(() => page.Rendering.IsCompleted, "the develops done");
+        Assert.Equal(page.Photo!.Id, page.DevelopedId);
+        Assert.Null(page.Status);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Zoomed_out_before_the_full_size_of_a_change_arrives_the_stage_shows_the_change()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        page.Stage.ZoomTo(page.Stage.Scale * 2.5);
+        await TestData.UntilAsync(() => page.ShowsFullSize, "the full size");
+        var sharp = page.Stage.Source;
+
+        // zoomed in, a change keeps the sharp picture; fitted at once, the change shows – and stays when the full size of it arrives
+        page.Panel.SliderOf("Belichtung").Value = 0.6;
+        await page.Rendering;
+        Assert.Same(sharp, page.Stage.Source);
+        page.Stage.Fit();
+        Assert.NotSame(sharp, page.Stage.Source);
+        Assert.False(page.IsLoadingFullSize);
+        await WaitAsync(500);
+        await page.FullRendering;
+        Assert.NotSame(sharp, page.Stage.Source);
+
+        // zoomed in again, the full size of another change cannot be developed (the original is broken meanwhile): its preview shows, nothing is tried again
+        page.Stage.ZoomTo(page.Stage.Scale * 2.5);
+        await TestData.UntilAsync(() => page.ShowsFullSize, "the full size of the change");
+        sharp = page.Stage.Source;
+        ThumbnailService.ClearMemory();
+        page.Panel.SliderOf("Kontrast").Value = 30;
+        await page.Rendering;
+        Assert.Same(sharp, page.Stage.Source);
+        await File.WriteAllBytesAsync(PathOf(folder, page.Photo!), [1, 2, 3, 4, 5, 6, 7, 8]);
+        await TestData.UntilAsync(() => !page.IsLoadingFullSize && page.FullRendering.IsCompleted, "the full size given up");
+        await TestData.SettleAsync();
+        Assert.NotSame(sharp, page.Stage.Source);
+        Assert.False(page.Stage.IsFitted);
+        var failed = page.FullRendering;
+        await WaitAsync(800);
+        Assert.Same(failed, page.FullRendering);
+        Assert.False(page.IsLoadingFullSize);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Back_from_a_form_opened_while_cropping_the_photo_shows_as_it_is_saved()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        page.StartCrop();
+        page.Stage.Crop.Frame = new Rect(0.1, 0.1, 0.4, 0.8);
+        page.EndCrop(apply: true);
+        await page.Rendering;
+        var cropped = page.Stage.PhotoSize.Width / page.Stage.PhotoSize.Height;
+
+        // cropping again and tilting, then "+" for a new album over it, and back: the crop is dropped, the photo shows cropped as saved
+        page.StartCrop();
+        page.CropAngle.Value = 3;
+        await page.Rendering;
+        Assert.NotEqual(cropped, page.Stage.PhotoSize.Width / page.Stage.PhotoSize.Height, 2);
+        window.ShowAlbumForm(null);
+        await TestData.SettleAsync();
+        window.GoBack();
+        await TestData.SettleAsync();
+        await page.Rendering;
+        Assert.Same(page, window.CurrentPage);
+        Assert.False(page.IsCropping);
+        Assert.Equal(cropped, page.Stage.PhotoSize.Width / page.Stage.PhotoSize.Height, 3);
+        Assert.False(page.Stage.Crop.IsVisible);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_library_opened_from_the_tray_or_from_its_form_takes_the_photo_view_with_it()
+    {
+        var other = Path.Combine(_data.Folder, "Zweite");
+        SamplePhotos.Write(other, 480);
+        var second = LibraryService.Save(new LibraryInput { Name = "Zweite", Kind = LibraryKind.Folder, FolderPath = other });
+        await LibraryService.OpenAsync(second.Id);
+        await LibraryService.ScanAsync();
+        await _data.OpenSamplesAsync();
+        var first = LibraryService.Current!;
+        var window = await TestData.WindowAsync();
+        await OpenPhotoAsync(window, "IMG_2047.JPG");
+
+        // the tray opens through the window: the grid of the other library takes the place of the photo view
+        await window.OpenLibraryAsync(second.Id);
+        await TestData.SettleAsync();
+        Assert.IsType<PhotosPage>(window.CurrentPage);
+
+        // a library opened without the window: the photo view of the library before never steps into the photos of the other one
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        var shown = page.Photo!.Id;
+        await LibraryService.OpenAsync(first.Id);
+        Press(page, Key.Right);
+        page.Filmstrip.SelectedIndex = page.Filmstrip.SelectedIndex + 1;
+        await TestData.SettleAsync();
+        Assert.Equal(shown, page.Photo!.Id);
+
+        // a new library from the form opened over the photo view: back leads to the grid, not to the photo view of the library before
+        await window.OpenLibraryAsync(first.Id);
+        await OpenPhotoAsync(window, "IMG_2047.JPG");
+        window.ShowLibraryForm(null);
+        await TestData.SettleAsync();
+        var third = Path.Combine(_data.Folder, "Dritte");
+        Directory.CreateDirectory(third);
+        window.LibraryForm.NameBox.Text = "Dritte";
+        window.LibraryForm.Tabs.SelectedIndex = 1;
+        window.LibraryForm.FolderBox.Text = third;
+        window.LibraryForm.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => LibraryService.Current?.Name == "Dritte", "the new library is open");
+        await TestData.SettleAsync();
+        Assert.IsType<PhotosPage>(window.CurrentPage);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_crop_started_before_the_size_of_the_photo_is_known_measures_its_ratio_in_the_true_shape()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var square = Path.Combine(folder, "2024", "2024.07.14 Sommer am See", "Quadrat.webp");
+        using (var bitmap = new SkiaSharp.SKBitmap(300, 300))
+        {
+            bitmap.Erase(new SkiaSharp.SKColor(90, 140, 200));
+            using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Webp, 90);
+            File.WriteAllBytes(square, data.ToArray());
+        }
+
+        await LibraryService.ScanAsync();
+        var window = await TestData.WindowAsync();
+        var grid = window.PhotosPage.Grid;
+        await TestData.UntilAsync(() => grid.Photos.Count == 18, "the square photo in the grid");
+        var photo = grid.Photos.Single(each => each.FileName == "Quadrat.webp");
+        Assert.Equal(0, photo.Width);
+
+        // R and 1 : 1 at once, while it still says "Lädt …" (the index does not know the size): the frame is square in pixels of the photo
+        window.ShowDevelop(photo.Id, grid.Photos);
+        var page = window.DevelopPage;
+        Assert.Equal(photo.Id, page.Photo?.Id);
+        page.StartCrop();
+        page.CropRatio.SelectedIndex = 2;
+        await page.Showing;
+        await page.Rendering;
+        Assert.Equal(1, page.Stage.Crop.PhotoAspect, 3);
+        var frame = page.Stage.Crop.Frame;
+        Assert.Equal(1, frame.Width / frame.Height, 3);
+        page.EndCrop(apply: true);
+        await page.Rendering;
+        Assert.Equal(1, page.Stage.PhotoSize.Width / page.Stage.PhotoSize.Height, 2);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Holding_v_while_the_crop_starts_lays_the_frame_on_the_whole_photo()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        page.StartCrop();
+        var whole = page.Stage.Crop.PhotoAspect;
+        page.Stage.Crop.Frame = new Rect(0.2, 0.2, 0.6, 0.3);
+        page.EndCrop(apply: true);
+        await page.Rendering;
+
+        page.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.V, Source = page });
+        await page.Rendering;
+        page.StartCrop();
+        await page.Rendering;
+        Assert.Equal(whole, page.Stage.PhotoSize.Width / page.Stage.PhotoSize.Height, 2);
+        Assert.Equal(whole, page.Stage.Crop.PhotoAspect, 2);
+        Assert.True(page.Stage.Crop.IsVisible);
+
+        // V does nothing while cropping, also when it is let go
+        page.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyUpEvent, Key = Key.V, Source = page });
+        Press(page, Key.V);
+        await page.Rendering;
+        Assert.Equal(whole, page.Stage.PhotoSize.Width / page.Stage.PhotoSize.Height, 2);
+        page.EndCrop(apply: false);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_before_picture_never_stands_beside_another_crop_turn_or_mirror()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        page.Panel.SliderOf("Belichtung").Value = 0.5;
+        page.CompareToggle.IsChecked = true;
+        await TestData.UntilAsync(() => page.Stage.ShowsBefore && page.Rendering.IsCompleted, "the photo before its development");
+        var unmirrored = page.Stage.BeforeSource;
+
+        // mirrored: the picture before it of the photo not mirrored goes at once, the one of the mirrored photo follows
+        var asked = new TaskCompletionSource();
+        var gate = new TaskCompletionSource();
+        Pages.DevelopPage.DevelopForTests = async (photo, settings) =>
+        {
+            if (!settings.HasTone)
+            {
+                asked.TrySetResult();
+                await gate.Task;
+            }
+
+            return await DevelopService.RenderAsync(photo, settings);
+        };
+        page.MirrorToggle.IsChecked = true;
+        await TestData.UntilAsync(() => asked.Task.IsCompleted, "the photo before its development asked for");
+        Assert.True(page.Settings.FlipHorizontal);
+        Assert.False(page.Stage.ShowsBefore);
+        Assert.NotSame(unmirrored, page.Stage.BeforeSource);
+        gate.SetResult();
+        await TestData.UntilAsync(() => page.Rendering.IsCompleted && page.Stage.ShowsBefore, "the mirrored photo before its development");
+        Assert.NotSame(unmirrored, page.Stage.BeforeSource);
+
+        // the toggles say what they do: mirroring and comparing have icons of their own (none is the one of copying or of another button)
+        var icons = page.GetVisualDescendants().OfType<MatDesktop.MatIcon>().Select(icon => icon.Icon).ToList();
+        var mirror = Assert.IsType<MatDesktop.MatIcon>(page.MirrorToggle.Content).Icon;
+        var compare = Assert.IsType<MatDesktop.MatIcon>(page.CompareToggle.Content).Icon;
+        Assert.NotEqual("orientation", mirror);
+        Assert.Single(icons, icon => icon == mirror);
+        Assert.Single(icons, icon => icon == compare);
+        page.CompareToggle.IsChecked = false;
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_stage_keeps_the_zoom_within_the_rounding_of_a_preview_and_never_stretches_the_before_picture()
+    {
+        var stage = new PhotoStage();
+        var window = new Window { Width = 900, Height = 700, Content = stage };
+        window.Show();
+        await TestData.SettleAsync();
+
+        // a strong crop of a 6000 × 4000 photo (301.2 × 200.32 px): the preview rounds it to 129 × 85, the full size to 301 × 200 – the same photo, the zoom stays
+        var size = new Size(301.2, 200.32);
+        stage.Show(Picture(129, 85), size, fit: true);
+        Assert.Equal(size, stage.PhotoSize);
+        stage.ZoomTo(stage.Scale * 1.5);
+        var zoom = stage.Scale;
+        stage.Show(Picture(301, 200), size);
+        Assert.False(stage.IsFitted);
+        Assert.Equal(zoom, stage.Scale);
+
+        // a picture of another shape than the index said keeps its own shape
+        stage.Show(Picture(300, 300), new Size(3000, 2000), fit: true);
+        Assert.Equal(1, stage.PhotoSize.Width / stage.PhotoSize.Height, 3);
+
+        // the picture before the development shows only in the shape of the photo on the stage
+        stage.Show(Picture(300, 200), new Size(3000, 2000), fit: true);
+        stage.IsComparing = true;
+        stage.ShowBefore(Picture(300, 200));
+        Assert.True(stage.ShowsBefore);
+        stage.Show(Picture(200, 200), new Size(2000, 2000));
+        Assert.False(stage.ShowsBefore);
+        stage.ShowBefore(Picture(200, 200));
+        Assert.True(stage.ShowsBefore);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_change_of_the_display_scaling_brings_the_zoom_back_within_its_limit()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        var stage = page.Stage;
+        var fit = stage.Scale;
+        Assert.True(fit * 2 < 4, "the photo is fitted smaller than its largest zoom");
+        stage.ZoomTo(1000);
+        Assert.Equal(4, stage.Scale, 3);
+
+        // to a screen of 150 %: at most four pixels of the screen per pixel (or twice fitted) – and + never makes the photo smaller
+        SetScaling(window, 1.5);
+        await TestData.SettleAsync();
+        var largest = Math.Max(4 / 1.5, fit * 2);
+        Assert.True(stage.Scale <= largest + 0.001, $"{stage.Scale} > {largest}");
+        var before = stage.Scale;
+        stage.ZoomBy(1.25);
+        Assert.True(stage.Scale >= before - 0.001);
+        SetScaling(window, 1);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task An_upright_ratio_on_a_panorama_keeps_its_ratio_and_stays_inside_the_photo()
+    {
+        // a panorama of 24 000 × 2 000 px and 16 : 9 standing upright: narrower than the smallest frame dragged by hand
+        var crop = new CropOverlay { PhotoAspect = 12, Width = 960, Height = 80 };
+        var window = new Window { Width = 1100, Height = 300, Content = new Panel { Children = { crop } } };
+        window.Show();
+        await TestData.SettleAsync();
+        void Inside(Rect frame) => Assert.True(frame.Left >= -1e-9 && frame.Top >= -1e-9 && frame.Right <= 1 + 1e-9 && frame.Bottom <= 1 + 1e-9, $"{frame} leaves the photo");
+
+        crop.CentreRatio(9.0 / 16);
+        Assert.Equal(9.0 / 16, crop.Frame.Width / crop.Frame.Height * crop.PhotoAspect, 3);
+        Inside(crop.Frame);
+
+        // its right edge dragged outwards: the ratio stays, and so does the frame inside the photo
+        var frame = crop.Frame;
+        var from = crop.TranslatePoint(new Point(frame.Right * crop.Bounds.Width + 2, crop.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(from, MouseButton.Left);
+        window.MouseMove(from + new Point(50, 0), RawInputModifiers.LeftMouseButton);
+        window.MouseUp(from + new Point(50, 0), MouseButton.Left);
+        Assert.Equal(9.0 / 16, crop.Frame.Width / crop.Frame.Height * crop.PhotoAspect, 3);
+        Inside(crop.Frame);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task In_the_grid_ctrl_and_the_arrows_turn_the_chosen_photos_as_in_the_photo_view()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        window.ShowPhotos(PhotoScope.All);
+        var grid = window.PhotosPage.Grid;
+        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        var photo = grid.Photos.First(each => each.FileName == "DSC_0822.JPG");
+        grid.Select(photo.Id);
+        await TestData.SettleAsync();
+
+        Press(grid, Key.Right, Ui.CommandKey.Modifier);
+        await TestData.UntilAsync(() => DevelopService.Get(photo.Id).Rotation == 1, "turned right");
+        Assert.Equal(photo.Id, grid.Current!.Id);
+        Press(grid, Key.Left, Ui.CommandKey.Modifier);
+        await TestData.UntilAsync(() => DevelopService.Get(photo.Id).Rotation == 0, "turned back");
+        Assert.Equal(photo.Id, grid.Current!.Id);
+
+        // AltGr (Ctrl+Alt) never turns; the arrows alone move; the menu names the keys that turn
+        Press(grid, Key.OemOpenBrackets, KeyModifiers.Control | KeyModifiers.Alt);
+        await TestData.SettleAsync();
+        Assert.Equal(0, DevelopService.Get(photo.Id).Rotation);
+        var isLast = grid.Photos[^1].Id == photo.Id;
+        Press(grid, isLast ? Key.Left : Key.Right);
+        Assert.NotEqual(photo.Id, grid.Current!.Id);
+        Assert.Equal(0, DevelopService.Get(photo.Id).Rotation);
+        var menu = grid.ContextMenu!.Items.OfType<MenuItem>().ToList();
+        Assert.Equal(Key.Left, menu.Single(item => item.Header as string == "Nach links drehen").InputGesture!.Key);
+        Assert.Equal(Key.Right, menu.Single(item => item.Header as string == "Nach rechts drehen").InputGesture!.Key);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    /// <summary>A picture of that many pixels (its content does not matter).</summary>
+    private static WriteableBitmap Picture(int width, int height) =>
+        new(new PixelSize(width, height), new Vector(96, 96), Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Premul);
+
+    /// <summary>The window moves to a screen of another display scaling (the headless window has no such screen: its scaling is set as the platform would).</summary>
+    private static void SetScaling(Window window, double scaling)
+    {
+        var platform = window.PlatformImpl!;
+        platform.GetType().GetField("<RenderScaling>k__BackingField", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(platform, scaling);
+        ((Action<double>?)platform.GetType().GetProperty("ScalingChanged")!.GetValue(platform))?.Invoke(scaling);
     }
 
     /// <summary>Opens a photo of the grid in the photo view and waits until it is developed.</summary>

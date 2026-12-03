@@ -19,6 +19,9 @@ internal sealed class PhotoStage : Panel
     private const double MaxZoom = 4;
     private const double DividerGrip = 16;
 
+    /// <summary>How far a side of a smaller picture of the photo may be off its exact size: the picture and its crop are rounded to whole pixels.</summary>
+    private const double Rounding = 1.01;
+
     private readonly Canvas _canvas = new();
     private readonly Image _image = new() { Stretch = Stretch.Fill };
     private readonly Image _before = new() { Stretch = Stretch.Fill, IsVisible = false };
@@ -27,6 +30,7 @@ internal sealed class PhotoStage : Panel
     private readonly Border _beforeLabel = Badge("Vorher");
     private readonly Border _afterLabel = Badge("Nachher");
     private TopLevel? _topLevel;
+    private Size _requestedSize;
     private double? _zoom;
     private Vector _offset;
     private double _split = 0.5;
@@ -44,7 +48,7 @@ internal sealed class PhotoStage : Panel
         _divider.Background = Brushes.White;
         _grip.Background = Brushes.White;
         _grip.BoxShadow = BoxShadows.Parse("0 2 8 0 #66000000");
-        _grip.Child = new MatIcon { Icon = "columns", Size = 16, Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        _grip.Child = new MatIcon { Icon = "more-vertical", Size = 16, Foreground = Brushes.Black, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         Crop.IsVisible = false;
         _canvas.Children.Add(_image);
         _canvas.Children.Add(_before);
@@ -74,12 +78,11 @@ internal sealed class PhotoStage : Panel
     /// <summary>The picture on the stage (<see cref="Show"/> puts one there).</summary>
     public IImage? Source => _image.Source;
 
-    /// <summary>The photo before its development (comparing).</summary>
-    public IImage? BeforeSource
-    {
-        get => _before.Source;
-        set => _before.Source = value;
-    }
+    /// <summary>The photo before its development (comparing; <see cref="ShowBefore"/> puts one there).</summary>
+    public IImage? BeforeSource => _before.Source;
+
+    /// <summary>The photo before its development shows: comparing, and its picture has the shape of the photo on the stage.</summary>
+    public bool ShowsBefore => _before.IsVisible;
 
     /// <summary>The size of the photo as developed at full resolution – 100 % shows one of its pixels on one pixel of the screen.</summary>
     public Size PhotoSize { get; private set; }
@@ -104,7 +107,8 @@ internal sealed class PhotoStage : Panel
         set
         {
             _isComparing = value;
-            _before.IsVisible = _divider.IsVisible = _grip.IsVisible = _beforeLabel.IsVisible = _afterLabel.IsVisible = value;
+            _divider.IsVisible = _grip.IsVisible = _afterLabel.IsVisible = value;
+            ShowBeforeWhenItFits();
             Relayout();
         }
     }
@@ -141,26 +145,28 @@ internal sealed class PhotoStage : Panel
         }
     }
 
+    /// <summary>The largest zoom now (it follows the scaling of the screen and the size of the stage).</summary>
+    private double MaxScale => Math.Max(MaxZoom / DeviceScale, FitScale * 2);
+
     /// <summary>
     /// A picture of the photo with the size of the photo it shows at full resolution. A picture of another shape than that size (an index that knew the size
-    /// wrongly) keeps its own shape. A new photo (<paramref name="fit"/>) or another size is fitted again; the same size keeps the zoom (a full-size picture for a
-    /// preview). <paramref name="cropFrame"/>: the picture is the whole photo for the crop frame, which shows from now on while cropping.
+    /// wrongly) keeps its own shape – a difference within the rounding of a smaller picture to whole pixels is none. A new photo (<paramref name="fit"/>) or
+    /// another size asked for is fitted again; the same size keeps the zoom (a full-size picture for a preview, the before view). <paramref name="cropFrame"/>:
+    /// the picture is the whole photo for the crop frame, which shows from now on while cropping.
     /// </summary>
     public void Show(IImage? source, Size photoSize, bool fit = false, bool cropFrame = false)
     {
-        if (source is { Size: { Width: > 0, Height: > 0 } picture } && photoSize.Width > 0 && photoSize.Height > 0)
+        var sameSize = Math.Abs(photoSize.Width - _requestedSize.Width) < 0.5 && Math.Abs(photoSize.Height - _requestedSize.Height) < 0.5;
+        _requestedSize = photoSize;
+        if (source is { Size: { Width: > 0, Height: > 0 } picture } && photoSize.Width > 0 && photoSize.Height > 0 && !FitsShape(picture, photoSize))
         {
-            var aspect = picture.Width / picture.Height;
-            if (Math.Abs(aspect * photoSize.Height / photoSize.Width - 1) > 0.005)
-            {
-                photoSize = new Size(photoSize.Width, Math.Max(1, photoSize.Width / aspect));
-            }
+            photoSize = new Size(photoSize.Width, Math.Max(1, photoSize.Width * picture.Height / picture.Width));
         }
 
-        var sameSize = Math.Abs(photoSize.Width - PhotoSize.Width) < 0.5 && Math.Abs(photoSize.Height - PhotoSize.Height) < 0.5;
         _image.Source = source;
         PhotoSize = photoSize;
         Crop.IsVisible = _isCropping && cropFrame;
+        ShowBeforeWhenItFits();
         if (fit || !sameSize)
         {
             _zoom = null;
@@ -170,6 +176,14 @@ internal sealed class PhotoStage : Panel
             return;
         }
 
+        Relayout();
+    }
+
+    /// <summary>The picture of the photo before its development (comparing); it shows only in the shape of the photo on the stage, never stretched to another.</summary>
+    public void ShowBefore(IImage? source)
+    {
+        _before.Source = source;
+        ShowBeforeWhenItFits();
         Relayout();
     }
 
@@ -193,8 +207,10 @@ internal sealed class PhotoStage : Panel
             return;
         }
 
+        // zooming in never makes the photo smaller: beyond the largest zoom (the stage became smaller meanwhile) it stays where it is
         var fit = FitScale;
-        scale = Math.Min(scale, Math.Max(MaxZoom / DeviceScale, fit * 2));
+        var max = MaxScale;
+        scale = Math.Min(scale, scale > Scale ? Math.Max(max, Scale) : max);
         if (scale <= fit * 1.001)
         {
             Fit();
@@ -253,9 +269,15 @@ internal sealed class PhotoStage : Panel
         base.OnDetachedFromVisualTree(e);
     }
 
-    /// <summary>The window went to a screen of another scaling: 100 % is another number of layout units.</summary>
+    /// <summary>The window went to a screen of another scaling: 100 % is another number of layout units, and a zoom beyond the largest one of it comes back to it.</summary>
     private void OnScalingChanged(object? sender, EventArgs e)
     {
+        if (_zoom is { } zoom && zoom > MaxScale)
+        {
+            ZoomTo(MaxScale);
+            return;
+        }
+
         Relayout();
         ZoomChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -316,6 +338,21 @@ internal sealed class PhotoStage : Panel
         }
 
         Cursor = IsFitted ? Cursor.Default : new Cursor(StandardCursorType.Hand);
+    }
+
+    /// <summary>
+    /// A picture of <paramref name="picture"/> pixels has the shape of a photo of <paramref name="photoSize"/>: there is a scale that makes both sides of the
+    /// photo the picture's within the rounding of a smaller picture and its crop to whole pixels (a strong crop of a preview is off by more than a per cent).
+    /// </summary>
+    private static bool FitsShape(Size picture, Size photoSize) =>
+        (picture.Width - Rounding) / photoSize.Width <= (picture.Height + Rounding) / photoSize.Height
+        && (picture.Height - Rounding) / photoSize.Height <= (picture.Width + Rounding) / photoSize.Width;
+
+    /// <summary>The photo before its development shows while comparing – only when its picture has the shape of the photo on the stage.</summary>
+    private void ShowBeforeWhenItFits()
+    {
+        var fits = _before.Source is { Size: { Width: > 0, Height: > 0 } picture } && PhotoSize.Width > 0 && PhotoSize.Height > 0 && FitsShape(picture, PhotoSize);
+        _before.IsVisible = _beforeLabel.IsVisible = _isComparing && fits;
     }
 
     /// <summary>A photo smaller than the stage sits in the middle; a larger one covers it and is moved only as far as it reaches.</summary>

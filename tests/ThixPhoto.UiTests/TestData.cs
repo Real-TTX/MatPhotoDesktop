@@ -106,6 +106,7 @@ internal sealed class TestData : IDisposable
     {
         Ui.OpenExternalForTests = null;
         FolderPicker.AnswerForTests = null;
+        Pages.DevelopPage.DevelopForTests = null;
         CloudSyncService.Stop();
         Database.Close();
         ThumbnailService.ClearMemory();

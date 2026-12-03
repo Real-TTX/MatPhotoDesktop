@@ -500,7 +500,15 @@ public sealed class LibraryForm : UserControl
             _password.Text = "";
             if (_id is null || LibraryService.Current?.Id == library.Id)
             {
-                await LibraryService.OpenAsync(library.Id);
+                // through the window: the photo view of the library before goes
+                if (Ui.MainOf(this) is { } window)
+                {
+                    await window.OpenLibraryAsync(library.Id);
+                }
+                else
+                {
+                    await LibraryService.OpenAsync(library.Id);
+                }
             }
 
             Closed?.Invoke(library);
