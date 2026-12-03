@@ -537,11 +537,21 @@ public sealed class PhotosPage : UserControl
         Reload();
     }
 
-    internal void CopyDevelop()
+    internal async void CopyDevelop()
     {
         if (_grid.Current is { } photo)
         {
-            _copied = DevelopService.Get(photo.Id);
+            try
+            {
+                // the file's development (the index may not know all of it yet after an update)
+                _copied = await DevelopService.GetAsync(photo.Id);
+            }
+            catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException)
+            {
+                ShowMessage($"Die Entwicklung konnte nicht gelesen werden: {exception.Message}", InfoSeverity.Error);
+                return;
+            }
+
             ShowMessage("Die Entwicklung ist kopiert (ohne Zuschnitt und Drehung) – mit Strg+Umschalt+V auf andere Fotos übertragen.", InfoSeverity.Info);
             _panel.Show(_grid.SelectedPhotos, _grid.Current);
         }

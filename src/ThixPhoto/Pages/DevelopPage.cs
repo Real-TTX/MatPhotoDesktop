@@ -371,7 +371,8 @@ public sealed class DevelopPage : UserControl
         ShowSaveState();
         try
         {
-            await DevelopService.SaveAsync(photo.Id, settings);
+            // only what the view changed since the last save goes onto what the library has now: values the index does not know yet stay
+            await DevelopService.SaveAsync(photo.Id, settings, _saved);
             _saved = settings;
             _saveError = null;
             if (_toastIsSaveError)

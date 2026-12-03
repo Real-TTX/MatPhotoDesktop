@@ -34,13 +34,31 @@ public static class DevelopEngine
     private static readonly byte[] LinearToSrgb = BuildLinearToSrgb();
 
     /// <summary>A developed copy of <paramref name="source"/> (which stays as it is).</summary>
-    public static SKBitmap Render(SKBitmap source, DevelopSettings settings)
+    public static SKBitmap Render(SKBitmap source, DevelopSettings settings) => Render(source, settings, CancellationToken.None);
+
+    /// <summary>A developed copy of <paramref name="source"/>; <paramref name="cancellationToken"/> stops it between its passes (a full-size develop takes its time).</summary>
+    public static SKBitmap Render(SKBitmap source, DevelopSettings settings, CancellationToken cancellationToken)
     {
         var result = ApplyGeometry(source, settings);
         if (!settings.HasTone)
         {
             return result;
         }
+
+        try
+        {
+            return RenderTone(source, result, settings, cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            result.Dispose();
+            throw;
+        }
+    }
+
+    private static SKBitmap RenderTone(SKBitmap source, SKBitmap result, DevelopSettings settings, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
 
         var longEdge = Math.Max(result.Width, result.Height);
         if (settings.NoiseReduction > 0.5 || settings.ColorNoiseAmount > 0)
@@ -49,29 +67,35 @@ public static class DevelopEngine
             ApplyNoiseReduction(result, settings.NoiseReduction / 100.0, settings.ColorNoiseAmount, Math.Max(source.Width, source.Height) / NoiseEdge);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         var tone = settings.Enhance > 0.5 ? Enhanced(settings, Analyze(result)) : settings;
         var sky = tone.Sky > 0.5 ? SkyMask(result) : null;
         ApplyTone(result, tone, sky);
+        cancellationToken.ThrowIfCancellationRequested();
         if (Math.Abs(tone.Texture) > 0.5)
         {
             ApplyTexture(result, tone.Texture / 100.0, Math.Max(0.8f, longEdge / 500f));
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (Math.Abs(tone.Clarity) > 0.5 || Math.Abs(tone.Dehaze) > 0.5)
         {
             ApplyLocalContrast(result, tone.Clarity / 100.0 + Math.Max(0, tone.Dehaze) / 300.0, longEdge / 60f);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (tone.Glow > 0.5)
         {
             ApplyGlow(result, tone.Glow / 100.0, longEdge / 45f);
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (tone.Sharpness > 0.5)
         {
             ApplySharpening(result, tone.Sharpness / 150.0 * 1.4, Math.Max(0.6f, longEdge / 2600f));
         }
 
+        cancellationToken.ThrowIfCancellationRequested();
         if (tone.Grain > 0.5)
         {
             // below 1600 px a pixel holds several cells: their mean is weaker, as when the photo is made smaller

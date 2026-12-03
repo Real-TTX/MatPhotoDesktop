@@ -132,7 +132,8 @@ public static class DevelopService
             SKBitmap image;
             lock (original)
             {
-                image = DevelopEngine.Render(original, Validate(settings));
+                // newer settings or another photo stop it between its passes
+                image = DevelopEngine.Render(original, Validate(settings), cancellationToken);
             }
 
             return new DevelopResult(image, DevelopEngine.ComputeHistogram(image));
