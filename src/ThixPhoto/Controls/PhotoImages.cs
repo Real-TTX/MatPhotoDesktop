@@ -131,7 +131,8 @@ internal static class PhotoImages
         }
     }
 
-    private static string KeyOf(PhotoRecord photo) => $"{photo.Id}|{photo.Path}|{photo.Modified.ToUnixTimeMilliseconds()}|{photo.EditStamp}";
+    // a MatPhoto library: also the version of the server's picture (it renders again after an engine change)
+    private static string KeyOf(PhotoRecord photo) => $"{photo.Id}|{photo.Path}|{photo.Modified.ToUnixTimeMilliseconds()}|{photo.EditStamp}|{photo.ServerVersion}";
 
     private static Bitmap? Decode(byte[] bytes)
     {
