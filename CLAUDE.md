@@ -15,7 +15,7 @@ every device. **Local AI** (like IMatch's AutoTagger): a model in Ollama / LM St
 (title, description, keywords into the XMP) and makes the search by meaning possible (text embeddings, cosine). UI language German;
 code, comments and identifiers English.
 
-Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop** (the desktop toolkit of MatDesign), SQLite
+Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.3.2** (the desktop toolkit of MatDesign, its ribbon line `feature/ribbon`), SQLite
 (Microsoft.Data.Sqlite), **SkiaSharp 2.88** (decode, develop, encode – use the 2.88 APIs), **Magick.NET-Q8** (HEIC, TIFF, RAW via
 LibRaw, EXIF writing; optional at run time: `MagickSupport.IsAvailable` – Magick.NET 15 has no native library for Intel Macs, there
 ThixPhoto reads only what Skia reads, the sample photos have no EXIF and `[MagickFact]` tests are skipped), **MetadataExtractor** (EXIF, XMP, QuickTime). The scaffolding (setup, updates, autostart, tray, self test,
@@ -82,7 +82,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
   MatCloud/            COPY of MatCloud's contract (CloudApps.Photo, general sync, sign-in, CloudHandoff)
   Models/              Photo (PhotoRecord, PhotoMarks, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Develop (DevelopSettings,
                        DevelopPreset, ExportPreset), Query (PhotoQuery, PhotoScope, PhotoFilter, PhotoSort, PhotoCollection), Library,
-                       Import, Trash, AppSettings, SyncState, InstallerConfig, BusinessException
+                       Import, Trash, AppSettings (with the main window's WindowX / WindowY / WindowWidth / WindowHeight / WindowMode – MatDesktop's
+                       MatWindowPlacement, only SettingsService.Remember writes it), SyncState, InstallerConfig, BusinessException
   Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, XmpSidecar (read/update/write, keeps foreign
                        properties; Read tells "none" from "cannot be read now" (SidecarStatus): such a sidecar keeps what the index knows
                        (a new photo is indexed without it: PhotoRecord.SidecarUnread – so is a known one the scan after an update cannot read)
@@ -138,7 +139,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        → JSON {title, description, keywords} → marks as the settings say; DescribeInBackground after an import;
                        SearchAsync: filters of the view + cosine, cut 40 % from the median to the best match, plain matches first;
                        EmbeddingPrefixes: the task prefixes of embeddinggemma/nomic/mxbai; IndexAsync)
-src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (title bar with the library chooser,
+src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (starts where it was: MatWindow.RestorePlacement –
+                       off the screens connected now centred in its default size, maximised or full screen again on the screen where it was, else the
+                       primary one, with normal bounds that fit; PlacementChanged → SettingsService.Remember; title bar with the library chooser,
                        PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel, DevelopPage, AlbumPages, CollectionPages,
                        LibraryPages, PresetPages, ImportPage, TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
                        rows), PhotoSidebar, PageFrame, EntryList, DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
