@@ -73,5 +73,9 @@ public sealed record AiDescribeResult(int Described, int Skipped, int Failed, IR
 /// <summary>What a test of the connection found: the models the service offers.</summary>
 public sealed record AiCheck(IReadOnlyList<string> Models, bool HasVisionModel, bool HasEmbeddingModel);
 
-/// <summary>What the AI assistant changed for a wish ("wärmer und dramatischer"): the new settings, the changes in words, its note.</summary>
-public sealed record AiAdjustment(DevelopSettings Settings, IReadOnlyList<string> Changes, string Note);
+/// <summary>
+/// What the AI assistant changed for a wish ("wärmer und dramatischer"): the settings it was asked about with its changes, the changes in words ("Kontrast +10 →
+/// +20"), its note, and <see cref="Values"/>: only what it changed, by the name the model knows (Exposure, Contrast …; Grayscale 1 or 0) → the new value. The
+/// answer comes late: <see cref="Business.AiService.ApplyAdjustment"/> puts <see cref="Values"/> on the settings the photo has by then.
+/// </summary>
+public sealed record AiAdjustment(DevelopSettings Settings, IReadOnlyList<string> Changes, string Note, IReadOnlyDictionary<string, double> Values);

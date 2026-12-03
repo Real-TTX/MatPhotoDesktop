@@ -115,6 +115,12 @@ public sealed class AiTests : IDisposable
         Assert.Throws<BusinessException>(() => AiService.Parse("Ich sehe einen See."));
         Assert.Throws<BusinessException>(() => AiService.Parse("{}"));
 
+        // JSON a little off (a comment, commas at the end, a second object after it) is read; broken JSON is a German message, not the parser's
+        var loose = AiService.Parse("{\"title\": \"Steg\", // kurz\n \"keywords\": [\"See\", \"Steg\",],} oder: {\"title\": \"Holz\"}");
+        Assert.Equal(("Steg", 2), (loose.Title, loose.Keywords.Count));
+        Assert.Contains("kein lesbares JSON", Assert.Throws<BusinessException>(() => AiService.Parse("{\"title\": \"Steg\", \"keywords\": [")).Message,
+            StringComparison.Ordinal);
+
         await TestData.OpenFolderAsync(_data.Samples());
         var ai = UseAi(search: false);
         ai.Answer = prompt => prompt.Contains("Weihnachten", StringComparison.Ordinal) ? "Das kann ich leider nicht sagen." : null;

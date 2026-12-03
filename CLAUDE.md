@@ -71,7 +71,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
   Imaging/             ImageDecoder (Skia, else Magick; RAW: embedded preview, else LibRaw), MetadataReader, DevelopEngine (geometry →
                        noise reduction → [Verstärken: Analyze + Enhanced add to the sliders] → white balance/exposure → tone curve →
                        colour, foliage, sky (SkyMask), golden hour, split toning → vignette → texture → clarity → glow → sharpening →
-                       grain; Blur pads the photo with its own edge pixels; histogram), ImageEncoder, ThumbnailCache. MatPhoto's
+                       grain; the radii follow the long edge, so a thumbnail looks like the export made small (noise
+                       reduction: radii for 4000 px, small ones exact in ExactBlur; grain: cells of 1/1600, weaker below 1600 px);
+                       Blur pads the photo with its own edge pixels; histogram), ImageEncoder, ThumbnailCache. MatPhoto's
                        server has a port of this engine (../MatPhoto, Services/Library/DevelopEngine.cs): change both together
   Sources/             IPhotoSource (the contract of a library), FolderSource (folder and SMB share: scan with sidecar stamps,
                        journals, albums, trash, import, collections), MatPhotoClient + MatPhotoSource (the app API)
@@ -88,7 +90,7 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        photos, Recommend by words and ImageStatistics, RenderPreviewsAsync), ExportService.SaveCopyAsync ("Kopie
                        speichern": a developed JPEG beside the original), DevelopService.RenderFullAsync (100 % zoom),
                        AiService (settings + API key in the token store, AdjustAsync = the assistant of the photo view (a wish → slider
-                       values), check/suggest models, DescribeAsync: developed preview ≤ 1024 px
+                       values; ApplyAdjustment puts only what it changed on the settings of when the answer arrives), check/suggest models, DescribeAsync: developed preview ≤ 1024 px
                        → JSON {title, description, keywords} → marks as the settings say; DescribeInBackground after an import;
                        SearchAsync: filters of the view + cosine, cut 40 % from the median to the best match, plain matches first;
                        EmbeddingPrefixes: the task prefixes of embeddinggemma/nomic/mxbai; IndexAsync)

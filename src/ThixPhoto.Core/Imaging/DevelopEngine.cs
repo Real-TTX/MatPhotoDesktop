@@ -15,6 +15,21 @@ public static class DevelopEngine
     private const float CurveRange = 1.5f;
     private const int MaskEdge = 192;
 
+    /// <summary>
+    /// The long edge the radii of the noise reduction are made for (a 12-megapixel photo): a render of another size gets radii in proportion, so a thumbnail,
+    /// the preview, the full size and an export are smoothed alike.
+    /// </summary>
+    private const float NoiseEdge = 4000f;
+
+    /// <summary>The grain has cells of 1/<see cref="GrainCells"/> of the long edge: the same grain at every size.</summary>
+    private const float GrainCells = 1600f;
+
+    /// <summary>Below this sigma a blur changes no pixel visibly (its neighbours weigh less than 0.4 %).</summary>
+    private const float SmallestBlur = 0.3f;
+
+    /// <summary>Up to this sigma <see cref="ExactBlur"/> computes the blur itself; from here on Skia's is close enough.</summary>
+    private const float ExactBlurLimit = 3f;
+
     private static readonly float[] SrgbToLinear = BuildSrgbToLinear();
     private static readonly byte[] LinearToSrgb = BuildLinearToSrgb();
 
@@ -30,7 +45,7 @@ public static class DevelopEngine
         var longEdge = Math.Max(result.Width, result.Height);
         if (settings.NoiseReduction > 0.5 || settings.ColorNoiseReduction > 0.5)
         {
-            ApplyNoiseReduction(result, settings.NoiseReduction / 100.0, settings.ColorNoiseReduction / 100.0);
+            ApplyNoiseReduction(result, settings.NoiseReduction / 100.0, settings.ColorNoiseReduction / 100.0, longEdge / NoiseEdge);
         }
 
         var tone = settings.Enhance > 0.5 ? Enhanced(settings, Analyze(result)) : settings;
@@ -58,7 +73,9 @@ public static class DevelopEngine
 
         if (tone.Grain > 0.5)
         {
-            ApplyGrain(result, tone.Grain / 100.0, Math.Max(1, (int)Math.Round(longEdge / 1600f)));
+            // below 1600 px a pixel holds several cells: their mean is weaker, as when the photo is made smaller
+            var cell = longEdge / GrainCells;
+            ApplyGrain(result, tone.Grain / 100.0 * Math.Min(1, cell), Math.Max(1, cell));
         }
 
         return result;
@@ -192,11 +209,21 @@ public static class DevelopEngine
         return new SkyArea(mask, width, height);
     }
 
-    /// <summary>Rauschen entfernen: brightness noise smoothed where the photo has no edge, colour noise taken from a wide blur (the brightness stays).</summary>
-    public static unsafe void ApplyNoiseReduction(SKBitmap bitmap, double luminance, double colour)
+    /// <summary>
+    /// Rauschen entfernen: brightness noise smoothed where the photo has no edge, colour noise taken from a wide blur (the brightness stays). The radii are
+    /// 0.6 to 2 and 2 to 8 pixels times <paramref name="scale"/> (the long edge of the render / <see cref="NoiseEdge"/>).
+    /// </summary>
+    public static unsafe void ApplyNoiseReduction(SKBitmap bitmap, double luminance, double colour, double scale)
     {
-        using var fine = luminance > 0 ? Blur(bitmap, (float)(0.6 + 1.4 * luminance)) : null;
-        using var wide = colour > 0 ? Blur(bitmap, (float)(2 + 6 * colour)) : null;
+        var fineSigma = (float)((0.6 + 1.4 * luminance) * scale);
+        var wideSigma = (float)((2 + 6 * colour) * scale);
+        using var fine = luminance > 0 && fineSigma >= SmallestBlur ? ExactBlur(bitmap, fineSigma) : null;
+        using var wide = colour > 0 && wideSigma >= SmallestBlur ? ExactBlur(bitmap, wideSigma) : null;
+        if (fine is null && wide is null)
+        {
+            return;
+        }
+
         var threshold = (float)(0.025 + 0.06 * luminance);
         var strength = (float)luminance;
         var chroma = (float)colour;
@@ -281,9 +308,13 @@ public static class DevelopEngine
         });
     }
 
-    /// <summary>Filmkorn: the same grain for the same photo (no random numbers), strongest in the mid tones, cells of <paramref name="cell"/> pixels.</summary>
-    public static unsafe void ApplyGrain(SKBitmap bitmap, double amount, int cell)
+    /// <summary>
+    /// Filmkorn: the same grain for the same photo (no random numbers), strongest in the mid tones, cells of <paramref name="cell"/> pixels (at least 1; a
+    /// fraction makes cells of the two whole sizes around it, so the cells sit at the same places of the photo at every size).
+    /// </summary>
+    public static unsafe void ApplyGrain(SKBitmap bitmap, double amount, float cell)
     {
+        cell = Math.Max(1, cell);
         var strength = (float)(amount * 0.09);
         var pixels = (byte*)bitmap.GetPixels();
         var rowBytes = bitmap.RowBytes;
@@ -291,11 +322,13 @@ public static class DevelopEngine
         Parallel.For(0, bitmap.Height, y =>
         {
             var row = pixels + y * rowBytes;
+            var cellY = (int)(y / cell);
             for (var x = 0; x < width; x++)
             {
                 var pixel = row + x * 4;
                 var luma = (pixel[0] * 0.2126f + pixel[1] * 0.7152f + pixel[2] * 0.0722f) / 255f;
-                var noise = (Noise(x / cell, y / cell) + Noise(x / cell + 7919, y / cell + 104729)) * 0.5f;
+                var cellX = (int)(x / cell);
+                var noise = (Noise(cellX, cellY) + Noise(cellX + 7919, cellY + 104729)) * 0.5f;
                 var delta = noise * strength * (0.35f + 2.6f * luma * (1 - luma)) * 255f;
                 pixel[0] = (byte)Math.Clamp(pixel[0] + delta, 0, 255);
                 pixel[1] = (byte)Math.Clamp(pixel[1] + delta, 0, 255);
@@ -482,14 +515,15 @@ public static class DevelopEngine
 
                 if (foliage != 0 && !grayscale)
                 {
-                    // greens and yellow-greens (hue about 60° to 160°): more colour, a little lighter
+                    // greens and yellow-greens (hue 60° to 165°, fully from 80° to 130°): more colour, a little lighter. The weight is 0 at 60°, where green stops
+                    // being the largest channel, so yellows go over into oranges without an edge
                     var max = Math.Max(rs, Math.Max(gs, bs));
                     var min = Math.Min(rs, Math.Min(gs, bs));
                     var chroma = max - min;
                     if (chroma > 0.03f && max == gs)
                     {
                         var hue = 120f + 60f * (bs - rs) / chroma;
-                        var weight = foliage * (1 - (float)SmoothStep(25, 60, Math.Abs(hue - 105))) * (float)SmoothStep(0.03, 0.15, chroma);
+                        var weight = foliage * (float)(SmoothStep(60, 80, hue) * (1 - SmoothStep(130, 165, hue))) * (float)SmoothStep(0.03, 0.15, chroma);
                         var leaf = 0.299f * rs + 0.587f * gs + 0.114f * bs;
                         rs = leaf + (rs - leaf) * (1 + 0.65f * weight) + 0.035f * weight - 0.03f * weight * Math.Max(0, rs - bs);
                         gs = leaf + (gs - leaf) * (1 + 0.65f * weight) + 0.045f * weight;
@@ -627,6 +661,106 @@ public static class DevelopEngine
         using var blurPaint = new SKPaint { ImageFilter = filter };
         target.DrawBitmap(padded, -pad, -pad, blurPaint);
         return blurred;
+    }
+
+    /// <summary>
+    /// A blurred copy whose radius is exact also when it is small. Skia leaves a sigma below 0.8 out and rounds the others in steps (0.8 to 1.3 all blur like
+    /// 1.1), so a radius that shrinks with the render would jump; below <see cref="ExactBlurLimit"/> the Gaussian is computed here – rows, then columns, the
+    /// edge pixels repeated – and from there on Skia's is close enough.
+    /// </summary>
+    private static unsafe SKBitmap ExactBlur(SKBitmap bitmap, float sigma)
+    {
+        if (sigma >= ExactBlurLimit)
+        {
+            return Blur(bitmap, sigma);
+        }
+
+        var radius = (int)Math.Ceiling(sigma * 3);
+        var kernel = new float[2 * radius + 1];
+        for (var k = -radius; k <= radius; k++)
+        {
+            kernel[k + radius] = MathF.Exp(-k * k / (2 * sigma * sigma));
+        }
+
+        var total = kernel.Sum();
+        for (var index = 0; index < kernel.Length; index++)
+        {
+            kernel[index] /= total;
+        }
+
+        var width = bitmap.Width;
+        var height = bitmap.Height;
+        using var rows = new SKBitmap(bitmap.Info);
+        var blurred = new SKBitmap(bitmap.Info);
+        var source = (byte*)bitmap.GetPixels();
+        var middle = (byte*)rows.GetPixels();
+        var target = (byte*)blurred.GetPixels();
+        var sourceRowBytes = bitmap.RowBytes;
+        var middleRowBytes = rows.RowBytes;
+        var targetRowBytes = blurred.RowBytes;
+        var taps = kernel.Length;
+        Parallel.For(0, height, y =>
+        {
+            // the pixels each tap reads, as offsets from the pixel (near the edges the first and the last pixel repeated)
+            var inside = stackalloc int[taps];
+            var edge = stackalloc int[taps];
+            for (var tap = 0; tap < taps; tap++)
+            {
+                inside[tap] = (tap - radius) * 4;
+            }
+
+            var input = source + y * sourceRowBytes;
+            var output = middle + y * middleRowBytes;
+            for (var x = 0; x < width; x++)
+            {
+                var offsets = inside;
+                if (x < radius || x >= width - radius)
+                {
+                    for (var tap = 0; tap < taps; tap++)
+                    {
+                        edge[tap] = (Math.Clamp(x + tap - radius, 0, width - 1) - x) * 4;
+                    }
+
+                    offsets = edge;
+                }
+
+                BlurPixel(input + x * 4, offsets, kernel, output + x * 4);
+            }
+        });
+        Parallel.For(0, height, y =>
+        {
+            var offsets = stackalloc int[taps];
+            for (var tap = 0; tap < taps; tap++)
+            {
+                offsets[tap] = Math.Clamp(y + tap - radius, 0, height - 1) * middleRowBytes;
+            }
+
+            var output = target + y * targetRowBytes;
+            for (var x = 0; x < width; x++)
+            {
+                BlurPixel(middle + x * 4, offsets, kernel, output + x * 4);
+            }
+        });
+        return blurred;
+    }
+
+    /// <summary>One pixel of <see cref="ExactBlur"/>: the weighted sum of the pixels at <paramref name="offsets"/> from <paramref name="origin"/> (alpha stays).</summary>
+    private static unsafe void BlurPixel(byte* origin, int* offsets, float[] kernel, byte* output)
+    {
+        float r = 0, g = 0, b = 0;
+        for (var tap = 0; tap < kernel.Length; tap++)
+        {
+            var pixel = origin + offsets[tap];
+            var weight = kernel[tap];
+            r += pixel[0] * weight;
+            g += pixel[1] * weight;
+            b += pixel[2] * weight;
+        }
+
+        output[0] = (byte)Math.Min(255f, r + 0.5f);
+        output[1] = (byte)Math.Min(255f, g + 0.5f);
+        output[2] = (byte)Math.Min(255f, b + 0.5f);
+        output[3] = origin[offsets[kernel.Length / 2] + 3];
     }
 
     private static unsafe void Combine(SKBitmap bitmap, SKBitmap blurred, Func<float, float, float> combine)

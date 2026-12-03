@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using ThixPhoto.Core.Files;
 using ThixPhoto.Core.Imaging;
 using ThixPhoto.Core.Infrastructure;
@@ -16,7 +17,7 @@ namespace ThixPhoto.Core.Business;
 /// ("Wasser" finds the photo described as "Badesee"). Nothing leaves the computer while the service runs on it; a cloud service is the person's
 /// choice and the settings say so.
 /// </summary>
-public static class AiService
+public static partial class AiService
 {
     /// <summary>The long edge of the picture the model sees: enough to recognise a scene, small enough for a mid-range graphics card.</summary>
     public const int PictureEdge = 1024;
@@ -310,7 +311,10 @@ public static class AiService
 
     // ---- The assistant of the develop view ---------------------------------------------------------------------------
 
-    /// <summary>The sliders the assistant may move: the name the model sees, the German one, the range.</summary>
+    /// <summary>The switch among <see cref="Controls"/>: black and white, true or false for the model (1 or 0 here).</summary>
+    private const string GrayscaleControl = nameof(DevelopSettings.Grayscale);
+
+    /// <summary>The sliders the assistant may move (and the black-and-white switch): the name the model sees, the German one, the range.</summary>
     internal static readonly (string Name, string Label, double Min, double Max, Func<DevelopSettings, double> Get, Func<DevelopSettings, double, DevelopSettings> Set)[] Controls =
     [
         ("Exposure", "Belichtung", -5, 5, s => s.Exposure, (s, v) => s with { Exposure = v }),
@@ -323,6 +327,7 @@ public static class AiService
         ("Tint", "Tönung", -100, 100, s => s.Tint, (s, v) => s with { Tint = v }),
         ("Vibrance", "Dynamik", -100, 100, s => s.Vibrance, (s, v) => s with { Vibrance = v }),
         ("Saturation", "Sättigung", -100, 100, s => s.Saturation, (s, v) => s with { Saturation = v }),
+        (GrayscaleControl, "Schwarzweiß", 0, 1, s => s.Grayscale ? 1 : 0, (s, v) => s with { Grayscale = v >= 0.5 }),
         ("Enhance", "Verstärken", 0, 100, s => s.Enhance, (s, v) => s with { Enhance = v }),
         ("Texture", "Struktur", -100, 100, s => s.Texture, (s, v) => s with { Texture = v }),
         ("Clarity", "Klarheit", -100, 100, s => s.Clarity, (s, v) => s with { Clarity = v }),
@@ -343,8 +348,9 @@ public static class AiService
 
     /// <summary>
     /// The assistant of the develop view (like Luminar's): the person says in words what should change ("wärmer und etwas dramatischer"), the model that sees
-    /// pictures looks at the photo as it is developed now and answers with new values for the sliders. Nothing is saved: the develop view shows the result,
-    /// undo takes it back. Crop and turn are never touched.
+    /// pictures looks at the photo as it is developed now and answers with new values for the sliders. Nothing is saved here. The answer can take a minute and
+    /// the person may go on editing meanwhile: <see cref="ApplyAdjustment"/> puts only what the model changed on the settings of then. Crop and turn are never
+    /// touched.
     /// </summary>
     public static async Task<AiAdjustment> AdjustAsync(PhotoRecord photo, DevelopSettings current, string wish, CancellationToken cancellationToken = default)
     {
@@ -380,49 +386,37 @@ public static class AiService
 
     internal static string AdjustPrompt(DevelopSettings current, string wish, string language)
     {
-        var sliders = string.Join("\n", Controls.Select(control =>
-            $"- {control.Name} ({control.Label}): {Number(control.Min)} … {Number(control.Max)}, now {Number(control.Get(current))}"));
+        var sliders = string.Join("\n", Controls.Select(control => control.Name == GrayscaleControl
+            ? $"- {control.Name} ({control.Label}): true or false, now {(current.Grayscale ? "true" : "false")}"
+            : $"- {control.Name} ({control.Label}): {Number(control.Min)} … {Number(control.Max)}, now {Number(control.Get(current))}"));
         var noteLanguage = language == "en" ? "English" : "German";
         return "You edit this photo in a photo editor. The person wants: \"" + wish + "\".\n" +
                "The sliders (name, range, value now):\n" + sliders + "\n" +
                "Hue sliders are degrees: 0 red, 30 orange, 45 gold, 120 green, 190 teal, 220 blue, 300 magenta. Exposure is in stops; small steps look natural " +
-               "(exposure ±0.3 to ±1, others ±10 to ±40).\n" +
+               "(exposure 0.3 to 1 up or down, the others 10 to 40).\n" +
+               "Grayscale true makes the photo black and white. While it is true, Temperature, Tint, Vibrance, Saturation and Foliage give no colour: tint a " +
+               "black-and-white photo with ShadowHue, ShadowSaturation, HighlightHue and HighlightSaturation, and set Grayscale to false to bring the colour back.\n" +
                "Answer only with JSON in exactly this form: {\"changes\": {\"SliderName\": newValue}, \"note\": \"…\"}. " +
-               "Give only the sliders that should change, with their new absolute value. The note is one short sentence in " + noteLanguage +
-               " about what you changed and why.";
+               "Give only the sliders that should change, with their new absolute value (a plain number; Grayscale true or false). " +
+               "The note is one short sentence in " + noteLanguage + " about what you changed and why.";
     }
 
-    /// <summary>Reads the answer of the assistant: the sliders it names (any case, inside a code block or with words around it), within their ranges.</summary>
+    /// <summary>
+    /// Reads the answer of the assistant: the sliders it names (any case, inside a code block or with words around it, JSON that is a little off as
+    /// <see cref="ReadJson"/> takes it, a number as text also with a decimal comma), within their ranges; Grayscale as true or false.
+    /// </summary>
     internal static AiAdjustment ParseAdjustment(string answer, DevelopSettings current)
     {
-        var start = answer.IndexOf('{');
-        var end = answer.LastIndexOf('}');
-        if (start < 0 || end <= start)
-        {
-            throw new BusinessException("Die KI hat keine Werte geschickt – versuch es mit anderen Worten.");
-        }
-
-        using var document = JsonDocument.Parse(answer[start..(end + 1)]);
+        using var document = ReadJson(answer, "Die KI hat keine Werte geschickt – versuch es mit anderen Worten.",
+            "Die KI hat keine lesbaren Werte geschickt – versuch es noch einmal.");
         var root = document.RootElement;
         var changes = root.TryGetProperty("changes", out var named) && named.ValueKind == JsonValueKind.Object ? named : root;
         var settings = current;
-        var described = new List<string>();
         foreach (var property in changes.EnumerateObject())
         {
             var control = Controls.FirstOrDefault(each => each.Name.Equals(property.Name, StringComparison.OrdinalIgnoreCase)
                 || each.Label.Equals(property.Name, StringComparison.OrdinalIgnoreCase));
-            if (control.Name is null)
-            {
-                continue;
-            }
-
-            double? value = property.Value.ValueKind switch
-            {
-                JsonValueKind.Number => property.Value.GetDouble(),
-                JsonValueKind.String when double.TryParse(property.Value.GetString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var parsed) => parsed,
-                _ => null,
-            };
-            if (value is not { } number || !double.IsFinite(number))
+            if (control.Name is null || ValueOf(property.Value, control.Name == GrayscaleControl) is not { } number || !double.IsFinite(number))
             {
                 continue;
             }
@@ -437,21 +431,111 @@ public static class AiService
         }
 
         settings = DevelopService.Validate(settings);
+        var described = new List<string>();
+        var values = new Dictionary<string, double>();
         foreach (var control in Controls)
         {
             var before = control.Get(current);
             var after = control.Get(settings);
             if (Math.Abs(after - before) >= 0.005)
             {
-                described.Add($"{control.Label} {(control.Name == "Exposure" ? after.ToString("+0.00;-0.00;0", Culture) : after.ToString("+0;-0;0", Culture))}");
+                values[control.Name] = after;
+                described.Add(control.Name == GrayscaleControl
+                    ? $"{control.Label} {(after >= 0.5 ? "an" : "aus")}"
+                    : $"{control.Label} {Show(control.Name, control.Min, control.Max, before)} → {Show(control.Name, control.Min, control.Max, after)}");
             }
         }
 
         var note = root.TryGetProperty("note", out var text) && text.ValueKind == JsonValueKind.String ? Clean(text.GetString()) : "";
         return described.Count == 0
             ? throw new BusinessException(note.Length > 0 ? $"Die KI hat nichts geändert: {note}" : "Die KI hat nichts geändert – versuch es mit anderen Worten.")
-            : new AiAdjustment(settings, described, Cut(note, 300));
+            : new AiAdjustment(settings, described, Cut(note, 300), values);
     }
+
+    /// <summary>
+    /// The assistant's answer on the settings the photo has now – the person may have gone on editing while the model thought: only what the model changed
+    /// (<see cref="AiAdjustment.Values"/>) takes its value; every other slider, the crop and the turn stay as they are now.
+    /// </summary>
+    public static DevelopSettings ApplyAdjustment(DevelopSettings current, AiAdjustment adjustment)
+    {
+        var settings = current;
+        foreach (var control in Controls)
+        {
+            if (adjustment.Values.TryGetValue(control.Name, out var value))
+            {
+                settings = control.Set(settings, value);
+            }
+        }
+
+        return DevelopService.Validate(settings);
+    }
+
+    /// <summary>A value of the model's answer: a number, a number as text ("+20", "0,5"); for a switch also true or false.</summary>
+    private static double? ValueOf(JsonElement value, bool isSwitch) => value.ValueKind switch
+    {
+        JsonValueKind.True when isSwitch => 1,
+        JsonValueKind.False when isSwitch => 0,
+        JsonValueKind.Number when value.TryGetDouble(out var number) => number,
+        JsonValueKind.String when isSwitch => (value.GetString() ?? "").Trim().ToLowerInvariant() switch
+        {
+            "true" or "ja" or "an" or "on" or "yes" or "1" => 1,
+            "false" or "nein" or "aus" or "off" or "no" or "0" => 0,
+            _ => null,
+        },
+        JsonValueKind.String => ReadNumber(value.GetString()),
+        _ => null,
+    };
+
+    /// <summary>A number the model wrote as text: "20", "+20", "-0.5" or with a German decimal comma "0,5"; null when it is none.</summary>
+    private static double? ReadNumber(string? text)
+    {
+        text = (text ?? "").Trim();
+        if (text.Contains(',') && !text.Contains('.'))
+        {
+            text = text.Replace(',', '.');
+        }
+
+        return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : null;
+    }
+
+    /// <summary>A value as the develop panel shows it: exposure with two decimals and a sign, hues in degrees, a sign on the sliders that go below zero.</summary>
+    private static string Show(string name, double min, double max, double value)
+    {
+        value = value == 0 ? 0 : value;
+        return name == nameof(DevelopSettings.Exposure) ? (value > 0 ? "+" : "") + value.ToString("0.00", Culture)
+            : max >= 360 ? value.ToString("0", Culture) + "°"
+            : (value > 0 && min < 0 ? "+" : "") + value.ToString("0", Culture);
+    }
+
+    /// <summary>
+    /// The first JSON object in a model's answer – inside a code block or with words around it, and also when it is a little off: a '+' before a number,
+    /// comments, a comma before a closing bracket; what follows the object is left out. No object: <paramref name="missing"/>; not readable:
+    /// <paramref name="unreadable"/> (both as a <see cref="BusinessException"/>).
+    /// </summary>
+    private static JsonDocument ReadJson(string answer, string missing, string unreadable)
+    {
+        var start = answer.IndexOf('{');
+        if (start < 0)
+        {
+            throw new BusinessException(missing);
+        }
+
+        var json = PlusSignPattern().Replace(answer[start..], match => match.Value == "+" ? "" : match.Value);
+        var reader = new Utf8JsonReader(Encoding.UTF8.GetBytes(json), new JsonReaderOptions { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip });
+        try
+        {
+            // one value: a second object after it (another suggestion, an example) is left out
+            return JsonDocument.ParseValue(ref reader);
+        }
+        catch (JsonException)
+        {
+            throw new BusinessException(unreadable);
+        }
+    }
+
+    /// <summary>A '+' before a number – strings and comments are matched as a whole so that a '+' in them stays.</summary>
+    [GeneratedRegex(@"""(?:[^""\\]|\\.)*""|//[^\n]*|/\*[\s\S]*?\*/|\+(?=[0-9.])")]
+    private static partial Regex PlusSignPattern();
 
     private static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("de-DE");
 
@@ -477,17 +561,11 @@ public static class AiService
               "Do not invent what cannot be seen.";
     }
 
-    /// <summary>Reads the model's answer: the JSON in it (also inside a code block or with words around it).</summary>
+    /// <summary>Reads the model's answer: the JSON in it (also inside a code block or with words around it, also a little off as <see cref="ReadJson"/> takes it).</summary>
     internal static AiDescription Parse(string answer)
     {
-        var start = answer.IndexOf('{');
-        var end = answer.LastIndexOf('}');
-        if (start < 0 || end <= start)
-        {
-            throw new BusinessException("Die Antwort der KI enthält keine Beschreibung (kein JSON) – sieht das Modell Bilder?");
-        }
-
-        using var document = JsonDocument.Parse(answer[start..(end + 1)]);
+        using var document = ReadJson(answer, "Die Antwort der KI enthält keine Beschreibung (kein JSON) – sieht das Modell Bilder?",
+            "Die Antwort der KI ist kein lesbares JSON – versuch es noch einmal.");
         var root = document.RootElement;
         string Text(string name) => root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? Clean(value.GetString()) : "";
         var keywords = new List<string>();

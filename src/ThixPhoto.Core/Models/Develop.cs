@@ -156,14 +156,38 @@ public sealed record DevelopSettings
     }
 
     /// <summary>
-    /// The way from these settings to <paramref name="target"/> (0: these, 1: the target) – the strength of a look. The geometry is the target's; black and white
-    /// fades in as the saturation goes down and switches on at full strength.
+    /// The way from these settings to <paramref name="target"/> (0: exactly these, 1: exactly the target) – the strength of a look. The geometry is the target's.
+    /// Black and white fades through the saturation both ways: into it as the saturation goes down to −100 (it switches on at full strength), out of it as the
+    /// saturation comes up from −100 (it switches off at once). The hue of a split toning turns the short way round from one set hue to the other; a hue whose
+    /// colour is 0 does not count.
     /// </summary>
     public DevelopSettings Blend(DevelopSettings target, double amount)
     {
         amount = Math.Clamp(amount, 0, 1);
         double Mix(double from, double to) => from + (to - from) * amount;
+        double MixHue(double from, double fromSaturation, double to, double toSaturation)
+        {
+            if (amount <= 0)
+            {
+                return from;
+            }
+
+            if (amount >= 1 || fromSaturation <= 0)
+            {
+                return to;
+            }
+
+            if (toSaturation <= 0)
+            {
+                return from;
+            }
+
+            var turn = ((to - from) % 360 + 540) % 360 - 180;
+            return ((from + turn * amount) % 360 + 360) % 360;
+        }
+
         var fadesToGrey = target.Grayscale && !Grayscale && amount < 1;
+        var fadesFromGrey = Grayscale && !target.Grayscale && amount > 0;
         return target with
         {
             Exposure = Mix(Exposure, target.Exposure),
@@ -175,21 +199,21 @@ public sealed record DevelopSettings
             Temperature = Mix(Temperature, target.Temperature),
             Tint = Mix(Tint, target.Tint),
             Vibrance = Mix(Vibrance, target.Vibrance),
-            Saturation = fadesToGrey ? Mix(Saturation, -100) : Mix(Saturation, target.Saturation),
+            Saturation = fadesToGrey ? Mix(Saturation, -100) : fadesFromGrey ? Mix(-100, target.Saturation) : Mix(Saturation, target.Saturation),
             Clarity = Mix(Clarity, target.Clarity),
             Dehaze = Mix(Dehaze, target.Dehaze),
             Sharpness = Mix(Sharpness, target.Sharpness),
             Vignette = Mix(Vignette, target.Vignette),
-            Grayscale = fadesToGrey ? false : amount >= 0.5 ? target.Grayscale : Grayscale,
+            Grayscale = !fadesToGrey && !fadesFromGrey && (amount >= 0.5 ? target.Grayscale : Grayscale),
             Enhance = Mix(Enhance, target.Enhance),
             Texture = Mix(Texture, target.Texture),
             Sky = Mix(Sky, target.Sky),
             GoldenHour = Mix(GoldenHour, target.GoldenHour),
             Foliage = Mix(Foliage, target.Foliage),
             Glow = Mix(Glow, target.Glow),
-            ShadowHue = target.ShadowSaturation > 0 ? target.ShadowHue : ShadowHue,
+            ShadowHue = MixHue(ShadowHue, ShadowSaturation, target.ShadowHue, target.ShadowSaturation),
             ShadowSaturation = Mix(ShadowSaturation, target.ShadowSaturation),
-            HighlightHue = target.HighlightSaturation > 0 ? target.HighlightHue : HighlightHue,
+            HighlightHue = MixHue(HighlightHue, HighlightSaturation, target.HighlightHue, target.HighlightSaturation),
             HighlightSaturation = Mix(HighlightSaturation, target.HighlightSaturation),
             ToningBalance = Mix(ToningBalance, target.ToningBalance),
             Grain = Mix(Grain, target.Grain),
