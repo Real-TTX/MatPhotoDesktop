@@ -15,6 +15,9 @@ namespace ThixPhoto.Controls;
 internal sealed class CropOverlay : Control, ICustomHitTest
 {
     private const double MinimumShare = 0.05;
+
+    /// <summary>The smallest crop a development has (<see cref="Core.Business.DevelopService.Validate"/>): a frame laid on is never smaller.</summary>
+    private const double SmallestCrop = 0.01;
     private const double Grip = 14;
 
     private static readonly IBrush Dim = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0));
@@ -302,10 +305,14 @@ internal sealed class CropOverlay : Control, ICustomHitTest
     private Rect ToScreen(Rect share) =>
         new(share.X * Bounds.Width, share.Y * Bounds.Height, share.Width * Bounds.Width, share.Height * Bounds.Height);
 
+    /// <summary>
+    /// A frame laid on (a saved crop, the whole photo) inside the photo: it keeps its size down to the smallest crop a development has – a saved narrow strip of a
+    /// panorama is not widened to the smallest frame dragged by hand, so taking it again without a change changes nothing.
+    /// </summary>
     private static Rect Normalize(Rect frame)
     {
-        var left = Math.Clamp(frame.Left, 0, 1 - MinimumShare);
-        var top = Math.Clamp(frame.Top, 0, 1 - MinimumShare);
-        return new Rect(left, top, Math.Clamp(frame.Width, MinimumShare, 1 - left), Math.Clamp(frame.Height, MinimumShare, 1 - top));
+        var width = Math.Clamp(frame.Width, SmallestCrop, 1);
+        var height = Math.Clamp(frame.Height, SmallestCrop, 1);
+        return new Rect(Math.Clamp(frame.Left, 0, 1 - width), Math.Clamp(frame.Top, 0, 1 - height), width, height);
     }
 }

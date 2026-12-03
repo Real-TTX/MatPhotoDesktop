@@ -149,6 +149,12 @@ public sealed class DevelopPage : UserControl
     private CancellationTokenSource _fullCancel = new();
     private bool _isSelecting;
     private bool _isSaving;
+
+    /// <summary>
+    /// The save under way (completed: none). Saves run one after the other: the next one waits for it, so what it writes is reckoned from what was really
+    /// written last, and a change back to the saved value made meanwhile (an undo) is written after it.
+    /// </summary>
+    private Task _saving = Task.CompletedTask;
     private bool _isCopying;
     private bool _isShowingFlip;
     private bool _looksStale = true;
@@ -333,6 +339,9 @@ public sealed class DevelopPage : UserControl
     /// <summary>Develops the photo for the stage in place of <see cref="DevelopService.RenderAsync"/> (tests: a develop that waits or fails).</summary>
     internal static Func<PhotoRecord, DevelopSettings, Task<DevelopResult>>? DevelopForTests { get; set; }
 
+    /// <summary>Develops the photo at its full size in place of <see cref="DevelopService.RenderFullAsync"/> (tests: a develop that waits or fails).</summary>
+    internal static Func<PhotoRecord, DevelopSettings, CancellationToken, Task<DevelopResult>>? DevelopFullForTests { get; set; }
+
     /// <summary>The photo shown belongs to the library that is open (after a switch of the library nothing of it is developed or written).</summary>
     private bool IsOwnLibrary => _photoLibrary is not null && LibraryService.Current?.Id == _photoLibrary;
 
@@ -356,44 +365,67 @@ public sealed class DevelopPage : UserControl
         Dispatcher.UIThread.Post(() => Focus(), DispatcherPriority.Loaded);
     }
 
-    /// <summary>Waits until the changes are written to the XMP file of the photo – of the library the photo belongs to, never of another one.</summary>
+    /// <summary>
+    /// Waits until the changes are written to the XMP file of the photo – of the library the photo belongs to, never of another one. A save under way is waited
+    /// for first; what a save brings back (saved, an error) counts only for the photo it was for.
+    /// </summary>
     public async Task FlushAsync()
     {
         _saveTimer.Stop();
+        while (!_saving.IsCompleted)
+        {
+            await _saving;
+        }
+
         if (_photo is not { } photo || _settings == _saved || !LibraryService.CanWrite || !IsOwnLibrary)
         {
             ShowSaveState();
             return;
         }
 
+        // the photo, its version and what was written last are taken in one step, after the save before: nothing of this save lands on another photo
         var settings = _settings;
+        var from = _saved;
+        var version = _showVersion;
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _saving = done.Task;
         _isSaving = true;
         ShowSaveState();
         try
         {
             // only what the view changed since the last save goes onto what the library has now: values the index does not know yet stay
-            await DevelopService.SaveAsync(photo.Id, settings, _saved);
-            _saved = settings;
-            _saveError = null;
-            if (_toastIsSaveError)
+            await DevelopService.SaveAsync(photo.Id, settings, from);
+            if (version == _showVersion)
             {
-                HideToast();
+                _saved = settings;
+                _saveError = null;
+                if (_toastIsSaveError)
+                {
+                    HideToast();
+                }
             }
         }
         catch (BusinessException exception)
         {
-            _saveError = exception.Message;
-            Toast(exception.Message, InfoSeverity.Error, isSaveError: true);
+            if (version == _showVersion)
+            {
+                _saveError = exception.Message;
+                Toast(exception.Message, InfoSeverity.Error, isSaveError: true);
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Core.Platform.StorageException)
         {
-            _saveError = exception.Message;
-            Toast($"Die Entwicklung konnte nicht gespeichert werden: {exception.Message}", InfoSeverity.Error, isSaveError: true);
+            if (version == _showVersion)
+            {
+                _saveError = exception.Message;
+                Toast($"Die Entwicklung konnte nicht gespeichert werden: {exception.Message}", InfoSeverity.Error, isSaveError: true);
+            }
         }
         finally
         {
             _isSaving = false;
             ShowSaveState();
+            done.TrySetResult();
         }
     }
 
@@ -749,12 +781,13 @@ public sealed class DevelopPage : UserControl
             settings = DevelopService.Get(record.Id);
         }
 
-        // the photo before is shown until here (reading the development of this one can take a moment): what was changed on it meanwhile is written too
-        while (load == _loadVersion && _settings != _saved && IsOwnLibrary && LibraryService.CanWrite)
+        // the photo before is shown until here (reading the development of this one can take a moment): what was changed on it meanwhile is written too, and a
+        // save of it still under way ends first – a change back to the saved value meanwhile (an undo) is written after it
+        while (load == _loadVersion && (_settings != _saved || !_saving.IsCompleted) && IsOwnLibrary && LibraryService.CanWrite)
         {
             var pending = _settings;
             await FlushAsync();
-            if (_saved != pending)
+            if (_settings == pending && _saved != pending)
             {
                 // not written: the error says so over the photo
                 break;
@@ -1250,6 +1283,10 @@ public sealed class DevelopPage : UserControl
     private static Task<DevelopResult> DevelopAsync(PhotoRecord photo, DevelopSettings settings) =>
         DevelopForTests?.Invoke(photo, settings) ?? DevelopService.RenderAsync(photo, settings);
 
+    /// <summary>Develops the photo at its full size (tests can put a develop that waits or fails in its place).</summary>
+    private static Task<DevelopResult> DevelopFullAsync(PhotoRecord photo, DevelopSettings settings, CancellationToken cancellationToken) =>
+        DevelopFullForTests?.Invoke(photo, settings, cancellationToken) ?? DevelopService.RenderFullAsync(photo, settings, cancellationToken);
+
     /// <summary>
     /// Zoomed in past the pixels of the preview, a change keeps the sharp picture of the full size (of the same crop and turn) until the full size of the new
     /// settings is there – "Volle Auflösung wird gerechnet …" says so; the before view and the crop frame always show the preview.
@@ -1392,7 +1429,7 @@ public sealed class DevelopPage : UserControl
                 DevelopResult result;
                 try
                 {
-                    result = await DevelopService.RenderFullAsync(photo, settings, _fullCancel.Token);
+                    result = await DevelopFullAsync(photo, settings, _fullCancel.Token);
                 }
                 catch (OperationCanceledException)
                 {
@@ -1427,14 +1464,15 @@ public sealed class DevelopPage : UserControl
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BusinessException or Core.Platform.StorageException
                                               or Core.Imaging.ImageDecodeException or OutOfMemoryException)
         {
-            // the sharp picture cannot be had for these settings: the preview of them shows (not tried again until they change)
+            // the sharp picture cannot be had for these settings: the preview of them shows (not tried again until they change); newer settings asked for
+            // meanwhile are developed next
             Log.Warning($"Full size develop of {photo?.Path}: {exception.Message}");
             if (version == _showVersion)
             {
                 _fullFailed = settings;
             }
 
-            _fullLoading.IsVisible = false;
+            ScheduleFull();
             ShowPreviewInsteadOfOldFull();
         }
         finally
