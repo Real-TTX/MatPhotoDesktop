@@ -80,6 +80,7 @@ public sealed class DevelopPage : UserControl
     private readonly TextBlock _saveText = new() { FontSize = MatTokens.Type.FsSm };
     private readonly Border _side = new() { Width = 340, BorderThickness = new Thickness(1, 0, 0, 0) };
     private readonly Button _reset = Ui.Button("restore", "Zurücksetzen");
+    private readonly Button _savePreset = Ui.Button("save", "Als Vorgabe speichern …");
     private readonly TextBlock _saveWhere = new() { FontSize = MatTokens.Type.FsSm, TextWrapping = TextWrapping.Wrap };
     private readonly Border _toast = new() { IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(16, 14, 16, 0), Padding = new Thickness(14, 10), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), MaxWidth = 560 };
     private readonly MatIcon _toastIcon = new() { Size = 18, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 10, 0) };
@@ -160,6 +161,14 @@ public sealed class DevelopPage : UserControl
     private bool _looksStale = true;
     private bool _isHoldingBefore;
     private bool _toastIsSaveError;
+
+    /// <summary>
+    /// Why the development the view started from may be incomplete – the library could not confirm it (MatPhoto offline or unable to read it, a read that
+    /// failed) and the index stands in; null: confirmed. Meanwhile no preset is made of it (<see cref="ConfirmAsync"/> reads it again).
+    /// </summary>
+    private string? _doubt;
+    private bool _isConfirming;
+    private bool _toastIsDoubt;
 
     /// <summary>The view was left while cropping: the stage still has the crop picture and develops the photo again when it is shown again.</summary>
     private bool _renderOnReturn;
@@ -251,6 +260,17 @@ public sealed class DevelopPage : UserControl
 
         // a preset saved from here ("Als Vorgabe speichern …"), in the presets page or by ThixCloud shows among the looks
         Ui.WhileShown(this, () => PresetService.Changed += OnPresetsChanged, () => PresetService.Changed -= OnPresetsChanged, LooksChanged);
+
+        // a development the library could not confirm is read again when the library changed or is back
+        Ui.WhileShown(this, () =>
+        {
+            LibraryService.Changed += OnLibraryChanged;
+            LibraryService.StatusChanged += OnLibraryStatus;
+        }, () =>
+        {
+            LibraryService.Changed -= OnLibraryChanged;
+            LibraryService.StatusChanged -= OnLibraryStatus;
+        }, () => { });
         ShowPanels(_isPanelOpen, _isFilmstripOpen);
         ShowSaveState();
         ShowEditing();
@@ -292,6 +312,9 @@ public sealed class DevelopPage : UserControl
     internal Button RotateRightButton => _rotateRight;
 
     internal Button CopyButton => _copy;
+
+    /// <summary>"Als Vorgabe speichern …" below the looks.</summary>
+    internal Button SavePresetButton => _savePreset;
 
     /// <summary>The straightening of the crop bar.</summary>
     internal Slider CropAngle => _angle;
@@ -550,11 +573,17 @@ public sealed class DevelopPage : UserControl
         hint.Margin = new Thickness(6, 12, 6, 16);
         _editTab.Content = Scroll(new StackPanel { Children = { _panel, hint } });
 
-        var savePreset = Ui.Button("save", "Als Vorgabe speichern …");
-        savePreset.Margin = new Thickness(0, 4, 0, 12);
-        ToolTip.SetTip(savePreset, "Die Entwicklung dieses Fotos als eigene Vorgabe speichern (ohne Zuschnitt) – sie steht dann bei den Looks und in der ThixCloud");
-        savePreset.Click += (_, _) => Ui.MainOf(this)?.ShowDevelopPresetForm(null, _settings.ToneOnly());
-        _looks.Footer = savePreset;
+        _savePreset.Margin = new Thickness(0, 4, 0, 12);
+        _savePreset.Click += (_, _) =>
+        {
+            // never a preset of a development the library could not confirm: it may lack values, and applying it would write 0 over them
+            if (_doubt is null)
+            {
+                Ui.MainOf(this)?.ShowDevelopPresetForm(null, _settings.ToneOnly());
+            }
+        };
+        ShowPresetState();
+        _looks.Footer = _savePreset;
         _looksTab.Content = _looks;
 
         BuildAssistant();
@@ -770,18 +799,11 @@ public sealed class DevelopPage : UserControl
         }
 
         var record = CatalogService.Find(photo.Id) ?? photo;
-        DevelopSettings settings;
-        try
-        {
-            // (MatPhoto is asked for the photo: the index takes its answer, so the record is found again)
-            settings = await DevelopService.GetAsync(record.Id);
-            record = CatalogService.Find(photo.Id) ?? record;
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Core.Platform.StorageException)
-        {
-            Log.Warning($"Development of {record.Path}: {exception.Message}");
-            settings = DevelopService.Get(record.Id);
-        }
+
+        // (MatPhoto is asked for the photo: the index takes its answer, so the record is found again; what the library cannot confirm now comes from the index)
+        var reading = await DevelopService.ReadAsync(record.Id);
+        var settings = reading.Settings;
+        record = CatalogService.Find(photo.Id) ?? record;
 
         // the photo before is shown until here (reading the development of this one can take a moment): what was changed on it meanwhile is written too, and a
         // save of it still under way ends first – a change back to the saved value meanwhile (an undo) is written after it
@@ -810,6 +832,7 @@ public sealed class DevelopPage : UserControl
         _renderOnReturn = false;
         _pixelSize = null;
         _settings = _saved = settings;
+        _doubt = reading.Doubt;
         _saveError = null;
         _history.Clear();
         _history.Add(_settings);
@@ -843,6 +866,16 @@ public sealed class DevelopPage : UserControl
         ShowMarks();
         ShowSaveState();
         ShowEditing();
+        ShowPresetState();
+        if (_doubt is not null)
+        {
+            ToastDoubt();
+        }
+        else if (_toastIsDoubt)
+        {
+            HideToast();
+        }
+
         _isSelecting = true;
         _filmstrip.SelectedItem = _photos.FirstOrDefault(each => each.Id == record.Id);
         if (_filmstrip.SelectedItem is not null)
@@ -999,6 +1032,7 @@ public sealed class DevelopPage : UserControl
         _toastText.Text = message;
         _toast.IsVisible = true;
         _toastIsSaveError = isSaveError;
+        _toastIsDoubt = false;
         _toastTimer.Stop();
 
         // a note of work in progress stays until the result replaces it; a result goes after a moment, an error after a longer one
@@ -1014,6 +1048,85 @@ public sealed class DevelopPage : UserControl
         _toastTimer.Stop();
         _toast.IsVisible = false;
         _toastIsSaveError = false;
+        _toastIsDoubt = false;
+    }
+
+    /// <summary>Says over the photo that its development may be incomplete (<see cref="_doubt"/>) and why no preset is made of it now.</summary>
+    private void ToastDoubt()
+    {
+        Toast($"{_doubt} „Als Vorgabe speichern“ geht, sobald sie vollständig gelesen ist.", InfoSeverity.Warning);
+        _toastIsDoubt = true;
+    }
+
+    /// <summary>"Als Vorgabe speichern …" rests while the development the view started from is not confirmed.</summary>
+    private void ShowPresetState()
+    {
+        _savePreset.IsEnabled = _doubt is null;
+        ToolTip.SetTip(_savePreset, _doubt is null
+            ? "Die Entwicklung dieses Fotos als eigene Vorgabe speichern (ohne Zuschnitt) – sie steht dann bei den Looks und in der ThixCloud"
+            : $"{_doubt} Als Vorgabe geht sie, sobald sie vollständig gelesen ist.");
+    }
+
+    private void OnLibraryChanged(object? sender, EventArgs e) => Ui.Post(() => _ = ConfirmAsync());
+
+    private void OnLibraryStatus(object? sender, LibraryStatus status)
+    {
+        if (status.State == LibraryState.Ready)
+        {
+            Ui.Post(() => _ = ConfirmAsync());
+        }
+    }
+
+    /// <summary>
+    /// Reads a development the library could not confirm again (the library changed, MatPhoto is back). Once the library confirms it while nothing waits to be
+    /// saved, the view takes it – when the person changed nothing yet (it may hold values the index did not know), or when it is what the view shows anyway –
+    /// and "Als Vorgabe speichern" works again. A view that changed a development the library confirms differently stays as it is until the photo is opened
+    /// again: its steps were reckoned from what the index had.
+    /// </summary>
+    private async Task ConfirmAsync()
+    {
+        if (_doubt is null || _isConfirming || _photo is not { } photo || !IsOwnLibrary || _stage.IsCropping)
+        {
+            return;
+        }
+
+        _isConfirming = true;
+        try
+        {
+            var version = _showVersion;
+            var reading = await DevelopService.ReadAsync(photo.Id);
+            if (!reading.IsConfirmed || version != _showVersion || _doubt is null || _stage.IsCropping || _settings != _saved || !_saving.IsCompleted
+                || (_history.Count > 1 && reading.Settings != _saved))
+            {
+                return;
+            }
+
+            _doubt = null;
+            ShowPresetState();
+            if (_toastIsDoubt)
+            {
+                HideToast();
+            }
+
+            if (reading.Settings != _settings)
+            {
+                _settings = _saved = reading.Settings;
+                _history.Clear();
+                _history.Add(_settings);
+                _historyIndex = 0;
+                _mergeKey = null;
+                _panel.Settings = _settings;
+                ShowFlip();
+                ShowSaveState();
+                ShowEditing();
+                LooksChanged();
+                await RenderAsync();
+            }
+        }
+        finally
+        {
+            _isConfirming = false;
+        }
     }
 
     // ---------------------------------------------------------------------------------------------------------------- changes

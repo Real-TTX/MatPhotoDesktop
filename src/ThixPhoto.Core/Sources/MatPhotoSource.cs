@@ -105,21 +105,9 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
             return false;
         }
 
-        // every photo keeps its row and its id (the photo view and the grid hold them): a moved one moves in the index, a deleted one leaves it,
-        // a changed one is updated where it is
-        var records = changes.Items.Select(ToRecord).ToList();
-        var arriving = records.Where(record => record.Photo.RemoteId is not null).ToDictionary(record => record.Photo.RemoteId!, record => record.Photo);
-        var indexed = store.Query(new PhotoQuery()).Items.Where(photo => photo.RemoteId is not null).ToList();
-        store.Delete([.. indexed.Where(photo => changes.Deleted.Contains(photo.RemoteId!)).Select(photo => photo.Path)]);
-        foreach (var photo in indexed)
-        {
-            if (arriving.TryGetValue(photo.RemoteId!, out var now) && now.Path != photo.Path && store.FindByPath(now.Path) is null)
-            {
-                store.Move(photo.Path, now.Path, now.AlbumPath, now.FileName);
-            }
-        }
-
-        store.Upsert(records);
+        // every photo keeps its row and its id (the photo view and the grid hold them): a moved one moves in the index – also when photos swap their paths or
+        // one takes the path another one leaves –, a deleted one leaves it, a changed one is updated where it is
+        store.ApplyRemoteChanges(changes.Deleted, [.. changes.Items.Select(ToRecord)]);
         foreach (var album in changes.Albums)
         {
             store.AddFolder(album);
@@ -142,21 +130,22 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         return path;
     }
 
-    public async Task<byte[]?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken) =>
-        photo.RemoteId is null ? null : await _client.GetFileAsync(RemoteId, photo.RemoteId, thumbnail ? "thumb" : "preview", cancellationToken);
+    public async Task<ServerPicture?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken) =>
+        photo.RemoteId is null ? null : await _client.GetPictureAsync(RemoteId, photo.RemoteId, thumbnail ? "thumb" : "preview", cancellationToken);
 
     public Task<SidecarContent> ReadMarksAsync(PhotoRecord photo, CancellationToken cancellationToken) =>
         Task.FromResult(new SidecarContent(photo.Marks, DevelopSettings.Default));
 
     /// <summary>
-    /// <c>GET …/media/{id}</c>: MatPhoto reads the photo's sidecar first when its record is outdated, so the answer is never a reading its update replaced. It
-    /// waits <see cref="OnePhotoTimeout"/> at most (the photo view waits for it).
+    /// <c>GET …/media/{id}</c>: MatPhoto reads the photo's sidecar first when its record is outdated, so the answer is never a reading its update replaced – or
+    /// it says it could not (<c>developRead</c> false; a MatPhoto that does not tell it is taken as read). It waits <see cref="OnePhotoTimeout"/> at most (the
+    /// photo view waits for it). The index takes the answer only onto the row that is still where it was asked for (<see cref="CatalogStore.PutAnswer"/>).
     /// </summary>
-    public async Task<bool> RefreshAsync(CatalogStore store, PhotoRecord photo, CancellationToken cancellationToken)
+    public async Task<PhotoAnswer?> RefreshAsync(CatalogStore store, PhotoRecord photo, CancellationToken cancellationToken)
     {
         if (photo.RemoteId is null)
         {
-            return false;
+            return null;
         }
 
         MatPhotoMediaDto? media;
@@ -173,19 +162,13 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
             }
         }
 
-        if (media is null)
+        if (media is null || media.Id != photo.RemoteId)
         {
-            return false;
+            return null;
         }
 
         var record = ToRecord(media);
-        if (!string.Equals(record.Photo.Path, photo.Path, StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
-
-        store.Upsert([record]);
-        return true;
+        return new PhotoAnswer(record.Develop, media.DevelopRead != false, store.PutAnswer(photo.Path, record));
     }
 
     /// <summary>

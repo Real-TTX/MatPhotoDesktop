@@ -5,6 +5,19 @@ using ThixPhoto.Core.Models;
 namespace ThixPhoto.Core.Sources;
 
 /// <summary>
+/// A picture of a photo the server rendered (JPEG). <see cref="IsUndeveloped"/>: the server could not develop the photo now and sent the picture without its
+/// development (MatPhoto: <c>X-MatPhoto-Picture: undeveloped</c>, <c>Cache-Control: no-store</c>) – it is shown, never kept, and asked for again next time.
+/// </summary>
+internal sealed record ServerPicture(byte[] Jpeg, bool IsUndeveloped);
+
+/// <summary>
+/// A library's answer for one photo (<see cref="IPhotoSource.RefreshAsync"/>): the development it has now; <see cref="IsDevelopRead"/> false when it could not
+/// read that development (MatPhoto: <c>developRead</c> false – a reading of an older MatPhoto it could not refresh, or a sidecar it cannot read at all), so
+/// nothing is copied from it; <see cref="IsIndexed"/>: the index took the answer.
+/// </summary>
+internal sealed record PhotoAnswer(DevelopSettings Develop, bool IsDevelopRead, bool IsIndexed);
+
+/// <summary>
 /// Where the photos of a library live and how ThixPhoto reaches them: a folder (this computer, a drive, a NAS share) or a MatPhoto server. The business layer
 /// talks only to this; it never knows whether a photo is a file or a record on a server.
 /// </summary>
@@ -33,18 +46,23 @@ internal interface IPhotoSource : IDisposable
     /// <summary>A file of the photo on this computer that can be decoded: the file itself, or a download of the original (MatPhoto).</summary>
     Task<string> GetOriginalAsync(PhotoRecord photo, CancellationToken cancellationToken);
 
-    /// <summary>A rendered picture the server has (MatPhoto: its preview); null when the source has none and the photo is decoded here.</summary>
-    Task<byte[]?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken);
+    /// <summary>
+    /// A rendered picture the server has (MatPhoto: its thumbnail or preview); null when the source has none and the photo is decoded here. It may be the
+    /// undeveloped picture the server sent because it could not develop the photo now (<see cref="ServerPicture.IsUndeveloped"/>): shown, never kept.
+    /// </summary>
+    Task<ServerPicture?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken);
 
     /// <summary>The marks and the development of a photo as the source has them now (an <see cref="IOException"/> when its sidecar cannot be read now).</summary>
     Task<SidecarContent> ReadMarksAsync(PhotoRecord photo, CancellationToken cancellationToken);
 
     /// <summary>
-    /// Asks the library for one photo and puts its answer into the index, where the library answers for one photo by itself (MatPhoto: it reads the photo's
-    /// sidecar first when its record is older than its reading of sidecars). False when it does not: a folder library (its sidecar is read where the index may
-    /// not know it), a MatPhoto older than that call, a photo it does not know or that moved meanwhile (the change feed brings it).
+    /// Asks the library for one photo, where the library answers for one photo by itself (MatPhoto: it reads the photo's sidecar first when its record is older
+    /// than its reading of sidecars), and puts the answer into the index onto the row of the photo – only while that row is still where it was when the library
+    /// was asked, so a photo moved, trashed or deleted meanwhile never comes back; a photo the library moved before the index learned it moves with its row (its
+    /// id stays). Null when the library does not answer for one photo: a folder library (its sidecar is read where the index may not know it), a MatPhoto older
+    /// than that call, a photo it does not know.
     /// </summary>
-    Task<bool> RefreshAsync(CatalogStore store, PhotoRecord photo, CancellationToken cancellationToken);
+    Task<PhotoAnswer?> RefreshAsync(CatalogStore store, PhotoRecord photo, CancellationToken cancellationToken);
 
     /// <summary>
     /// Writes the marks and the development of photos (sidecars or the server); a development of null stays as the library has it (a change of marks only).

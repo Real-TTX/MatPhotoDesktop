@@ -44,10 +44,10 @@ internal static class PhotoImages
             return cached;
         }
 
-        byte[]? bytes;
+        PhotoPicture? picture;
         try
         {
-            bytes = await ThumbnailService.GetThumbnailAsync(photo, cancellationToken);
+            picture = await ThumbnailService.GetThumbnailPictureAsync(photo, cancellationToken);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or BusinessException or Core.Platform.StorageException
                                               or ObjectDisposedException or InvalidOperationException) // the library was closed meanwhile
@@ -56,15 +56,16 @@ internal static class PhotoImages
             return null;
         }
 
-        if (bytes is null || cancellationToken.IsCancellationRequested)
+        if (picture is null || cancellationToken.IsCancellationRequested)
         {
             return null;
         }
 
-        var bitmap = await Task.Run(() => Decode(bytes), cancellationToken);
-        if (bitmap is null)
+        var bitmap = await Task.Run(() => Decode(picture.Jpeg), cancellationToken);
+        if (bitmap is null || picture.IsStandIn)
         {
-            return null;
+            // a stand-in of the server (undeveloped, it could not develop the photo now) is shown but not kept: the next time asks for it again
+            return bitmap;
         }
 
         lock (Gate)

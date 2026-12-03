@@ -8,41 +8,118 @@ namespace ThixPhoto.Core.Business;
 public sealed record DevelopResult(SKBitmap Image, Histogram Histogram);
 
 /// <summary>
+/// The development of a photo as the photo view reads it (<see cref="DevelopService.ReadAsync"/>). <see cref="Doubt"/>: why the library could not confirm it now
+/// (German, for the view) – what the index (or MatPhoto's older reading) has stands in, which may lack values (Lightroom's texture, split toning, noise
+/// reduction), so no preset is made of it; null: the library confirmed it.
+/// </summary>
+public sealed record DevelopReading(DevelopSettings Settings, string? Doubt)
+{
+    public bool IsConfirmed => Doubt is null;
+}
+
+/// <summary>
 /// The development of photos (Entwickeln): non-destructive – the settings go into the photo's XMP sidecar (Lightroom's names for the tone, ThixPhoto's for
 /// crop and turn), the file itself is never changed. Presets, copy and paste of settings, turning from the grid.
 /// </summary>
 public static class DevelopService
 {
+    /// <summary>Whether the library confirmed the development it answered (<see cref="ReadCurrentAsync"/>).</summary>
+    private enum Confirmation
+    {
+        Confirmed = 0,
+
+        /// <summary>A MatPhoto library that cannot be reached now: the index stands in.</summary>
+        Offline = 1,
+
+        /// <summary>MatPhoto could not read the photo's development (<c>developRead</c> false): its older reading stands in.</summary>
+        Unread = 2,
+    }
+
     /// <summary>The development of a photo as the index has it (see <see cref="GetAsync"/> for the one the library has).</summary>
     public static DevelopSettings Get(long id) => LibraryService.Session?.Store.DevelopOf(id) ?? DevelopSettings.Default;
 
     /// <summary>
-    /// The development of a photo as the library has it ("Entwicklung kopieren", the photo view, the exports): the index's – or, while the index still holds what
-    /// an older ThixPhoto read (<see cref="Infrastructure.CatalogStore.DevelopOutdated"/>, until the first scan read every sidecar again) or the photo's sidecar
-    /// could not be read (<see cref="PhotoRecord.SidecarUnread"/>), the one of the photo's sidecar, so a change made from it keeps Lightroom's texture, split
-    /// toning and noise reduction. A MatPhoto library is asked for the photo first (the index takes its answer): the index may still hold a reading the server
-    /// has replaced since (its update read the sidecars again); a MatPhoto older than that call leaves the index's.
+    /// The development of a photo as the library has it (the exports): the index's – or, while the index still holds what an older ThixPhoto read
+    /// (<see cref="Infrastructure.CatalogStore.DevelopOutdated"/>, until the first scan read every sidecar again) or the photo's sidecar could not be read
+    /// (<see cref="PhotoRecord.SidecarUnread"/>), the one of the photo's sidecar, so a change made from it keeps Lightroom's texture, split toning and noise
+    /// reduction. A MatPhoto library is asked for the photo first (the index takes its answer): the index may still hold a reading the server has replaced since
+    /// (its update read the sidecars again); a MatPhoto older than that call, or one that cannot be reached now, leaves the index's. "Entwicklung kopieren" reads
+    /// with <see cref="GetToCopyAsync"/>, the photo view with <see cref="ReadAsync"/>.
     /// </summary>
-    public static async Task<DevelopSettings> GetAsync(long id, CancellationToken cancellationToken = default)
+    public static async Task<DevelopSettings> GetAsync(long id, CancellationToken cancellationToken = default) =>
+        (await ReadCurrentAsync(id, cancellationToken)).Settings;
+
+    /// <summary>
+    /// "Entwicklung kopieren": the development as the library has it (<see cref="GetAsync"/>) – only one the library confirmed. A <see cref="BusinessException"/>
+    /// when a MatPhoto library cannot be reached now or MatPhoto cannot read the photo's development (its answer is an older reading that may lack Lightroom's
+    /// values, and a paste of it would write 0 over them); an error of the place when the read fails. A MatPhoto older than the call for one photo, and one that
+    /// does not tell whether it read the development, leave it to the index, as before.
+    /// </summary>
+    public static async Task<DevelopSettings> GetToCopyAsync(long id, CancellationToken cancellationToken = default)
+    {
+        var (settings, confirmation) = await ReadCurrentAsync(id, cancellationToken);
+        return confirmation switch
+        {
+            Confirmation.Offline => throw new BusinessException("MatPhoto ist gerade nicht erreichbar – Kopieren geht, sobald die Verbindung wieder steht."),
+            Confirmation.Unread => throw new BusinessException(
+                "Die Entwicklung dieses Fotos kann MatPhoto gerade nicht lesen – Kopieren geht, sobald MatPhoto sie wieder gelesen hat."),
+            _ => settings,
+        };
+    }
+
+    /// <summary>
+    /// The photo view: the development as the library has it (<see cref="GetAsync"/>) – and when the library cannot confirm it now (a MatPhoto library that
+    /// cannot be reached, MatPhoto cannot read the photo's development, the read fails), what the index has, with the reason
+    /// (<see cref="DevelopReading.Doubt"/>): the view opens the photo anyway, but makes no preset of it until a later read confirms it.
+    /// </summary>
+    public static async Task<DevelopReading> ReadAsync(long id, CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var (settings, confirmation) = await ReadCurrentAsync(id, cancellationToken);
+            return new DevelopReading(settings, confirmation switch
+            {
+                Confirmation.Offline => "MatPhoto ist gerade nicht erreichbar – die Entwicklung kann unvollständig sein.",
+                Confirmation.Unread => "MatPhoto kann die Entwicklung dieses Fotos gerade nicht lesen – sie kann unvollständig sein.",
+                _ => null,
+            });
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Platform.StorageException)
+        {
+            Infrastructure.Log.Warning($"Development of photo {id}: {exception.Message}");
+            return new DevelopReading(Get(id), $"Die Entwicklung konnte nicht gelesen werden ({exception.Message}) – sie kann unvollständig sein.");
+        }
+    }
+
+    /// <summary>The development the library has (<see cref="GetAsync"/>) and whether it confirmed it.</summary>
+    private static async Task<(DevelopSettings Settings, Confirmation Confirmation)> ReadCurrentAsync(long id, CancellationToken cancellationToken)
     {
         if (LibraryService.Session is not { } session || session.Store.Find(id) is not { } photo)
         {
-            return DevelopSettings.Default;
+            return (DevelopSettings.Default, Confirmation.Confirmed);
         }
 
-        // (not while the server cannot be reached: the photo view would wait for it)
-        if (session.Source.Root is null && LibraryService.Status.State != LibraryState.Offline
-            && await session.Source.RefreshAsync(session.Store, photo, cancellationToken) && session.Store.Find(id) is { } refreshed)
+        if (session.Source.Root is null)
         {
-            if (refreshed != photo)
+            // not while the server cannot be reached: the photo view would wait for it
+            if (LibraryService.Status.State == LibraryState.Offline)
             {
-                LibraryService.RaiseChanged();
+                return (session.Store.DevelopOf(photo.Id), Confirmation.Offline);
             }
 
-            photo = refreshed;
+            // its answer counts (the index takes it where the photo still is: it may have moved or left meanwhile)
+            if (await session.Source.RefreshAsync(session.Store, photo, cancellationToken) is { } answer)
+            {
+                if (answer.IsIndexed && session.Store.Find(id) is { } refreshed && refreshed != photo)
+                {
+                    LibraryService.RaiseChanged();
+                }
+
+                return (answer.Develop, answer.IsDevelopRead ? Confirmation.Confirmed : Confirmation.Unread);
+            }
         }
 
-        return await CurrentAsync(session, photo, cancellationToken);
+        return (await CurrentAsync(session, photo, cancellationToken), Confirmation.Confirmed);
     }
 
     /// <summary>

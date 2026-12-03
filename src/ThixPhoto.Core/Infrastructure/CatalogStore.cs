@@ -77,58 +77,243 @@ internal sealed class CatalogStore : IDisposable
         lock (_gate)
         {
             using var transaction = _connection.BeginTransaction();
+            UpsertIn(transaction, photos);
+            transaction.Commit();
+        }
+    }
+
+    /// <summary>
+    /// The change feed of a library whose photos have ids of their own (MatPhoto) in one step: the photos of <paramref name="deleted"/> leave the index, and every
+    /// photo of <paramref name="records"/> keeps its row and its id wherever it moved. The moves go in two steps – every moving row first to a place of its own,
+    /// then each to its path –, so photos that swap their paths, or one that takes the path another one leaves in the same feed, keep their ids and leave no
+    /// second row behind. A row on a path a photo of the feed takes that is not that photo's leaves (it never becomes that photo under its id), and so do
+    /// further rows of one photo (left by an older ThixPhoto); then the records are put in.
+    /// </summary>
+    public void ApplyRemoteChanges(IReadOnlyCollection<string> deleted, IReadOnlyList<(PhotoRecord Photo, DevelopSettings Develop, long SidecarModified)> records)
+    {
+        lock (_gate)
+        {
+            using var transaction = _connection.BeginTransaction();
+            SqliteCommand Command(string sql)
+            {
+                var command = _connection.CreateCommand();
+                command.Transaction = transaction;
+                command.CommandText = sql;
+                return command;
+            }
+
+            using (var delete = Command("DELETE FROM Photo WHERE RemoteId IN (SELECT value FROM json_each($ids))"))
+            {
+                delete.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(deleted));
+                delete.ExecuteNonQuery();
+            }
+
+            var targets = new Dictionary<string, string>(StringComparer.Ordinal);
+            foreach (var (photo, _, _) in records)
+            {
+                if (photo.RemoteId is { } remote)
+                {
+                    targets[remote] = photo.Path;
+                }
+            }
+
+            var rows = new List<(long Id, string Path, string Remote)>();
+            using (var select = Command("SELECT Id, Path, RemoteId FROM Photo WHERE RemoteId IN (SELECT value FROM json_each($ids))"))
+            {
+                select.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(targets.Keys));
+                using var reader = select.ExecuteReader();
+                while (reader.Read())
+                {
+                    rows.Add((reader.GetInt64(0), reader.GetString(1), reader.GetString(2)));
+                }
+            }
+
+            // per photo the row that stays: the one on its path, else the oldest; a row that is not on its path moves
+            var moving = new List<(long Id, string To)>();
+            var surplus = new List<long>();
+            foreach (var photoRows in rows.GroupBy(row => row.Remote, StringComparer.Ordinal))
+            {
+                var to = targets[photoRows.Key];
+                var keep = photoRows.Where(row => string.Equals(row.Path, to, StringComparison.OrdinalIgnoreCase)).DefaultIfEmpty(photoRows.MinBy(row => row.Id)).First();
+                surplus.AddRange(photoRows.Where(row => row.Id != keep.Id).Select(row => row.Id));
+                if (!string.Equals(keep.Path, to, StringComparison.Ordinal))
+                {
+                    moving.Add((keep.Id, to));
+                }
+            }
+
+            using (var delete = Command("DELETE FROM Photo WHERE Id IN (SELECT value FROM json_each($ids))"))
+            {
+                delete.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(surplus));
+                delete.ExecuteNonQuery();
+            }
+
+            using (var park = Command("UPDATE Photo SET Path = $parked WHERE Id = $id"))
+            {
+                var parked = park.Parameters.Add("$parked", SqliteType.Text);
+                var id = park.Parameters.Add("$id", SqliteType.Integer);
+                foreach (var row in moving)
+                {
+                    // a path no photo has (paths never begin with a control character)
+                    parked.Value = $"\u0001moving/{row.Id}";
+                    id.Value = row.Id;
+                    park.ExecuteNonQuery();
+                }
+            }
+
+            using (var free = Command("DELETE FROM Photo WHERE Path = $path AND (RemoteId IS NULL OR RemoteId <> $remote)"))
+            {
+                var path = free.Parameters.Add("$path", SqliteType.Text);
+                var remote = free.Parameters.Add("$remote", SqliteType.Text);
+                foreach (var (photo, _, _) in records)
+                {
+                    path.Value = photo.Path;
+                    remote.Value = (object?)photo.RemoteId ?? DBNull.Value;
+                    free.ExecuteNonQuery();
+                }
+            }
+
+            using (var move = Command("UPDATE Photo SET Path = $to, UpdateDate = $now, UpdateState = 2 WHERE Id = $id"))
+            {
+                var to = move.Parameters.Add("$to", SqliteType.Text);
+                var id = move.Parameters.Add("$id", SqliteType.Integer);
+                move.Parameters.AddWithValue("$now", Now());
+                foreach (var row in moving)
+                {
+                    to.Value = row.To;
+                    id.Value = row.Id;
+                    move.ExecuteNonQuery();
+                }
+            }
+
+            UpsertIn(transaction, records);
+            transaction.Commit();
+        }
+    }
+
+    /// <summary>
+    /// One photo as its library answered for it just now (<see cref="Sources.IPhotoSource.RefreshAsync"/>), put onto the row with its remote id – only while that
+    /// row is still on <paramref name="askedAt"/>, where it was when the library was asked: an answer never brings back a photo that left the index or moved
+    /// while the library answered (the change feed or this ThixPhoto knew newer). A photo the library moved before it answered moves with its row (its id stays),
+    /// unless another row holds its new path (the change feed sorts that out). False when nothing was written.
+    /// </summary>
+    public bool PutAnswer(string askedAt, (PhotoRecord Photo, DevelopSettings Develop, long SidecarModified) answer)
+    {
+        if (answer.Photo.RemoteId is not { } remote)
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            using var transaction = _connection.BeginTransaction();
+            long id;
+            using (var find = _connection.CreateCommand())
+            {
+                find.Transaction = transaction;
+                find.CommandText = "SELECT Id FROM Photo WHERE RemoteId = $remote AND Path = $path ORDER BY Id LIMIT 1";
+                find.Parameters.AddWithValue("$remote", remote);
+                find.Parameters.AddWithValue("$path", askedAt);
+                if (find.ExecuteScalar() is not long found)
+                {
+                    return false;
+                }
+
+                id = found;
+            }
+
+            using (var taken = _connection.CreateCommand())
+            {
+                taken.Transaction = transaction;
+                taken.CommandText = "SELECT COUNT(*) FROM Photo WHERE Path = $path AND Id <> $id";
+                taken.Parameters.AddWithValue("$path", answer.Photo.Path);
+                taken.Parameters.AddWithValue("$id", id);
+                if (Convert.ToInt64(taken.ExecuteScalar(), CultureInfo.InvariantCulture) > 0)
+                {
+                    return false;
+                }
+            }
+
             using var command = _connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
-                INSERT INTO Photo (Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber,
-                    ExposureTime, Iso, FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp,
-                    SidecarModified, RemoteId, SearchText, ChangeDate, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState)
-                VALUES ($path, $album, $name, $kind, $raw, $size, $modified, $taken, $width, $height, $make, $model, $lens, $f, $exposure, $iso, $focal, $lat, $lon,
-                    $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $remote, $search, $now, $now, 1, $now, 1, 1)
-                ON CONFLICT (Path) DO UPDATE SET AlbumPath = $album, FileName = $name, Kind = $kind, IsRaw = $raw, Size = $size, Modified = $modified,
-                    TakenDate = $taken, Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f,
-                    ExposureTime = $exposure, Iso = $iso, FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label,
-                    Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp,
-                    SidecarModified = $sidecar, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2
+                UPDATE Photo SET Path = $path, AlbumPath = $album, FileName = $name, Kind = $kind, IsRaw = $raw, Size = $size, Modified = $modified, TakenDate = $taken,
+                    Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f, ExposureTime = $exposure, Iso = $iso,
+                    FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title,
+                    Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar,
+                    RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2
+                WHERE Id = $id
                 """;
-            var parameters = new[] { "$path", "$album", "$name", "$kind", "$raw", "$size", "$modified", "$taken", "$width", "$height", "$make", "$model", "$lens",
-                "$f", "$exposure", "$iso", "$focal", "$lat", "$lon", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright",
-                "$develop", "$stamp", "$sidecar", "$remote", "$search", "$now" }
-                .ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
-            foreach (var (photo, develop, sidecarModified) in photos)
-            {
-                void Set(string name, object? value) => parameters[name].Value = value ?? DBNull.Value;
-                Set("$path", photo.Path);
-                Set("$album", photo.AlbumPath);
-                Set("$name", photo.FileName);
-                Set("$kind", (int)photo.Kind);
-                Set("$raw", photo.IsRaw ? 1 : 0);
-                Set("$size", photo.Size);
-                Set("$modified", photo.Modified.ToUnixTimeMilliseconds());
-                Set("$taken", FormatTaken(photo.TakenDate));
-                Set("$width", photo.Width);
-                Set("$height", photo.Height);
-                Set("$make", photo.CameraMake);
-                Set("$model", photo.CameraModel);
-                Set("$lens", photo.LensModel);
-                Set("$f", photo.FNumber);
-                Set("$exposure", photo.ExposureTime);
-                Set("$iso", photo.Iso);
-                Set("$focal", photo.FocalLength);
-                Set("$lat", photo.Latitude);
-                Set("$lon", photo.Longitude);
-                SetMarks(parameters, photo.Marks);
-                Set("$develop", DevelopJson(develop));
-                Set("$stamp", develop.Stamp());
-                Set("$sidecar", sidecarModified);
-                Set("$remote", photo.RemoteId);
-                Set("$search", SearchTextOf(photo));
-                Set("$now", Now());
-                command.ExecuteNonQuery();
-            }
-
+            var parameters = PhotoParameters(command);
+            command.Parameters.AddWithValue("$id", id);
+            SetPhoto(parameters, answer.Photo, answer.Develop, answer.SidecarModified);
+            command.ExecuteNonQuery();
             transaction.Commit();
+            return true;
         }
+    }
+
+    /// <summary>Adds or replaces photos (by path) within a transaction that is open.</summary>
+    private void UpsertIn(SqliteTransaction transaction, IEnumerable<(PhotoRecord Photo, DevelopSettings Develop, long SidecarModified)> photos)
+    {
+        using var command = _connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = """
+            INSERT INTO Photo (Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber,
+                ExposureTime, Iso, FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp,
+                SidecarModified, RemoteId, SearchText, ChangeDate, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState)
+            VALUES ($path, $album, $name, $kind, $raw, $size, $modified, $taken, $width, $height, $make, $model, $lens, $f, $exposure, $iso, $focal, $lat, $lon,
+                $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $remote, $search, $now, $now, 1, $now, 1, 1)
+            ON CONFLICT (Path) DO UPDATE SET AlbumPath = $album, FileName = $name, Kind = $kind, IsRaw = $raw, Size = $size, Modified = $modified,
+                TakenDate = $taken, Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f,
+                ExposureTime = $exposure, Iso = $iso, FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label,
+                Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp,
+                SidecarModified = $sidecar, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2
+            """;
+        var parameters = PhotoParameters(command);
+        foreach (var (photo, develop, sidecarModified) in photos)
+        {
+            SetPhoto(parameters, photo, develop, sidecarModified);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>The parameters of a photo's columns (<see cref="SetPhoto"/> fills them).</summary>
+    private static Dictionary<string, SqliteParameter> PhotoParameters(SqliteCommand command) =>
+        new[] { "$path", "$album", "$name", "$kind", "$raw", "$size", "$modified", "$taken", "$width", "$height", "$make", "$model", "$lens",
+            "$f", "$exposure", "$iso", "$focal", "$lat", "$lon", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright",
+            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$now" }
+            .ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
+
+    private static void SetPhoto(Dictionary<string, SqliteParameter> parameters, PhotoRecord photo, DevelopSettings develop, long sidecarModified)
+    {
+        void Set(string name, object? value) => parameters[name].Value = value ?? DBNull.Value;
+        Set("$path", photo.Path);
+        Set("$album", photo.AlbumPath);
+        Set("$name", photo.FileName);
+        Set("$kind", (int)photo.Kind);
+        Set("$raw", photo.IsRaw ? 1 : 0);
+        Set("$size", photo.Size);
+        Set("$modified", photo.Modified.ToUnixTimeMilliseconds());
+        Set("$taken", FormatTaken(photo.TakenDate));
+        Set("$width", photo.Width);
+        Set("$height", photo.Height);
+        Set("$make", photo.CameraMake);
+        Set("$model", photo.CameraModel);
+        Set("$lens", photo.LensModel);
+        Set("$f", photo.FNumber);
+        Set("$exposure", photo.ExposureTime);
+        Set("$iso", photo.Iso);
+        Set("$focal", photo.FocalLength);
+        Set("$lat", photo.Latitude);
+        Set("$lon", photo.Longitude);
+        SetMarks(parameters, photo.Marks);
+        Set("$develop", DevelopJson(develop));
+        Set("$stamp", develop.Stamp());
+        Set("$sidecar", sidecarModified);
+        Set("$remote", photo.RemoteId);
+        Set("$search", SearchTextOf(photo));
+        Set("$now", Now());
     }
 
     /// <summary>The marks and the development of photos changed (by this computer, another one or another program).</summary>
@@ -737,6 +922,7 @@ internal sealed class CatalogStore : IDisposable
             );
             CREATE INDEX IF NOT EXISTS IX_Photo_Album ON Photo (AlbumPath);
             CREATE INDEX IF NOT EXISTS IX_Photo_Taken ON Photo (TakenDate);
+            CREATE INDEX IF NOT EXISTS IX_Photo_Remote ON Photo (RemoteId);
             CREATE TABLE IF NOT EXISTS Folder (
                 Id INTEGER PRIMARY KEY AUTOINCREMENT,
                 Path TEXT NOT NULL UNIQUE COLLATE NOCASE,

@@ -26,6 +26,11 @@ public sealed class WindowTests : IDisposable
     /// <summary>The assistant's answer in the tests: warmer.</summary>
     private const string Warmer = "{\"changes\": {\"Temperature\": 30}, \"note\": \"Wärmer.\"}";
 
+    /// <summary>What Lightroom keeps in a sidecar of MatPhoto beyond the reading of an older MatPhoto (<see cref="OlderReading"/>).</summary>
+    private static readonly DevelopSettings Lightroom = new() { Exposure = 0.5, Texture = 30, ShadowHue = 210, ShadowSaturation = 25, NoiseReduction = 20 };
+
+    private static readonly DevelopSettings OlderReading = new() { Exposure = 0.5 };
+
     private readonly TestData _data = new();
 
     public void Dispose() => _data.Dispose();
@@ -1625,6 +1630,80 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task A_copy_in_matphoto_of_a_development_it_cannot_read_copies_nothing_and_the_paste_says_so()
+    {
+        var server = await OpenMatPhotoAsync();
+        server.Stale("1", Lightroom, OlderReading);
+        server.Stale("2", Lightroom, OlderReading);
+        await LibraryService.ScanAsync();
+        var window = await TestData.WindowAsync();
+        window.ShowPhotos(PhotoScope.All);
+        var photos = window.PhotosPage;
+        var grid = photos.Grid;
+        await TestData.UntilAsync(() => grid.Photos.Count == 3, "3 photos in the grid");
+        var (source, target) = (grid.Photos.First(each => each.RemoteId == "1"), grid.Photos.First(each => each.RemoteId == "2"));
+
+        // the index of photo 2 knows Lightroom's values (a star read its sidecar); MatPhoto cannot read photo 1's sidecar now
+        await CatalogService.SetRatingAsync([target.Id], 3);
+        server.CannotRead("1");
+        grid.Select(source.Id);
+        photos.CopyDevelop();
+        await TestData.UntilAsync(() => photos.Message?.Contains("kann MatPhoto gerade nicht lesen", StringComparison.Ordinal) == true, "the copy refused");
+        Assert.False(photos.HasCopiedDevelop);
+
+        grid.Select(target.Id);
+        await photos.PasteDevelopAsync();
+        Assert.Contains("Nichts eingefügt", photos.Message);
+        Assert.Equal((30.0, 210.0), (server.Sidecar("2").Texture, server.Sidecar("2").ShadowHue));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_photo_view_opens_a_development_matphoto_cannot_read_says_so_and_makes_no_preset_of_it_until_matphoto_reads_it()
+    {
+        var server = await OpenMatPhotoAsync();
+        server.Stale("1", Lightroom, OlderReading);
+        server.CannotRead("1");
+        await LibraryService.ScanAsync();
+        var window = await TestData.WindowAsync();
+        window.ShowPhotos(PhotoScope.All);
+        var grid = window.PhotosPage.Grid;
+        await TestData.UntilAsync(() => grid.Photos.Count == 3, "3 photos in the grid");
+        var photo = grid.Photos.First(each => each.RemoteId == "1");
+        window.ShowDevelop(photo.Id, grid.Photos);
+        var page = window.DevelopPage;
+        await page.Showing;
+        await page.Rendering;
+        await TestData.SettleAsync();
+
+        // the photo shows what MatPhoto has; the view says it may be incomplete and makes no preset of it
+        Assert.Equal(photo.Id, page.Photo?.Id);
+        Assert.Equal(OlderReading, page.Settings);
+        Assert.Contains("unvollständig", page.Feedback);
+        Assert.False(page.SavePresetButton.IsEnabled);
+
+        // MatPhoto reads it again: the view takes the whole development (nothing was changed yet) and the preset works again
+        server.CannotRead("1", cannot: false);
+        await LibraryService.ScanAsync();
+        await TestData.UntilAsync(() => page.SavePresetButton.IsEnabled, "the preset possible again");
+        Assert.Equal(Lightroom, page.Settings);
+        Assert.Null(page.Feedback);
+
+        // another photo opened from the index while MatPhoto cannot be reached: the same
+        server.IsDown = true;
+        await Assert.ThrowsAsync<BusinessException>(() => LibraryService.ScanAsync());
+        var other = grid.Photos.First(each => each.RemoteId == "3");
+        window.ShowDevelop(other.Id, grid.Photos);
+        await TestData.UntilAsync(() => page.Photo?.Id == other.Id, "the other photo in the view");
+        await page.Showing;
+        Assert.Contains("nicht erreichbar", page.Feedback);
+        Assert.False(page.SavePresetButton.IsEnabled);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Turning_shows_arrows_of_its_own_and_never_the_arrow_of_resetting()
     {
         await _data.OpenSamplesAsync();
@@ -1686,6 +1765,25 @@ public sealed class WindowTests : IDisposable
     }
 
     /// <summary>Opens a photo of the grid in the photo view and waits until it is developed.</summary>
+    /// <summary>The library "Familie" of a MatPhoto (<see cref="FakeMatPhoto"/>: three photos), open and read.</summary>
+    private static async Task<FakeMatPhoto> OpenMatPhotoAsync()
+    {
+        var server = new FakeMatPhoto();
+        Core.Sources.MatPhotoClient.HandlerFactory = () => server;
+        var library = LibraryService.Save(new LibraryInput
+        {
+            Name = "Familie",
+            Kind = LibraryKind.MatPhoto,
+            ServerUrl = "https://photo.example.com",
+            RemoteLibraryId = FakeMatPhoto.LibraryId,
+            AccountName = "anna@example.com",
+            Token = FakeMatPhoto.Token,
+        });
+        await LibraryService.OpenAsync(library.Id);
+        await LibraryService.ScanAsync();
+        return server;
+    }
+
     private static async Task<DevelopPage> OpenPhotoAsync(MainWindow window, string fileName)
     {
         var grid = window.PhotosPage.Grid;

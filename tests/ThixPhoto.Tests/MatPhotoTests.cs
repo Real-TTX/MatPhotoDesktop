@@ -86,6 +86,41 @@ public sealed class MatPhotoTests : IDisposable
     }
 
     [Fact]
+    public async Task A_photo_that_takes_the_path_another_one_leaves_in_the_same_feed_keeps_its_id_and_leaves_no_second_row()
+    {
+        // photo 2 sorts before photo 1 (taken later): it takes photo 1's path, which photo 1 leaves in the same feed
+        await OpenAsync();
+        var (leaving, taking) = (TestData.Photo("IMG_2041.JPG"), TestData.Photo("IMG_2047.JPG"));
+        _server.MoveFromElsewhere("1", "2025/2025.05.03 Wanderung im Harz");
+        _server.MoveFromElsewhere("2", "2024/2024.07.14 Sommer am See", "IMG_2041.JPG");
+        Assert.True(await LibraryService.PollAsync());
+
+        var photos = CatalogService.Query(new PhotoQuery()).Items;
+        Assert.Equal(3, photos.Count);
+        Assert.Equal(["1", "2", "3"], photos.Select(photo => photo.RemoteId).Order());
+        Assert.Equal(("1", "2025/2025.05.03 Wanderung im Harz/IMG_2041.JPG"), (CatalogService.Find(leaving.Id)?.RemoteId, CatalogService.Find(leaving.Id)?.Path));
+        Assert.Equal(("2", "2024/2024.07.14 Sommer am See/IMG_2041.JPG"), (CatalogService.Find(taking.Id)?.RemoteId, CatalogService.Find(taking.Id)?.Path));
+        Assert.DoesNotContain(photos, photo => photo.FileName == "IMG_2047.JPG");
+    }
+
+    [Fact]
+    public async Task Photos_that_swap_their_paths_keep_their_ids()
+    {
+        // the photo view holds a local id: after the swap it still means the same photo, and a change goes to that photo on the server
+        await OpenAsync();
+        var (first, second) = (TestData.Photo("IMG_2041.JPG"), TestData.Photo("IMG_2047.JPG"));
+        _server.MoveFromElsewhere("1", "2024/2024.07.14 Sommer am See", "IMG_2047.JPG");
+        _server.MoveFromElsewhere("2", "2024/2024.07.14 Sommer am See", "IMG_2041.JPG");
+        Assert.True(await LibraryService.PollAsync());
+
+        Assert.Equal(("1", "IMG_2047.JPG", 4), (CatalogService.Find(first.Id)?.RemoteId, CatalogService.Find(first.Id)?.FileName, CatalogService.Find(first.Id)?.Marks.Rating));
+        Assert.Equal(("2", "IMG_2041.JPG", 5), (CatalogService.Find(second.Id)?.RemoteId, CatalogService.Find(second.Id)?.FileName, CatalogService.Find(second.Id)?.Marks.Rating));
+        Assert.Equal(3, CatalogService.Count(PhotoScope.All));
+        await CatalogService.SetRatingAsync([first.Id], 1);
+        Assert.Equal((1, 5), (_server.Media("1").Marks!.Rating, _server.Media("2").Marks!.Rating));
+    }
+
+    [Fact]
     public async Task Thumbnails_come_from_the_server_and_photos_move_and_go_to_its_trash()
     {
         await OpenAsync();

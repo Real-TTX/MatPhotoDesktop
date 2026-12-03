@@ -114,6 +114,7 @@ internal sealed class TestData : IDisposable
         ThumbnailService.ClearMemory();
         Controls.PhotoImages.Clear();
         CloudClient.HandlerForTests = null;
+        Core.Sources.MatPhotoClient.HandlerFactory = () => null;
         AccessPolicy.UsePolicyReaderForTests(null);
         AutostartService.UseInMemoryEntry(null);
         TokenStore.UseMemoryForTests(false);

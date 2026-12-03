@@ -453,12 +453,12 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     public Task<string> GetOriginalAsync(PhotoRecord photo, CancellationToken cancellationToken) =>
         Task.FromResult(LibraryLayout.ToLocal(RootOrThrow, photo.Path));
 
-    public Task<byte[]?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken) => Task.FromResult<byte[]?>(null);
+    public Task<ServerPicture?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken) => Task.FromResult<ServerPicture?>(null);
 
     public Task<SidecarContent> ReadMarksAsync(PhotoRecord photo, CancellationToken cancellationToken) => Task.Run(() =>
         ReadSidecar(LibraryLayout.ToLocal(RootOrThrow, photo.Path), photo.FileName) ?? new SidecarContent(photo.Marks, DevelopSettings.Default), cancellationToken);
 
-    public Task<bool> RefreshAsync(CatalogStore store, PhotoRecord photo, CancellationToken cancellationToken) => Task.FromResult(false);
+    public Task<PhotoAnswer?> RefreshAsync(CatalogStore store, PhotoRecord photo, CancellationToken cancellationToken) => Task.FromResult<PhotoAnswer?>(null);
 
     public Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
         IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopEdit? Develop)> changes, CancellationToken cancellationToken) => Task.Run(() =>

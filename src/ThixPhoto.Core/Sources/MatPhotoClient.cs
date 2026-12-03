@@ -81,6 +81,12 @@ public sealed record MatPhotoMediaDto
     /// <summary>The development with the names of <see cref="DevelopSettings"/>; null: none.</summary>
     public DevelopSettings? Develop { get; init; }
 
+    /// <summary>
+    /// False: MatPhoto could not read the development of the photo – <see cref="Develop"/> is a reading of an older MatPhoto it could not refresh, or the sidecar
+    /// cannot be read at all; nothing is copied from it. Null: a MatPhoto that does not tell it yet (taken as read).
+    /// </summary>
+    public bool? DevelopRead { get; init; }
+
     /// <summary>Changes with every change of the file, the marks or the development (If-Match of a change).</summary>
     public string Version { get; init; } = "";
 
@@ -108,6 +114,9 @@ public sealed record MatPhotoCollectionDto(string Id, string Name, string Descri
 internal sealed class MatPhotoClient : IDisposable
 {
     public const string ClientId = "thixphoto";
+
+    /// <summary>The header of a picture that tells what it is (<c>undeveloped</c>: not the developed picture <c>pictureVersion</c> names).</summary>
+    public const string PictureHeader = "X-MatPhoto-Picture";
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
     {
@@ -191,12 +200,27 @@ internal sealed class MatPhotoClient : IDisposable
     public Task<IReadOnlyList<MatPhotoAlbumDto>> GetAlbumsAsync(string library, CancellationToken cancellationToken) =>
         SendAsync<IReadOnlyList<MatPhotoAlbumDto>>(HttpMethod.Get, $"libraries/{Esc(library)}/albums", null, cancellationToken);
 
-    /// <summary>The bytes of a photo: <c>thumb</c>, <c>preview</c> (both developed by the server) or <c>original</c>.</summary>
+    /// <summary>The bytes of a photo: <c>thumb</c>, <c>preview</c> (both developed by the server, see <see cref="GetPictureAsync"/>) or <c>original</c>.</summary>
     public async Task<byte[]> GetFileAsync(string library, string mediaId, string kind, CancellationToken cancellationToken)
     {
-        using var response = await _http.GetAsync($"libraries/{Esc(library)}/media/{Esc(mediaId)}/{kind}", cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"libraries/{Esc(library)}/media/{Esc(mediaId)}/{kind}");
+        using var response = await SendRequestAsync(request, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
         return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+    }
+
+    /// <summary>
+    /// The thumbnail (<c>thumb</c>) or preview (<c>preview</c>) the server developed – or the undeveloped picture it sent in its place because it could not
+    /// develop the photo now (<c>X-MatPhoto-Picture: undeveloped</c>, or an answer it says not to keep: <c>Cache-Control: no-store</c>).
+    /// </summary>
+    public async Task<ServerPicture> GetPictureAsync(string library, string mediaId, string kind, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"libraries/{Esc(library)}/media/{Esc(mediaId)}/{kind}");
+        using var response = await SendRequestAsync(request, cancellationToken);
+        await EnsureSuccessAsync(response, cancellationToken);
+        var undeveloped = (response.Headers.TryGetValues(PictureHeader, out var values) && values.Any(value => value.Trim().Equals("undeveloped", StringComparison.OrdinalIgnoreCase)))
+            || response.Headers.CacheControl?.NoStore == true;
+        return new ServerPicture(await response.Content.ReadAsByteArrayAsync(cancellationToken), undeveloped);
     }
 
     public Task<MatPhotoMediaDto> PutMarksAsync(string library, string mediaId, PhotoMarks marks, CancellationToken cancellationToken) =>

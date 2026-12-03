@@ -6,9 +6,15 @@ using ThixPhoto.Core.Models;
 namespace ThixPhoto.Core.Business;
 
 /// <summary>
+/// A picture of a photo as JPEG. <see cref="IsStandIn"/>: not the picture its version names – MatPhoto could not develop the photo now and sent it undeveloped –,
+/// so it is shown but kept nowhere (no cache on disk, none in memory) and asked for again next time.
+/// </summary>
+public sealed record PhotoPicture(byte[] Jpeg, bool IsStandIn);
+
+/// <summary>
 /// Thumbnails for the grid and previews for the loupe: developed with the photo's settings, kept in the cache (the library's own for thumbnails, so other
 /// computers find them; this computer's for the large previews). A MatPhoto library takes the pictures its server made, kept per version of the server's
-/// pictures (<see cref="PhotoRecord.PictureVersion"/>: a mark keeps them).
+/// pictures (<see cref="PhotoRecord.PictureVersion"/>: a mark keeps them) – but never an undeveloped picture the server sent in place of the developed one.
 /// </summary>
 public static class ThumbnailService
 {
@@ -27,12 +33,16 @@ public static class ThumbnailService
     private static (string Key, SKBitmap Bitmap)? _full;
 
     /// <summary>The thumbnail of a photo as JPEG (null: a video of a folder library, or a file that cannot be read).</summary>
-    public static Task<byte[]?> GetThumbnailAsync(PhotoRecord photo, CancellationToken cancellationToken = default) =>
+    public static async Task<byte[]?> GetThumbnailAsync(PhotoRecord photo, CancellationToken cancellationToken = default) =>
+        (await GetThumbnailPictureAsync(photo, cancellationToken))?.Jpeg;
+
+    /// <summary>The thumbnail of a photo and whether it is a stand-in nothing may keep (<see cref="PhotoPicture.IsStandIn"/>).</summary>
+    public static Task<PhotoPicture?> GetThumbnailPictureAsync(PhotoRecord photo, CancellationToken cancellationToken = default) =>
         GetAsync(photo, ThumbnailCache.ThumbnailEdge, shared: true, cancellationToken);
 
     /// <summary>The developed preview of a photo for the loupe (long edge <see cref="ThumbnailCache.PreviewEdge"/>) as JPEG.</summary>
-    public static Task<byte[]?> GetPreviewAsync(PhotoRecord photo, CancellationToken cancellationToken = default) =>
-        GetAsync(photo, ThumbnailCache.PreviewEdge, shared: false, cancellationToken);
+    public static async Task<byte[]?> GetPreviewAsync(PhotoRecord photo, CancellationToken cancellationToken = default) =>
+        (await GetAsync(photo, ThumbnailCache.PreviewEdge, shared: false, cancellationToken))?.Jpeg;
 
     /// <summary>
     /// The photo as it is, without development, at the size of the develop view (kept in memory for the last few photos: moving a slider develops this
@@ -125,7 +135,7 @@ public static class ThumbnailService
         }
     }
 
-    private static async Task<byte[]?> GetAsync(PhotoRecord photo, int edge, bool shared, CancellationToken cancellationToken)
+    private static async Task<PhotoPicture?> GetAsync(PhotoRecord photo, int edge, bool shared, CancellationToken cancellationToken)
     {
         var session = LibraryService.Session;
         if (session is null)
@@ -137,7 +147,7 @@ public static class ThumbnailService
         var key = KeyOf(photo, edge, shared);
         if (ThumbnailCache.Read(cache, key) is { } cached)
         {
-            return cached;
+            return new PhotoPicture(cached, IsStandIn: false);
         }
 
         await Gate.WaitAsync(cancellationToken);
@@ -145,11 +155,21 @@ public static class ThumbnailService
         {
             if (ThumbnailCache.Read(cache, key) is { } made)
             {
-                return made;
+                return new PhotoPicture(made, IsStandIn: false);
             }
 
-            var bytes = await session.Source.GetServerPreviewAsync(photo, thumbnail: shared, cancellationToken);
-            if (bytes is null)
+            byte[] bytes;
+            if (await session.Source.GetServerPreviewAsync(photo, thumbnail: shared, cancellationToken) is { } server)
+            {
+                if (server.IsUndeveloped)
+                {
+                    // the server could not develop the photo now: its picture without the development is shown, not kept under the version of the developed one
+                    return new PhotoPicture(server.Jpeg, IsStandIn: true);
+                }
+
+                bytes = server.Jpeg;
+            }
+            else
             {
                 if (photo.Kind == MediaKind.Video)
                 {
@@ -167,7 +187,7 @@ public static class ThumbnailService
                 TrimPreviews(cache);
             }
 
-            return bytes;
+            return new PhotoPicture(bytes, IsStandIn: false);
         }
         catch (Exception ex) when (ex is ImageDecodeException or IOException or UnauthorizedAccessException or Platform.StorageException)
         {

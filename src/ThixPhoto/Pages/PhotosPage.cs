@@ -189,7 +189,7 @@ public sealed class PhotosPage : UserControl
     /// <summary>What the frame says above the photos (null: nothing).</summary>
     internal string? Message => _frame.Message.IsVisible ? _frame.Message.Text : null;
 
-    /// <summary>Reads the development of a photo for "Entwicklung kopieren" in place of <see cref="DevelopService.GetAsync"/> (tests: a read that waits or fails).</summary>
+    /// <summary>Reads the development of a photo for "Entwicklung kopieren" in place of <see cref="DevelopService.GetToCopyAsync"/> (tests: a read that waits or fails).</summary>
     internal static Func<long, Task<DevelopSettings>>? ReadDevelopForTests { get; set; }
 
     /// <summary>Shows a view of the library (the filters stay, the search starts empty).</summary>
@@ -562,8 +562,9 @@ public sealed class PhotosPage : UserControl
     }
 
     /// <summary>
-    /// The development of the photo as its file (or MatPhoto) has it, or why it cannot be read; it becomes the copied one only while no newer copy was asked for
-    /// – one that cannot be read leaves nothing copied, so no paste takes an older copy instead.
+    /// The development of the photo as its file (or MatPhoto) has it, or why it cannot be read or copied; it becomes the copied one only while no newer copy was
+    /// asked for – one that cannot be read leaves nothing copied, so no paste takes an older copy instead. MatPhoto must confirm it: a MatPhoto that cannot be
+    /// reached, or that cannot read the photo's development now, copies nothing (<see cref="DevelopService.GetToCopyAsync"/>).
     /// </summary>
     private async Task<(DevelopSettings? Settings, string? Failure)> CopyDevelopAsync(PhotoRecord photo, int version)
     {
@@ -571,18 +572,20 @@ public sealed class PhotosPage : UserControl
         try
         {
             // the file's development (the index may not know all of it yet after an update)
-            copied = await (ReadDevelopForTests?.Invoke(photo.Id) ?? DevelopService.GetAsync(photo.Id));
+            copied = await (ReadDevelopForTests?.Invoke(photo.Id) ?? DevelopService.GetToCopyAsync(photo.Id));
         }
         catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException)
         {
+            // why nothing was copied: a refusal says it in its own words, an error of the place after what failed
+            var failure = exception is BusinessException ? exception.Message : $"Die Entwicklung konnte nicht gelesen werden: {exception.Message}";
             if (version == _copyVersion)
             {
                 _copied = null;
-                ShowMessage($"Die Entwicklung konnte nicht gelesen werden: {exception.Message}", InfoSeverity.Error);
+                ShowMessage(failure, InfoSeverity.Error);
                 _panel.Show(_grid.SelectedPhotos, _grid.Current);
             }
 
-            return (null, exception.Message);
+            return (null, failure);
         }
 
         if (version == _copyVersion)
@@ -619,7 +622,7 @@ public sealed class PhotosPage : UserControl
         var (copied, failure) = await copying;
         if (failure is not null)
         {
-            ShowMessage($"Nichts eingefügt – die kopierte Entwicklung konnte nicht gelesen werden: {failure}", InfoSeverity.Error);
+            ShowMessage($"Nichts eingefügt. {failure}", InfoSeverity.Error);
             return;
         }
 

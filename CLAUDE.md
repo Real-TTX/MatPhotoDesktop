@@ -29,7 +29,10 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   - `tests/ThixPhoto.Tests` (no UI): the format (`FormatTests`: album names, XMP round trip incl. foreign properties and Adobe-named
     sidecars, journals, media types), folder libraries (`LibraryTests`: read, search, marks into XMP + journal, **two computers on one
     share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, import, export, policies), the develop
-    engine (`DevelopTests`), MatPhoto against `FakeMatPhoto` (`MatPhotoTests`), ThixCloud against `FakeCloud` (`CloudSyncTests`),
+    engine (`DevelopTests`), MatPhoto against `FakeMatPhoto` (`MatPhotoTests`: also photos of one change feed that swap paths or take the
+    path another one leaves; `Round4CoreTests`: `developRead` false and an unreachable MatPhoto copy nothing, the answer for one photo moves
+    a moved photo and never brings back one moved or trashed while it was under way, an undeveloped stand-in picture is never kept; the fake
+    speaks `developRead`, `X-MatPhoto-Picture: undeveloped`, holds a single-photo GET and can be down), ThixCloud against `FakeCloud` (`CloudSyncTests`),
     the AI against `FakeAi` (`AiTests`: OpenAI API with a chat that answers per album and concept vectors – the UI tests link it too;
     `RealAiTests` only with `THIXPHOTO_REAL_AI=http://localhost:11434/v1`: a real model describes the samples, a report shows the
     similarities of nine searches – run it after changing the prompt, the embedding prefixes or the cut),
@@ -47,7 +50,9 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     display scaling, an upright ratio on a panorama, Strg+← → turning in the grid; the saves one after the other – an undo while a save runs is
     written after it, a late save never lands on the next photo –, a full size that fails while newer settings wait, a saved narrow strip of a
     panorama taken again unchanged, the open library chosen again keeping the view, a paste right after a copy, a paste after a copy that could not
-    read the development (nothing pasted, and it says so), turning with icons of its own),
+    read the development (nothing pasted, and it says so), turning with icons of its own; in a MatPhoto library (`FakeMatPhoto`, linked from the
+    core tests) a copy of a development MatPhoto cannot read (nothing copied, the paste says so) and the photo view of one (a note, no preset
+    until MatPhoto read it; the same while MatPhoto cannot be reached)),
     every page light/dark).
   `THIXPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
   changing the engine or a look.
@@ -102,7 +107,11 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        change (DevelopEdit) goes onto the development MatPhoto has: only what changed plus what is not at its default;
                        when MatPhoto answers none, every setting as the view shows it (DevelopEdit.Shown) but Lightroom's colour noise
                        reduction; the server's pictures are kept per the version of its pictures, `pictureVersion` → PhotoRecord.PictureVersion,
-                       which a mark leaves as it is; RefreshAsync: `GET …/media/{id}` puts one photo as MatPhoto has it now into the index)
+                       which a mark leaves as it is – an undeveloped stand-in (`X-MatPhoto-Picture: undeveloped`, ServerPicture.IsUndeveloped)
+                       is kept nowhere; RefreshAsync: `GET …/media/{id}` → PhotoAnswer (the development, `developRead`), put into the index only
+                       onto the row still where it was asked (CatalogStore.PutAnswer: never brings back a photo that moved or left meanwhile; a
+                       photo MatPhoto moved moves with its row); PollChangesAsync: CatalogStore.ApplyRemoteChanges moves rows by RemoteId in two
+                       steps (swaps and chains keep every id, no second row))
   Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state), CatalogStore (index.db per library: the index –
                        a cache, rebuilt from the files; also the vectors of the search by meaning), AppPaths, AppInfo, SettingsStore,
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
@@ -117,7 +126,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        speichern": a developed JPEG beside the original), DevelopService.RenderFullAsync (100 % zoom), DevelopService.GetAsync (the
                        development the library has: the sidecar's while the index is outdated – ChangeAsync and the exports start from
                        it too; the sidecars read again then do not count as a change: CatalogStore.UpdateReadAgain; a MatPhoto library is asked
-                       for the photo first, so "Entwicklung kopieren" and the photo view never start from a reading the server replaced),
+                       for the photo first, so "Entwicklung kopieren" and the photo view never start from a reading the server replaced;
+                       GetToCopyAsync for the copy: a BusinessException while MatPhoto is offline or answers `developRead` false; ReadAsync for
+                       the photo view: DevelopReading with a Doubt when the library cannot confirm it – the index stands in, no preset of it),
                        ThumbnailService.TrimThumbnails (after a scan: this computer's thumbnail cache loses what no photo shows any more; the
                        library's own cache on a share is never trimmed), DevelopService.SaveAsync
                        (with `from`, the settings the view started from: only what the view changed goes on what the library has),
@@ -138,7 +149,10 @@ src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, t
                        photo; a switch of the library through the window takes the view away, choosing the open one changes nothing; cropping is modal and keeps frame and
                        straightening apart until "Fertig"; PhotoStage.Show takes a picture together with its size, so nothing is stretched – a
                        shape within the rounding of a preview to whole pixels counts as the same, and the before picture shows only in the
-                       shape of the photo on the stage; DevelopForTests/DevelopFullForTests: a develop that waits or fails in the UI tests;
+                       shape of the photo on the stage; a development the library could not confirm (DevelopReading.Doubt) shows a note and
+                       leaves "Als Vorgabe speichern" off until a read after a change of the library or its status confirms it (ConfirmAsync:
+                       taken when nothing waits to be saved and the view changed nothing, or it is what the view shows);
+                       DevelopForTests/DevelopFullForTests: a develop that waits or fails in the UI tests;
                        PhotosPage.ReadDevelopForTests: the read of "Entwicklung kopieren", which a paste waits for);
                        Dialogs/ (ChooseDialog, ExportDialog, ConfirmDialog, FolderPicker), Tray/, Setup/, SelfTest, Snapshot
 tests/                 ThixPhoto.Tests, ThixPhoto.UiTests

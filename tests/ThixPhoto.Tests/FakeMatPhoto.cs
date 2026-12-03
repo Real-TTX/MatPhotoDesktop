@@ -11,8 +11,9 @@ namespace ThixPhoto.Tests;
 
 /// <summary>
 /// MatPhoto as ThixPhoto expects it (docs/MATPHOTO-API.md) in memory: the sign-in of a device with a code, one library with photos (one by one too), the
-/// change feed, marks and development, the version of the pictures, albums, moving, the trash and collections. A person "confirms" the code with
-/// <see cref="Approve"/>; another device changes a photo with <see cref="ChangeFromElsewhere"/>.
+/// change feed, marks and development, whether it could read a development (<c>developRead</c>), the version of the pictures and a picture it could not
+/// develop (<c>X-MatPhoto-Picture: undeveloped</c>), albums, moving, the trash and collections. A person "confirms" the code with <see cref="Approve"/>;
+/// another device changes a photo with <see cref="ChangeFromElsewhere"/>.
 /// </summary>
 internal sealed class FakeMatPhoto : HttpMessageHandler
 {
@@ -36,14 +37,22 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
     /// <summary>How often the server rendered each photo anew (its engine changed): part of the version of its pictures.</summary>
     private readonly Dictionary<string, int> _rendered = [];
+    /// <summary>The photos whose sidecar the server cannot read now: it answers what its record has, with <c>developRead</c> false.</summary>
+    private readonly HashSet<string> _unreadable = [];
+
+    /// <summary>The photos whose pictures the server cannot develop now: it sends them undeveloped, marked so.</summary>
+    private readonly HashSet<string> _undeveloped = [];
     private readonly bool _tellsPictureVersion;
+    private readonly bool _tellsDevelopRead;
     private bool _approved;
     private long _revision = 1;
 
     /// <param name="tellsPictureVersion">False: a MatPhoto older than <c>pictureVersion</c> in its answers.</param>
-    public FakeMatPhoto(bool tellsPictureVersion = true)
+    /// <param name="tellsDevelopRead">False: a MatPhoto older than <c>developRead</c> in its answers.</param>
+    public FakeMatPhoto(bool tellsPictureVersion = true, bool tellsDevelopRead = true)
     {
         _tellsPictureVersion = tellsPictureVersion;
+        _tellsDevelopRead = tellsDevelopRead;
         Add("1", "2024/2024.07.14 Sommer am See", "IMG_2041.JPG", new DateTime(2024, 7, 14, 10, 12, 5), 4);
         Add("2", "2024/2024.07.14 Sommer am See", "IMG_2047.JPG", new DateTime(2024, 7, 14, 12, 40, 31), 5);
         Add("3", "2025/2025.05.03 Wanderung im Harz", "P1050101.JPG", new DateTime(2025, 5, 3, 9, 1, 0), 0);
@@ -68,6 +77,18 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
     /// this status without JSON (404, or 401 from the sign-in of its pages).
     /// </summary>
     public HttpStatusCode? WithoutOnePhoto { get; set; }
+
+    /// <summary>
+    /// Not null: <c>GET …/media/{id}</c> takes its answer, says so (<see cref="OnePhotoTaken"/>), then waits for this before it sends it (something happens
+    /// while it is under way).
+    /// </summary>
+    public TaskCompletionSource? HoldOnePhoto { get; set; }
+
+    /// <summary>Set when a held <c>GET …/media/{id}</c> took its answer.</summary>
+    public TaskCompletionSource? OnePhotoTaken { get; set; }
+
+    /// <summary>True: the server cannot be reached (every request fails as a connection that cannot be made).</summary>
+    public bool IsDown { get; set; }
 
     public MatPhotoMediaDto Media(string id)
     {
@@ -101,6 +122,43 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
     public void Approve() => _approved = true;
 
+    /// <summary>
+    /// The server cannot read the sidecar of a photo now (a lock, an I/O error, no permission) – or can again: meanwhile its answers carry what its record has,
+    /// with <c>developRead</c> false, and a change of the photo fails.
+    /// </summary>
+    public void CannotRead(string id, bool cannot = true)
+    {
+        lock (_gate)
+        {
+            if (cannot)
+            {
+                _unreadable.Add(id);
+            }
+            else
+            {
+                _unreadable.Remove(id);
+            }
+
+            _media[id] = _media[id] with { DevelopRead = Told(id) };
+        }
+    }
+
+    /// <summary>The server cannot develop the pictures of a photo now (the original cannot be read): it sends them undeveloped, marked so – or can again.</summary>
+    public void CannotDevelop(string id, bool cannot = true)
+    {
+        lock (_gate)
+        {
+            if (cannot)
+            {
+                _undeveloped.Add(id);
+            }
+            else
+            {
+                _undeveloped.Remove(id);
+            }
+        }
+    }
+
     /// <summary>Another device of the same account rates a photo.</summary>
     public void ChangeFromElsewhere(string id, int rating)
     {
@@ -111,12 +169,13 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         }
     }
 
-    /// <summary>Another device moves a photo into another album (it keeps its id on the server).</summary>
-    public void MoveFromElsewhere(string id, string albumPath)
+    /// <summary>Another device moves a photo into another album, or renames it (it keeps its id on the server).</summary>
+    public void MoveFromElsewhere(string id, string albumPath, string? fileName = null)
     {
         lock (_gate)
         {
-            Store(_media[id] with { AlbumPath = albumPath, Version = Guid.NewGuid().ToString("N") });
+            var media = _media[id];
+            Store(media with { AlbumPath = albumPath, FileName = fileName ?? media.FileName, Version = Guid.NewGuid().ToString("N") });
         }
     }
 
@@ -142,6 +201,11 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
             Requests.Add($"{request.Method} {path}");
         }
 
+        if (IsDown)
+        {
+            throw new HttpRequestException("Es konnte keine Verbindung hergestellt werden.");
+        }
+
         if (parts[0] == "device")
         {
             return parts[1] == "start"
@@ -160,6 +224,19 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         }
 
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+        if (parts[2..] is ["media", var one] && request.Method == HttpMethod.Get)
+        {
+            // the answer is taken now; a hold sends it later (the photo may be moved or trashed meanwhile)
+            var answer = OnePhoto(one);
+            if (HoldOnePhoto is { } hold)
+            {
+                OnePhotoTaken?.TrySetResult();
+                await hold.Task.WaitAsync(cancellationToken);
+            }
+
+            return answer;
+        }
+
         lock (_gate)
         {
             switch (parts[2..])
@@ -174,30 +251,27 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                     return Ok(new MatPhotoChanges(items, deleted, [.. _albums], _revision, false));
                 }
 
-                case ["media", var id] when request.Method == HttpMethod.Get:
-                {
-                    if (WithoutOnePhoto is { } status)
-                    {
-                        return new HttpResponseMessage(status) { Content = new StringContent("<html><body>Error</body></html>", System.Text.Encoding.UTF8, "text/html") };
-                    }
-
-                    if (!_media.TryGetValue(id, out var media))
-                    {
-                        return new HttpResponseMessage(HttpStatusCode.NotFound);
-                    }
-
-                    // a record older than its sidecar: the sidecar is read first, and the record keeps what it says at once
-                    var read = Answer(_sidecars.GetValueOrDefault(id, DevelopSettings.Default));
-                    return Ok(media.Develop == read ? media : Store(media with { Develop = read, Version = Guid.NewGuid().ToString("N") }));
-                }
-
                 case ["albums"] when request.Method == HttpMethod.Get:
                     return Ok(_albums.Select(album => new MatPhotoAlbumDto(album, _media.Values.Count(media => media.AlbumPath == album))).ToList());
                 case ["albums"]:
                     _albums.Add(JsonDocument.Parse(body!).RootElement.GetProperty("path").GetString()!);
                     return Ok(new { });
+                case ["media", var id, "thumb" or "preview"] when _undeveloped.Contains(id):
+                {
+                    // the developed picture cannot be made now: the undeveloped one, which nobody may keep under the version of the developed one
+                    var picture = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Jpeg(_media[id].Width, _media[id].Height)) };
+                    picture.Headers.Add(MatPhotoClient.PictureHeader, "undeveloped");
+                    picture.Headers.CacheControl = new System.Net.Http.Headers.CacheControlHeaderValue { NoStore = true };
+                    return picture;
+                }
+
                 case ["media", var id, "thumb" or "preview" or "original"]:
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Jpeg(_media[id].Width, _media[id].Height)) };
+                case ["media", var id, "marks" or "develop"] when _unreadable.Contains(id):
+                    return new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                    {
+                        Content = JsonContent.Create(new { message = "Die XMP-Datei kann gerade nicht gelesen werden." }, options: Json),
+                    };
                 case ["media", var id, "marks"]:
                 {
                     var marks = JsonSerializer.Deserialize<MatPhotoMarksDto>(body!, Json)!;
@@ -288,6 +362,37 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
     }
 
     /// <summary>
+    /// <c>GET …/media/{id}</c>: a record older than its sidecar reads the sidecar first and keeps what it says at once – unless the sidecar cannot be read now,
+    /// then the record as it is, with <c>developRead</c> false.
+    /// </summary>
+    private HttpResponseMessage OnePhoto(string id)
+    {
+        lock (_gate)
+        {
+            if (WithoutOnePhoto is { } status)
+            {
+                return new HttpResponseMessage(status) { Content = new StringContent("<html><body>Error</body></html>", System.Text.Encoding.UTF8, "text/html") };
+            }
+
+            if (!_media.TryGetValue(id, out var media))
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            if (_unreadable.Contains(id))
+            {
+                return Ok(media);
+            }
+
+            var read = Answer(_sidecars.GetValueOrDefault(id, DevelopSettings.Default));
+            return Ok(media.Develop == read ? media : Store(media with { Develop = read, Version = Guid.NewGuid().ToString("N") }));
+        }
+    }
+
+    /// <summary>What the answers say of <c>developRead</c>: false while the sidecar cannot be read, nothing from a MatPhoto older than the field.</summary>
+    private bool? Told(string id) => _tellsDevelopRead ? !_unreadable.Contains(id) : null;
+
+    /// <summary>
     /// What MatPhoto keeps of a development in its record and answers: none for one that develops nothing – like ThixPhoto, a colour noise reduction up to
     /// Lightroom's 25 develops nothing (MatPhoto since it counts the zero line too).
     /// </summary>
@@ -328,6 +433,7 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         media = media with
         {
             PictureVersion = _tellsPictureVersion ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(picture)))[..16] : null,
+            DevelopRead = Told(media.Id),
         };
         _media[media.Id] = media;
         _changedAt[media.Id] = ++_revision;

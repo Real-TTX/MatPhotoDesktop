@@ -48,9 +48,9 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
 | `GET libraries` | `[{ "id", "name", "photoCount", "canWrite", "albumDateFormat": "yyyy.MM.dd" }]` |
 | `GET libraries/{lib}/media?limit=500&cursor=…` | `{ "items": [Media], "next": "<cursor or null>", "revision": 1234 }` (stable order) |
 | `GET libraries/{lib}/changes?since=<revision>` | `{ "items": [Media changed or moved], "deleted": ["<id>"], "albums": ["<path>"], "revision", "collectionsChanged": false }` |
-| `GET libraries/{lib}/media/{id}` | the Media as MatPhoto has it now: a record older than MatPhoto's reading of sidecars reads the sidecar first and keeps what it read |
+| `GET libraries/{lib}/media/{id}` | the Media as MatPhoto has it now: a record older than MatPhoto's reading of sidecars reads the sidecar first and keeps what it read; when that read fails, the record as it is with `developRead: false`. 404 for what the pages hide (a photo in the trash, the video part of a Live Photo) |
 | `GET libraries/{lib}/albums` | `[{ "path", "photoCount" }]` (also empty albums) |
-| `GET libraries/{lib}/media/{id}/thumb` | JPEG, long edge ≥ 480, **developed** |
+| `GET libraries/{lib}/media/{id}/thumb` | JPEG, long edge ≥ 480, **developed** (see below for a picture the server cannot develop now) |
 | `GET libraries/{lib}/media/{id}/preview` | JPEG, long edge ≥ 2048, **developed** |
 | `GET libraries/{lib}/media/{id}/original` | the original file (Range support welcome) |
 
@@ -76,6 +76,7 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
                "enhance": 0, "texture": 0, "sky": 0, "goldenHour": 0, "foliage": 0, "glow": 0, "shadowHue": 0, "shadowSaturation": 0,
                "highlightHue": 0, "highlightSaturation": 0, "toningBalance": 0, "grain": 0, "noiseReduction": 0, "colorNoiseReduction": 0,
                "rotation": 0, "flipHorizontal": false, "angle": 0, "cropLeft": 0, "cropTop": 0, "cropRight": 1, "cropBottom": 1 },
+  "developRead": true,
   "version": "a41c9e",
   "pictureVersion": "9f2c41d07a3b5e61"
 }
@@ -91,7 +92,19 @@ and whenever MatPhoto renders the thumbnails and previews of a photo anew (its e
 too. `pictureVersion` changes only when the thumbnails and previews change (the development, the engine, the file) – never with a mark:
 ThixPhoto keeps the server's thumbnails and previews per `pictureVersion` (a MatPhoto without it: per ThixPhoto's own stamp of the
 development, so a mark never fetches them again). Every change raises the library's `revision`; a
-moved photo keeps its `id` and appears in `changes.items` with its new `albumPath`.
+moved photo keeps its `id` and appears in `changes.items` with its new `albumPath`. ThixPhoto keeps a local id per photo (the grid and the
+photo view hold it): it moves the photos of one feed by `id` in two steps (every moving photo first to a place of its own, then to its
+path), so photos that swap their paths, or one that takes the path another one leaves, keep their ids and leave no second entry behind.
+
+`developRead` is `false` when MatPhoto could not read the photo's development: `develop` is then a reading of an older MatPhoto it could
+not refresh (the sidecar is locked, the storage fails, …) or the sidecar cannot be read at all (no permission). ThixPhoto copies nothing
+from such a photo ("Entwicklung kopieren" says why) – its Lightroom values may be missing, and a paste would write 0 over them on other
+photos; the photo view opens it with what MatPhoto has, says it may be incomplete and makes no preset of it until a later read is
+confirmed. A MatPhoto without the field counts as `true`.
+
+**A picture the server cannot develop now** (the original cannot be read at the moment): `thumb` and `preview` may answer the undeveloped
+picture in its place with the header `X-MatPhoto-Picture: undeveloped` and `Cache-Control: no-store`. It is not the picture
+`pictureVersion` names: ThixPhoto shows it, keeps it nowhere (neither on disk nor in memory) and asks for it again the next time.
 
 ## Changes
 
@@ -122,8 +135,11 @@ aktualisieren" – compared as MatPhoto keeps it (a development that develops no
 straightening are sent rounded to five decimals, as MatPhoto keeps them.
 
 "Entwicklung kopieren" and the photo view ask for the photo first (`GET …/media/{id}`) and keep the answer in the index, so a copy never
-starts from a reading MatPhoto has replaced since (after its update read the sidecars again). A MatPhoto without that call (404, or 401 from
-the sign-in of its pages) leaves them to the index.
+starts from a reading MatPhoto has replaced since (after its update read the sidecars again). The index takes the answer only onto the
+photo's entry while that is still where it was when ThixPhoto asked – a photo moved or trashed while the answer was under way never comes
+back –, and a photo MatPhoto had moved before the change feed told it moves with its entry. A copy needs MatPhoto's confirmation: while
+MatPhoto cannot be reached, or when it answers `developRead: false`, nothing is copied; the photo view then opens the photo from the
+index with a note and no preset of it. A MatPhoto without that call (404, or 401 from the sign-in of its pages) leaves them to the index.
 
 ## Collections
 
