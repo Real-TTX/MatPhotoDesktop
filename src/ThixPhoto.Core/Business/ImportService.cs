@@ -355,25 +355,31 @@ public static class ImportService
             return cached;
         }
 
+        // the slot is taken, used and given back on the thread pool, never through the caller's thread (as ThumbnailService: a continuation posted to a UI
+        // dispatcher that ended meanwhile never runs its finally, and the slot is gone for good)
+        return await Task.Run(() => MakeThumbnailAsync(item, key, cancellationToken), cancellationToken);
+    }
+
+    private static async Task<byte[]?> MakeThumbnailAsync(ImportItem item, string key, CancellationToken cancellationToken)
+    {
         await ThumbnailGate.WaitAsync(cancellationToken);
         try
         {
-            if (Thumbnails.TryGetValue(key, out cached))
+            if (Thumbnails.TryGetValue(key, out var cached))
             {
                 return cached;
             }
 
-            var jpeg = await Task.Run(() =>
+            byte[]? jpeg;
+            try
             {
-                try
-                {
-                    return ThumbnailService.Render(item.SourcePath, DevelopSettings.Default, ThumbnailEdge);
-                }
-                catch (Exception ex) when (ex is ImageDecodeException or IOException or UnauthorizedAccessException)
-                {
-                    return null;
-                }
-            }, cancellationToken);
+                jpeg = ThumbnailService.Render(item.SourcePath, DevelopSettings.Default, ThumbnailEdge);
+            }
+            catch (Exception ex) when (ex is ImageDecodeException or IOException or UnauthorizedAccessException)
+            {
+                jpeg = null;
+            }
+
             if (jpeg is not null)
             {
                 if (Thumbnails.Count >= MaxThumbnails)
