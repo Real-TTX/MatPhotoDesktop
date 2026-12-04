@@ -2241,6 +2241,12 @@ public sealed class WindowTests : IDisposable
     [AvaloniaFact]
     public async Task The_import_review_shows_thumbnails_and_places_and_puts_albums_where_the_person_chose()
     {
+        if (!Core.Imaging.MagickSupport.IsAvailable)
+        {
+            // without ImageMagick the samples have no EXIF: no dates, no places to suggest albums by (the core's [MagickFact] tests skip alike)
+            return;
+        }
+
         var library = Path.Combine(_data.Folder, "Neu");
         Directory.CreateDirectory(library);
         var created = LibraryService.Save(new LibraryInput { Name = "Neu", Kind = LibraryKind.Folder, FolderPath = library });
@@ -2269,12 +2275,9 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(5, page.GroupFields.Count);
         var firstStrip = page.GroupFields[0].Strip;
         Assert.All(firstStrip.Children.Take(4).Select(tile => tile.GetVisualDescendants().OfType<Image>().Single()), image => Assert.NotNull(image.Source));
-        if (Core.Imaging.MagickSupport.IsAvailable)
-        {
-            Assert.Equal("Hamburg", page.GroupFields[0].Title.Text);
-            Assert.True(Shows(page, "Hamburg"));
-            Assert.True(Shows(page, "Kein Ort in den Fotos (sie haben keine GPS-Position)"));
-        }
+        Assert.Equal("Hamburg", page.GroupFields[0].Title.Text);
+        Assert.True(Shows(page, "Hamburg"));
+        Assert.True(Shows(page, "Kein Ort in den Fotos (sie haben keine GPS-Position)"));
 
         // the new albums into "Reisen"; Christmas into "Reisen" itself (its name follows); the wedding not
         page.IntoBox.SelectedItem = page.IntoBox.Items.OfType<AlbumPlace>().Single(place => place.Path == trips);
