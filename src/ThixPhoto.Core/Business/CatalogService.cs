@@ -129,7 +129,11 @@ public static class CatalogService
     /// Changes the marks of photos: written into the library (sidecars, MatPhoto), then into the index. The development is not sent: it stays as the library
     /// has it (the index may know less of it).
     /// </summary>
-    public static async Task ChangeMarksAsync(IReadOnlyCollection<long> ids, Func<PhotoMarks, PhotoMarks> change, CancellationToken cancellationToken = default)
+    public static Task ChangeMarksAsync(IReadOnlyCollection<long> ids, Func<PhotoMarks, PhotoMarks> change, CancellationToken cancellationToken = default) =>
+        ChangeMarksOfEachAsync(ids, photo => change(photo.Marks), cancellationToken);
+
+    /// <summary>Changes the marks of photos, each by what is known of it (the people on it: <see cref="PeopleService"/>).</summary>
+    internal static async Task ChangeMarksOfEachAsync(IReadOnlyCollection<long> ids, Func<PhotoRecord, PhotoMarks> change, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
@@ -137,7 +141,7 @@ public static class CatalogService
         {
             var photos = await session.FindToChangeAsync(ids, cancellationToken);
             var changes = photos
-                .Select(photo => (Photo: photo, Marks: change(photo.Marks), Develop: (DevelopEdit?)null))
+                .Select(photo => (Photo: photo, Marks: change(photo), Develop: (DevelopEdit?)null))
                 .Where(item => !item.Marks.Equals(item.Photo.Marks))
                 .ToList();
             if (changes.Count == 0)

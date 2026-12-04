@@ -58,7 +58,14 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     the AI against `FakeAi` (`AiTests`: OpenAI API with a chat that answers per album and concept vectors – the UI tests link it too;
     `RealAiTests` only with `THIXPHOTO_REAL_AI=http://localhost:11434/v1`: a real model describes the samples, a report shows the
     similarities of nine searches – run it after changing the prompt, the embedding prefixes or the cut),
-    setup/autostart/updates (`PlatformTests`). No internet, no accounts.
+    setup/autostart/updates (`PlatformTests`), the faces (`FaceTests`: the port of MatPhoto's engine – the similarity onto the template, the grid of
+    YuNet, the boxes that overlap, the RGB order of the pixels – and of its grouping, a child joining the grown-up through the most alike face; with
+    `THIXPHOTO_FACE_MODELS=<folder with the two .onnx>` the real models load and find nothing on a picture without a face), people (`PeopleTests`, faces
+    from `FaceService.FindForTests`: grouped, a name into every sidecar as an MWG region with the centre and `stDim`, a journal line, another computer
+    without the recognition reading the names, "Nicht diese Person" into the sidecar and respected after the file changed, a new photo of a named person
+    named by itself, "Dieselbe Person wie" and a name another person has joining them, a face moved to a new name, forgetting; Lightroom's regions as
+    elements read and a pet region kept, a star leaving the regions; `MatPhotoPeopleTests`: the names of MatPhoto's `marks.faces` as people, a star
+    keeping them, naming refused). No internet, no accounts.
   - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
     view writing sliders, album form, albums inside albums ("Liegt in" of the form – typing a name finds the place –, an album dragged in the
     menu – never into itself, also while a photo of it is open (the note over the photo saying so; beside Einstellungen and Über their message, every page a place for it, never the desktop), the album form beside the menu going on with it –, "Verschieben …" of the albums
@@ -82,7 +89,9 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     read the development (nothing pasted, and it says so), turning with icons of its own; in a MatPhoto library (`FakeMatPhoto`, linked from the
     core tests) a copy of a development MatPhoto cannot read (nothing copied, the paste says so) and the photo view of one (a note, no preset
     until MatPhoto read it; the same while MatPhoto cannot be reached)),
-    every page light/dark).
+    every page light/dark); `PeopleWindowTests`: the people of the sidecars as cards (named first, the most photos first), a person renamed into
+    the XMP files, a face ticked and "Nicht diese Person", the grid with the person filter and back to the person, a name another person has joining
+    them.
   `THIXPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
   changing the engine or a look.
   Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`; after a test the token store stays in memory and
@@ -101,14 +110,18 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   and Avalonia's dispatchers into the log.
 - **Snapshots:** `dotnet run --project src/ThixPhoto -- --snapshot docs/images` draws every window headless (light, dark) from the
   sample library "Familienfotos" (+ a NAS and a MatPhoto library that stay closed, two collections) with pinned clock 12.11.2026 14:32,
-  version 1.0.0, computer ANNA-PC: `setup-*`, `main-{photos,album,favorites,develop,albums,album-form,collections,collection-form,import,
+  version 1.0.0, computer ANNA-PC (the samples with drawn people named in their sidecars: `SamplePhotos.Write(withPeople: true)`): `setup-*`,
+  `main-{photos,album,favorites,develop,albums,album-form,people,person,collections,collection-form,import,
   import-review,libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`,
   `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`).
 - `ThixPhoto.exe --self-test <report>` checks the published (trimmed) program (JSON, SQLite, Skia, Magick, EXIF, XMP, develop,
-  export, token store, shortcuts, every window); CI runs it after every Windows publish.
+  export, ONNX Runtime and a name of an MWG region becoming a person, token store, shortcuts, every window); CI runs it after every Windows publish.
 - **The towns of the import** (`src/ThixPhoto.Core/Resources/Geo`: towns of 15,000 people or more of GeoNames, CC BY 4.0 – About names it)
   are a COPY of MatPhoto's `src/MatPhoto/Resources/Geo` (made by its `scripts/geonames.js`): never edit them here; copy both files again
   when MatPhoto renews them, so both apps name albums after the same towns. `GeoPlaces` is a port of MatPhoto's.
+- **Face models:** not in the repository and not in the installer – `FaceModels` downloads YuNet and SFace (SHA-256 checked) into
+  `<data>/models` when the recognition is switched on. For the real-model test take MatPhoto's (`node ../MatPhoto/scripts/models.js`) and set
+  `THIXPHOTO_FACE_MODELS`.
 - **The MatCloud contract** (`src/ThixPhoto.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again
   with `node ../MatCloud/tools/contract-copy.js src/ThixPhoto.Core`. Sync collection names must match `^[a-z0-9][a-z0-9._-]*$`
   (`libraries`, `develop-presets`, `export-presets`).
@@ -126,7 +139,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
   MatCloud/            COPY of MatCloud's contract (CloudApps.Photo, general sync, sign-in, CloudHandoff)
   Models/              Photo (PhotoRecord, PhotoMarks, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Develop (DevelopSettings,
                        DevelopPreset, ExportPreset), Query (PhotoQuery, PhotoScope, PhotoFilter, PhotoSort, PhotoCollection), Library,
-                       Import, Trash, AppSettings, SyncState, InstallerConfig, BusinessException, LibraryClosedException (work on a
+                       Import, Trash, People (FaceRegion – the MWG region of PhotoMarks.Faces –, PersonCard, PersonFace, PhotoPerson,
+                       FaceStatus), AppSettings, SyncState, InstallerConfig, BusinessException, LibraryClosedException (work on a
                        library closed or switched meanwhile ends with it: CatalogStore throws it once closed; App.OnUnhandledException
                        logs it without a message – the files were written before the index, the next scan brings the index up to date)
   Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, ContentHash (MatPhoto's rule: SHA-256 of a photo, of a
@@ -136,6 +150,10 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        and is read at every scan until it can, a change reads it first, nothing is written over it), LibraryJournal (own file
                        per device, whole lines only),
                        LibraryFiles (manifest, collections JSON)
+  Faces/               FaceEngine (the port of MatPhoto's: YuNet 640 × 640 + five points, the face onto the ArcFace template 112 × 112, SFace
+                       128 numbers of length 1; Skia pixels; IFaceAnalyzer; ONNX Runtime 1.32 has no osx-x64 library: IsAvailable false
+                       there), FaceGrouping (MatPhoto's rule: the person of the most alike face ≥ 0.42, else 3 faces ≥ 0.47 make a person without
+                       a name; "not this person" respected – change both apps together), FaceModels (download, SHA-256)
   Imaging/             ImageDecoder (Skia, else Magick; RAW: the camera's JPEG, else LibRaw – what is edited and exported (preview, full
                        size) comes from one picture per photo, the JPEG only when it is about the sensor's size; thumbnails may take a
                        smaller JPEG), MetadataReader, DevelopEngine (geometry →
@@ -174,7 +192,11 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
   Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state, ImportRun – the import history of this computer, never
                        synced), CatalogStore (index.db per library: the index – a cache, rebuilt from the files; also the vectors of the
                        search by meaning and the content hashes: ContentHash, filled lazily by the import (WithSizes/SetContentHash) or
-                       from MatPhoto's `contentHash`, forgotten by the upsert when size or time changed), GeoPlaces (towns offline), AppPaths, AppInfo, SettingsStore,
+                       from MatPhoto's `contentHash`, forgotten by the upsert when size or time changed; CatalogStore.Faces: Photo.Faces = the
+                       regions of the sidecar, Face (box, features, person, Confirmed, Ignored, Grouped, InFile), Person (a name or none),
+                       FaceRejection (a person of this computer or a name of the sidecar), FaceLook (the file looked at, the regions applied);
+                       ApplyRegions: a region on the face it overlaps by 30 %, else a face of its own; schema 5 reads every sidecar again),
+                       GeoPlaces (towns offline), AppPaths, AppInfo, SettingsStore,
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
   Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
   Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min and
@@ -217,9 +239,19 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        values; ApplyAdjustment puts only what it changed on the settings of when the answer arrives), check/suggest models, DescribeAsync: developed preview ≤ 1024 px
                        → JSON {title, description, keywords} → marks as the settings say; DescribeInBackground after an import;
                        SearchAsync: filters of the view + cosine, cut 40 % from the median to the best match, plain matches first;
-                       EmbeddingPrefixes: the task prefixes of embeddinggemma/nomic/mxbai; IndexAsync)
+                       EmbeddingPrefixes: the task prefixes of embeddinggemma/nomic/mxbai; IndexAsync),
+                       FaceService (the background, woken by every change of the library: regions of the sidecars onto the faces, always; while
+                       switched on (AppSettings.FacesEnabled, off by default; DisableAi stops it) and only in a folder library: the photos not
+                       looked at, upright and undeveloped at 2048 px, then the grouping, the faces that went to a named person named in their
+                       sidecars), PeopleService (list, rename – a name another has joins –, MergeAsync "Dieselbe Person wie", AssignAsync/
+                       AssignToAsync (moves; the person left is rejected), RejectAsync "Nicht diese Person", ForgetAsync, SetCover,
+                       FacePictureAsync (192 px from the undeveloped photo, kept in libraries/<id>/faces), WantedRegions + WriteRegionsAsync:
+                       every write is a change of marks (CatalogService.ChangeMarksOfEachAsync: sidecar, journal, index); a MatPhoto library is
+                       named in MatPhoto – its `marks.faces` are read only here)
 src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (title bar with the library chooser,
-                       PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel, DevelopPage, AlbumPages ("Liegt in" of the form,
+                       PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel (the faces of a photo, named there; the person filter), PeoplePages (PeoplePage: the cards;
+                       PersonPage: the name, the faces to tick, Fotos zeigen, Dieselbe Person wie, Verschieben zu, Nicht diese Person, Als Bild der
+                       Person, Vergessen), DevelopPage, AlbumPages ("Liegt in" of the form,
                        "Verschieben …" through ChooseDialog), CollectionPages,
                        LibraryPages, PresetPages, ImportPage (sources + "Zuletzt importiert"; the review: an album card per
                        group with its thumbnail strip, places, date, name, "Wohin"; "Neue Alben in"; duplicates and unreadable files folded), TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
@@ -246,7 +278,8 @@ docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what Mat
 - **The files are the truth.** The index (`CatalogStore`) is a cache per computer; never put a database on the share. Every write to a
   library goes through `IPhotoSource` (sidecar atomically, then a journal line of THIS device), then the index.
 - The AI never writes anything of its own into a library: only the normal marks (`dc:title`, `dc:description`, `dc:subject`) through
-  `CatalogService.ChangeMarksAsync`. Photos go only to the service the person chose; `DisableAi` stops everything in the business layer.
+  `CatalogService.ChangeMarksAsync`. The face recognition writes only names a person gave (`mwg-rs:Regions` of the faces of a named person, also
+  the ones the grouping puts there, and `thixphoto:NotNames`); the features of faces and people without a name never leave the index. Photos go only to the service the person chose; `DisableAi` stops everything in the business layer.
 - Business layer: **static classes** only; no SQL / DbContext / file I/O in models or UI; **every permission and policy check in the
   business layer** (`AccessPolicy`, `LibrarySession.EnsureWritable`), the UI only hides what is not allowed.
 - Names say what things are; avoid needless nesting; Microsoft C# conventions; `BusinessException(message, field)` for errors a person

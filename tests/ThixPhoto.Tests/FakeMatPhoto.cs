@@ -194,6 +194,16 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         }
     }
 
+    /// <summary>A person names faces in MatPhoto (or ThixPhoto on the NAS): the sidecar of the photo has these regions now.</summary>
+    public void NameFromElsewhere(string id, IReadOnlyList<FaceRegion> faces)
+    {
+        lock (_gate)
+        {
+            var media = _media[id];
+            Store(media with { Marks = (media.Marks ?? Marks(0)) with { Faces = faces }, Version = Guid.NewGuid().ToString("N") });
+        }
+    }
+
     /// <summary>Another device moves a photo into another album, or renames it (it keeps its id on the server).</summary>
     public void MoveFromElsewhere(string id, string albumPath, string? fileName = null)
     {
@@ -325,7 +335,8 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                     };
                 case ["media", var id, "marks"]:
                 {
-                    var marks = JsonSerializer.Deserialize<MatPhotoMarksDto>(body!, Json)!;
+                    // MatPhoto keeps the faces its sidecar names: an app sends none
+                    var marks = JsonSerializer.Deserialize<MatPhotoMarksDto>(body!, Json)! with { Faces = _media[id].Marks?.Faces };
                     return CanWrite
                         ? Ok(Store(_media[id] with { Marks = marks, Develop = Answer(_sidecars.GetValueOrDefault(id, DevelopSettings.Default)), Version = Guid.NewGuid().ToString("N") }))
                         : new HttpResponseMessage(HttpStatusCode.Forbidden);

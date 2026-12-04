@@ -49,9 +49,13 @@ public sealed record PhotoMarks
 
     public string Copyright { get; init; } = "";
 
+    /// <summary>The faces the sidecar names (MWG regions): the people on the photo, and the faces a person said are not someone (<see cref="FaceRegion"/>).</summary>
+    public IReadOnlyList<FaceRegion> Faces { get; init; } = [];
+
     public bool Equals(PhotoMarks? other) =>
         other is not null && Rating == other.Rating && Flag == other.Flag && Label == other.Label && Title == other.Title && Caption == other.Caption
-        && Creator == other.Creator && Copyright == other.Copyright && Keywords.SequenceEqual(other.Keywords, StringComparer.Ordinal);
+        && Creator == other.Creator && Copyright == other.Copyright && Keywords.SequenceEqual(other.Keywords, StringComparer.Ordinal)
+        && Faces.SequenceEqual(other.Faces);
 
     public override int GetHashCode() => HashCode.Combine(Rating, Flag, Label, Title, Caption, Keywords.Count);
 }

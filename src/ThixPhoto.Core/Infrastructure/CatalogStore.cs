@@ -17,7 +17,7 @@ internal sealed record FileState(long Id, long Size, long Modified, long Sidecar
 /// Tables follow the relational rules of the project (PascalCase, key "Id", audit columns, UpdateState). Dates of files are Unix milliseconds (UTC); the time
 /// a photo was taken is the wall clock of the camera as text (<c>2023-11-09T14:22:33</c>), so it sorts.
 /// </summary>
-internal sealed class CatalogStore : IDisposable
+internal sealed partial class CatalogStore : IDisposable
 {
     /// <summary>
     /// The sidecar time of a photo whose sidecar could not be read (<see cref="PhotoRecord.SidecarUnread"/>): never the time of a real one, so every scan reads
@@ -27,9 +27,10 @@ internal sealed class CatalogStore : IDisposable
 
     /// <summary>
     /// 2: the developments are read with Struktur, Farbstimmung, Korn and Rauschen, and the stamps know the engine's blur revision. 3: the stamps know the
-    /// engine revision of grain, foliage and noise reduction. 4: the content hash of a photo (the import's duplicates).
+    /// engine revision of grain, foliage and noise reduction. 4: the content hash of a photo (the import's duplicates). 5: the photos know the face
+    /// regions of their sidecars (Faces), and the index keeps faces and people (Face, Person, FaceRejection, FaceLook) – the next scan reads every sidecar again.
     /// </summary>
-    private const int SchemaVersion = 4;
+    private const int SchemaVersion = 5;
 
     private const string DevelopOutdatedKey = "develop-outdated";
 
@@ -37,7 +38,8 @@ internal sealed class CatalogStore : IDisposable
 
     private const string PhotoColumns = """
         Id, Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber, ExposureTime, Iso,
-        FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId, SidecarModified, ContentHash
+        FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId, SidecarModified, ContentHash,
+        Faces
         """;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -249,7 +251,7 @@ internal sealed class CatalogStore : IDisposable
                     Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f, ExposureTime = $exposure, Iso = $iso,
                     FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title,
                     Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar,
-                    RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2,
+                    Faces = $faces, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2,
                     ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END
                 WHERE Id = $id
                 """;
@@ -270,14 +272,14 @@ internal sealed class CatalogStore : IDisposable
         command.CommandText = """
             INSERT INTO Photo (Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber,
                 ExposureTime, Iso, FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp,
-                SidecarModified, RemoteId, SearchText, ContentHash, ChangeDate, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState)
+                SidecarModified, Faces, RemoteId, SearchText, ContentHash, ChangeDate, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState)
             VALUES ($path, $album, $name, $kind, $raw, $size, $modified, $taken, $width, $height, $make, $model, $lens, $f, $exposure, $iso, $focal, $lat, $lon,
-                $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $remote, $search, $hash, $now, $now, 1, $now, 1, 1)
+                $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $faces, $remote, $search, $hash, $now, $now, 1, $now, 1, 1)
             ON CONFLICT (Path) DO UPDATE SET AlbumPath = $album, FileName = $name, Kind = $kind, IsRaw = $raw, Size = $size, Modified = $modified,
                 TakenDate = $taken, Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f,
                 ExposureTime = $exposure, Iso = $iso, FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label,
                 Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp,
-                SidecarModified = $sidecar, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2,
+                SidecarModified = $sidecar, Faces = $faces, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2,
                 ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END
             """;
         var parameters = PhotoParameters(command);
@@ -292,7 +294,7 @@ internal sealed class CatalogStore : IDisposable
     private static Dictionary<string, SqliteParameter> PhotoParameters(SqliteCommand command) =>
         new[] { "$path", "$album", "$name", "$kind", "$raw", "$size", "$modified", "$taken", "$width", "$height", "$make", "$model", "$lens",
             "$f", "$exposure", "$iso", "$focal", "$lat", "$lon", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright",
-            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$hash", "$now" }
+            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$hash", "$now", "$faces" }
             .ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
 
     private static void SetPhoto(Dictionary<string, SqliteParameter> parameters, PhotoRecord photo, DevelopSettings develop, long sidecarModified)
@@ -367,12 +369,12 @@ internal sealed class CatalogStore : IDisposable
             command.Transaction = transaction;
             command.CommandText = $"""
                 UPDATE Photo SET Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator,
-                    Copyright = $copyright, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar, {(changed ? "ChangeDate = $now, " : "")}UpdateDate = $now,
+                    Copyright = $copyright, Faces = $faces, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar, {(changed ? "ChangeDate = $now, " : "")}UpdateDate = $now,
                     UpdateUserId = 1, UpdateState = 2
                 WHERE Id = $id
                 """;
             var parameters = new[] { "$id", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright", "$develop", "$stamp",
-                "$sidecar", "$now" }.ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
+                "$sidecar", "$now", "$faces" }.ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
             foreach (var (id, marks, develop, sidecarModified) in changes)
             {
                 parameters["$id"].Value = id;
@@ -1041,6 +1043,7 @@ internal sealed class CatalogStore : IDisposable
                 Develop TEXT NULL,
                 EditStamp TEXT NOT NULL DEFAULT '',
                 SidecarModified INTEGER NOT NULL DEFAULT 0,
+                Faces TEXT NOT NULL DEFAULT '',
                 RemoteId TEXT NULL,
                 ContentHash TEXT NULL,
                 SearchText TEXT NOT NULL DEFAULT '',
@@ -1076,6 +1079,13 @@ internal sealed class CatalogStore : IDisposable
             );
             """;
         command.ExecuteNonQuery();
+        if (version is > 0 and < 5)
+        {
+            AddFacesColumn();
+        }
+
+        command.CommandText = FaceSchema;
+        command.ExecuteNonQuery();
         if (version is > 0 and < SchemaVersion)
         {
             Upgrade(version);
@@ -1086,8 +1096,8 @@ internal sealed class CatalogStore : IDisposable
     }
 
     /// <summary>
-    /// An index of an older ThixPhoto: the stamps of its developments are made again (the engine's revisions), and – before schema 2 – the next scan reads every
-    /// sidecar again (<see cref="DevelopOutdated"/>): its developments lack what that ThixPhoto did not read.
+    /// An index of an older ThixPhoto: the stamps of its developments are made again (the engine's revisions), and – before schema 5 – the next scan reads every
+    /// sidecar again (<see cref="DevelopOutdated"/>): its developments lack what that ThixPhoto did not read, its photos the face regions (Faces).
     /// </summary>
     private void Upgrade(int version)
     {
@@ -1125,7 +1135,7 @@ internal sealed class CatalogStore : IDisposable
             command.ExecuteNonQuery();
         }
 
-        if (version < 2)
+        if (version < 5)
         {
             command.CommandText = "INSERT INTO State (Key, Value) VALUES ($key, '1') ON CONFLICT (Key) DO NOTHING";
             command.Parameters.Clear();
@@ -1146,6 +1156,7 @@ internal sealed class CatalogStore : IDisposable
         parameters["$caption"].Value = marks.Caption;
         parameters["$creator"].Value = marks.Creator;
         parameters["$copyright"].Value = marks.Copyright;
+        parameters["$faces"].Value = FacesJson(marks.Faces);
     }
 
     /// <summary>The filter of the toolbar or of a smart collection as SQL (parameters named with <paramref name="prefix"/>).</summary>
@@ -1184,6 +1195,17 @@ internal sealed class CatalogStore : IDisposable
         {
             where.Add($"(IFNULL(CameraMake, '') || ' ' || IFNULL(CameraModel, '')) LIKE ${prefix}c ESCAPE '\\'");
             command.Parameters.AddWithValue($"${prefix}c", "%" + EscapeLike(filter.Camera.Split(' ').Last()) + "%");
+        }
+
+        if (filter.Person.StartsWith('#') && long.TryParse(filter.Person[1..], out var personId))
+        {
+            where.Add($"Id IN (SELECT PhotoId FROM Face WHERE Ignored = 0 AND PersonId = ${prefix}person)");
+            command.Parameters.AddWithValue($"${prefix}person", personId);
+        }
+        else if (filter.Person.Length > 0)
+        {
+            where.Add($"Id IN (SELECT f.PhotoId FROM Face f JOIN Person p ON p.Id = f.PersonId WHERE f.Ignored = 0 AND p.Name = ${prefix}person)");
+            command.Parameters.AddWithValue($"${prefix}person", filter.Person);
         }
 
         if (filter.TakenFrom is { } from)
@@ -1298,6 +1320,7 @@ internal sealed class CatalogStore : IDisposable
                 Caption = reader.GetString(25),
                 Creator = reader.GetString(26),
                 Copyright = reader.GetString(27),
+                Faces = ParseFaces(reader.GetString(33)),
             },
             IsEdited = reader.GetString(29).Length > 0,
             EditStamp = reader.GetString(29),

@@ -13,9 +13,9 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 
 - **Bibliotheken** auf diesem Computer, auf einer SMB-Freigabe (NAS) oder in MatPhoto; mehrere Bibliotheken, eine ist geöffnet
   (Wechsel in der Titelleiste).
-- **Seitenleiste** wie in Fotos und MatPhoto: Alle Fotos, Favoriten, Bearbeitet, Papierkorb, die **Alben als Baum** ihrer Ordner
+- **Seitenleiste** wie in Fotos und MatPhoto: Alle Fotos, Favoriten, Bearbeitet, Personen, Papierkorb, die **Alben als Baum** ihrer Ordner
   (Jahre, darin die Alben), die **Sammlungen** – Fotos aus dem Raster auf ein Album oder eine Sammlung ziehen verschiebt bzw. fügt hinzu.
-- **Raster** mit Suche (Name, Album, Stichwort, Kamera), Filtern (Sterne, Favorit/abgelehnt, Farbe), Sortierung und frei
+- **Raster** mit Suche (Name, Album, Stichwort, Kamera), Filtern (Sterne, Favorit/abgelehnt, Farbe, Person), Sortierung und frei
   wählbarer Größe; virtualisiert, auch für 100.000 Fotos.
 - **Markieren wie in Lightroom**: 0–5 Sterne, Favorit (P), abgelehnt (X), Farben (6–9), Stichwörter mit Hierarchie
   (`Familie|Julius`), Titel und Beschreibung – für ein Foto oder alle gewählten.
@@ -56,6 +56,12 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   (lesbar für Lightroom, IMatch und jedes andere Programm); was du selbst geschrieben hast, bleibt. Auf Wunsch gleich beim Import,
   im Hintergrund. Die **Suche nach Bedeutung** findet Fotos auch mit anderen Wörtern: „baden“ findet den Badesee und das Meer.
   Mit Ollama oder LM Studio verlassen die Fotos den Computer nicht.
+- **Personen** (wie MatPhoto, ohne Cloud): ThixPhoto findet die Gesichter auf den Fotos – auf diesem Computer, im Hintergrund nach
+  Import und Scan – und fasst sie zu Personen zusammen; ein neues Gesicht kommt zur Person des ähnlichsten Gesichts, so werden Kind und
+  Erwachsener eine Person. Auf der Seite **Personen** benennen, „**Dieselbe Person wie …**“, Gesichter **verschieben**, „**Nicht diese
+  Person**“, **vergessen**; im Raster nach einer Person filtern, im Infobereich die Gesichter eines Fotos benennen. Ein Name kommt als
+  Gesichtsbereich (MWG) in die XMP-Datei: andere Computer, **MatPhoto**, **Lightroom** und **digiKam** sehen ihn. Aus, bis du sie unter
+  Einstellungen › Personen einschaltest (dann lädt ThixPhoto einmal zwei Modelle, etwa 37 MB).
 - **Mehrere Computer, eine Bibliothek**: Jeder Computer schreibt sein eigenes Änderungsprotokoll in die Bibliothek; was am PC
   bewertet wird, steht Sekunden später auf dem Laptop – ohne Datenbank auf der NAS. Das Format ist offen:
   [docs/FORMAT.md](docs/FORMAT.md).
@@ -68,6 +74,8 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 | ![Entwickeln](docs/images/main-develop-light.png) | ![Looks](docs/images/main-develop-looks-light.png) |
 | **Vorher \| Nachher** | **Zuschneiden am Foto** |
 | ![Vergleichen](docs/images/main-develop-compare-light.png) | ![Zuschneiden](docs/images/main-develop-crop-light.png) |
+| **Personen** | **Eine Person** |
+| ![Personen](docs/images/main-people-light.png) | ![Person](docs/images/main-person-light.png) |
 | **Nur das Foto (F)** | **Alben** |
 | ![Betrachter](docs/images/main-viewer-dark.png) | ![Alben](docs/images/main-albums-light.png) |
 | **Bibliothek auf der NAS** | **Dunkel** |

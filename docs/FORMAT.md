@@ -114,6 +114,39 @@ atomar (temporäre Datei, dann umbenennen), damit ein anderer Computer nie eine 
 Namensraum `thixphoto`: `https://thixphoto.de/ns/1.0/`. Die Entwicklung nutzt die Namen von Adobe Camera Raw, damit Lightroom die
 Grundwerte versteht; die Bildberechnung ist ThixPhotos eigene (die Ergebnisse sehen ähnlich aus, nicht gleich).
 
+### Gesichter und Personen: `mwg-rs:Regions`
+
+Wer auf einem Foto ist, steht als **Gesichtsbereich der Metadata Working Group** in der XMP-Datei – so, wie Lightroom und digiKam
+ihn schreiben und lesen, und so, wie MatPhoto ihn schreibt und liest (dieselbe NAS-Bibliothek zeigt in beiden dieselben Personen):
+
+```xml
+<mwg-rs:Regions rdf:parseType="Resource">
+ <mwg-rs:AppliedToDimensions stDim:w="6000" stDim:h="4000" stDim:unit="pixel"/>
+ <mwg-rs:RegionList><rdf:Bag>
+  <rdf:li><rdf:Description mwg-rs:Name="Lena" mwg-rs:Type="Face">
+   <mwg-rs:Area stArea:x="0.26" stArea:y="0.38" stArea:w="0.12" stArea:h="0.16" stArea:unit="normalized"/>
+  </rdf:Description></rdf:li>
+  <rdf:li><rdf:Description mwg-rs:Type="Face">
+   <mwg-rs:Area stArea:x="0.66" stArea:y="0.35" stArea:w="0.11" stArea:h="0.15" stArea:unit="normalized"/>
+   <thixphoto:NotNames><rdf:Bag><rdf:li>Lena</rdf:li></rdf:Bag></thixphoto:NotNames>
+  </rdf:Description></rdf:li>
+ </rdf:Bag></mwg-rs:RegionList>
+</mwg-rs:Regions>
+```
+
+- `stArea:x`/`y` sind die **Mitte** des Bereichs, `w`/`h` seine Breite und Höhe, alles als Anteil 0 … 1 des Fotos **aufrecht** (die
+  EXIF-Ausrichtung angewendet) und **vor** jeder Entwicklung (Zuschnitt und Drehung ändern die Bereiche nicht). Namensräume:
+  `mwg-rs` = `http://www.metadataworkinggroup.com/schemas/regions/`, `stArea` = `http://ns.adobe.com/xmp/sType/Area#`,
+  `stDim` = `http://ns.adobe.com/xap/1.0/sType/Dimensions#`.
+- In der Datei steht nur, was ein Mensch entschieden hat oder was zu einer Person mit Namen gehört: jedes Gesicht einer **benannten**
+  Person (auch eines, das die Erkennung später einer benannten Person zuordnet – so sehen andere Computer und Programme den Namen) und
+  jedes Gesicht, von dem jemand gesagt hat, dass es eine benannte Person **nicht** ist (`thixphoto:NotNames`, ThixPhotos eigene
+  Erweiterung; kein Computer ordnet es dieser Person wieder zu). Gesichter ohne Namen und Personen ohne Namen bleiben im Index des Computers.
+- Eine Person ist ihr **Name** (ohne Groß-/Kleinschreibung): zwei Gruppen mit demselben Namen sind auf jedem Computer eine Person.
+- Nur Bereiche vom Typ `Face` gehören ThixPhoto; andere (`Pet`, `Focus` …) und Eigenschaften anderer Programme bleiben stehen. Das
+  Element wird nur neu geschrieben, wenn sich die Gesichter geändert haben – ein Stern lässt Lightroms Bereiche, wie sie sind.
+- Ein Bereich und ein gefundenes Gesicht sind dasselbe Gesicht, wenn sie sich zu mindestens 30 % überlappen (Schnitt durch Vereinigung).
+
 ## `.thixphoto/library.json`
 
 ```json
@@ -193,3 +226,9 @@ und Vorgaben auf allen Computern gleich.
 Die **Vektoren der Suche nach Bedeutung** (KI) stehen im Index (Tabelle `Embedding`: Foto, Modell, Prüfsumme des Textes, Vektor) – sie
 sind ein Zwischenspeicher wie der Rest des Index: ThixPhoto macht sie aus Titel, Beschreibung, Stichwörtern und Album neu, sobald sich
 der Text eines Fotos ändert oder ein anderes Textmodell gewählt ist. In die Bibliothek kommt nur, was die KI schreibt (XMP, s. o.).
+
+Die **Gesichter** (Tabellen `Face`, `Person`, `FaceRejection`, `FaceLook`) stehen ebenfalls nur im Index: wo ein Gesicht ist, seine
+**Merkmale** (128 Zahlen des Modells SFace – biometrische Daten, die den Computer nie verlassen), seine Person und wer es nicht ist. Die
+Erkennung ist aus, bis jemand sie in den Einstellungen (Tab Personen) einschaltet; dann lädt ThixPhoto einmal die beiden Modelle
+(YuNet und SFace aus dem OpenCV Model Zoo, zusammen etwa 37 MB, mit SHA-256 geprüft) nach `models/` im Datenordner. Die Namen aus
+den XMP-Dateien (s. o.) zeigt ThixPhoto auch ohne Erkennung.

@@ -27,6 +27,10 @@ internal sealed class TestData : IDisposable
         MatPhotoClient.HandlerFactory = () => null;
         AiClient.HandlerFactory = () => null;
         AiService.ResetForTests();
+        FaceService.WaitForBackgroundAsync().GetAwaiter().GetResult();
+        FaceService.AnalyzerForTests = null;
+        FaceService.FindForTests = null;
+        FaceService.ResetForTests();
         FileSystemActions.ForTests = (action, path) => Actions.Add((action, path));
         CloudSyncService.ResetForTests();
         UseComputer("anna-pc");
@@ -90,6 +94,9 @@ internal sealed class TestData : IDisposable
 
     public void Dispose()
     {
+        FaceService.WaitForBackgroundAsync().GetAwaiter().GetResult();
+        FaceService.AnalyzerForTests = null;
+        FaceService.FindForTests = null;
         CloudSyncService.Stop();
         Database.Close();
         ThumbnailService.ClearMemory();

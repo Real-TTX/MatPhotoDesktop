@@ -142,6 +142,25 @@ internal static class SelfTest
             return Task.FromResult($"{Core.Infrastructure.GeoPlaces.TownCount} towns");
         });
 
+        await Check("faces (ONNX Runtime, MWG regions, people)", async () =>
+        {
+            // ONNX Runtime has no library for Intel Macs: there the recognition says it is not available
+            var runtime = OperatingSystem.IsMacOS() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64
+                ? "no ONNX Runtime on an Intel Mac"
+                : $"ONNX Runtime {Microsoft.ML.OnnxRuntime.OrtEnv.Instance().GetVersionString()}";
+            var photo = CatalogService.Query(new PhotoQuery()).Items.First(each => each.FileName == "IMG_2047.JPG");
+            var local = Path.Combine(LibraryService.CurrentRoot!, photo.Path.Replace('/', Path.DirectorySeparatorChar));
+            var sidecar = XmpSidecar.Read(local)!;
+            XmpSidecar.Write(local, sidecar.Marks with { Faces = [new FaceRegion { Name = "Lena", X = 0.4, Y = 0.3, Width = 0.1, Height = 0.12 }] }, sidecar.Develop,
+                (photo.Width, photo.Height));
+            await LibraryService.ScanAsync();
+            await FaceService.WaitForBackgroundAsync();
+            Ensure(PeopleService.List().Any(person => person.Name == "Lena"), "the name in the sidecar is no person");
+            Ensure(CatalogService.Query(new PhotoQuery { Filter = new PhotoFilter { Person = "Lena" } }).TotalCount == 1, "the person filter does not find the photo");
+            Ensure(await PeopleService.FacePictureAsync(PeopleService.List()[0].CoverFaceId) is { Length: > 0 }, "no picture of the face");
+            return runtime;
+        });
+
         await Check("install options (installer.json, arguments)", () =>
         {
             Ensure(InstallerOptions.Config is { Autostart: not null, DesktopShortcut: not null, AutomaticUpdates: not null }, "installer.json not read");
@@ -189,6 +208,10 @@ internal static class SelfTest
             await Settle();
             Ensure(window.AlbumsPage.Table.ItemCount > 0, "no album listed");
             window.ShowAlbumForm(AlbumService.List()[0].Path);
+            await Settle();
+            window.ShowPeople();
+            await Settle();
+            window.ShowPerson(PeopleService.List()[0].Id);
             await Settle();
             window.ShowCollections();
             await Settle();

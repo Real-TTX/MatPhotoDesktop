@@ -70,7 +70,8 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
   "cameraMake": "Canon", "cameraModel": "Canon EOS R6", "lensModel": "RF24-105mm F4 L IS USM",
   "fNumber": 4.0, "exposureTime": 0.004, "iso": 100, "focalLength": 35,
   "latitude": 53.55, "longitude": 10.0,
-  "marks": { "rating": 4, "flag": "pick", "label": "green", "keywords": ["Familie|Julius"], "title": "", "caption": "", "creator": "", "copyright": "" },
+  "marks": { "rating": 4, "flag": "pick", "label": "green", "keywords": ["Familie|Julius"], "title": "", "caption": "", "creator": "", "copyright": "",
+             "faces": [ { "x": 0.2, "y": 0.3, "width": 0.12, "height": 0.16, "name": "Lena", "notNames": [] } ] },
   "develop": { "exposure": 0.3, "contrast": 15, "highlights": 0, "shadows": 0, "whites": 0, "blacks": 0, "temperature": 0, "tint": 0,
                "vibrance": 25, "saturation": 0, "clarity": 12, "dehaze": 0, "sharpness": 0, "vignette": 0, "grayscale": false,
                "enhance": 0, "texture": 0, "sky": 0, "goldenHour": 0, "foliage": 0, "glow": 0, "shadowHue": 0, "shadowSaturation": 0,
@@ -84,6 +85,12 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
 ```
 
 `kind`: `photo` | `video`. `flag`: `none` | `pick` | `reject`. `label`: `none` | `red` | `yellow` | `green` | `blue` | `purple`.
+`marks.faces` (MatPhoto from December 2026 on; missing or `null` from an older one): the face regions the photo's sidecar names (FORMAT.md,
+"Gesichter und Personen") – `x`/`y` the **top left** of the box, `width`/`height`, all 0 … 1 of the photo upright and undeveloped,
+`name` (empty: only `notNames`). **Read only**: `PUT …/marks` keeps the faces the sidecar has (an app sends none), and `version` and the
+change feed follow a change of them. People of a MatPhoto library are named in MatPhoto (its recognition runs on the server); ThixPhoto shows
+them on its page Personen and filters by them, and runs no recognition of its own on a MatPhoto library. There are no people endpoints: the names
+live in the sidecars, which MatPhoto and ThixPhoto (on the same NAS folder) both read and write.
 The development has the fields (and ranges) of FORMAT.md; in `PUT …/develop` a field a client leaves out keeps the value the sidecar has (a
 photo without a development starts from 0 and the crop 0, 0, 1, 1), so older clients keep working and erase nothing. `develop` is `null` for a
 development that develops nothing (MatPhoto keeps such values only in the sidecar). MatPhoto develops the thumbnails and previews with the same

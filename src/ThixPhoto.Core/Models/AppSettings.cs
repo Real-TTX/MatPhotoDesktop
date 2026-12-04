@@ -83,6 +83,12 @@ public sealed record AppSettings
 
     /// <summary>The local AI (describe photos, search by meaning).</summary>
     public AiSettings Ai { get; init; } = new();
+
+    /// <summary>
+    /// The recognition of faces looks for faces on this computer and groups them into people (off until a person switches it on; the names a sidecar has show
+    /// anyway).
+    /// </summary>
+    public bool FacesEnabled { get; init; }
 }
 
 /// <summary>The connection to MatCloud. The device token is stored protected (DPAPI / Keychain), not in here.</summary>

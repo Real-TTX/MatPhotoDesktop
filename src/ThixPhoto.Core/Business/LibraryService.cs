@@ -313,7 +313,7 @@ public static class LibraryService
             firstScan = FirstScanOf(session);
         }
 
-        Changed?.Invoke(null, EventArgs.Empty);
+        RaiseChanged();
         _ = Task.Run(() => WatchAsync(session, firstScan), CancellationToken.None);
         return true;
     }
@@ -402,7 +402,7 @@ public static class LibraryService
             await session.ReloadCollectionsAsync(linked.Token);
             if (SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Ready, Ready(session))))
             {
-                Changed?.Invoke(null, EventArgs.Empty);
+                RaiseChanged();
             }
 
             return result;
@@ -442,7 +442,7 @@ public static class LibraryService
         }
 
         await session.ReloadCollectionsAsync(cancellationToken);
-        Changed?.Invoke(null, EventArgs.Empty);
+        RaiseChanged();
         return true;
     }
 
@@ -494,7 +494,7 @@ public static class LibraryService
                     if (await session.Source.PollChangesAsync(session.Store, session.Stopping))
                     {
                         await session.ReloadCollectionsAsync(session.Stopping);
-                        Changed?.Invoke(null, EventArgs.Empty);
+                        RaiseChanged();
                     }
                 }
                 catch (StorageException ex) when (IsOpen(session))
@@ -620,7 +620,11 @@ public static class LibraryService
     internal static LibrarySession? Session => _session;
 
     /// <summary>Tells the views that photos changed (after a change of this computer).</summary>
-    internal static void RaiseChanged() => Changed?.Invoke(null, EventArgs.Empty);
+    internal static void RaiseChanged()
+    {
+        Changed?.Invoke(null, EventArgs.Empty);
+        FaceService.Wake();
+    }
 
     /// <summary>A library from the cloud (newer than the one here): saved without touching the secret of this computer.</summary>
     internal static void ApplyRemote(Library library)

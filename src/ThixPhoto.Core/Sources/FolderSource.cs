@@ -244,7 +244,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             {
                 if (ReadMarksOf(root, item.Id, item.Path, listed: true, out var unreadable) is { } read)
                 {
-                    if (read.Develop != store.DevelopOf(item.Id))
+                    if (read.Develop != store.DevelopOf(item.Id) || !read.Marks.Faces.SequenceEqual(store.FacesOf(item.Id)))
                     {
                         changed.Add(read);
                     }
@@ -566,7 +566,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 
             // marks only: the development the sidecar has (a broken one is replaced; one that cannot be read now is not written over with none)
             var develop = change?.To ?? ReadSidecar(local, photo.FileName)?.Develop ?? DevelopSettings.Default;
-            XmpSidecar.Write(local, marks, develop);
+            XmpSidecar.Write(local, marks, develop, (photo.Width, photo.Height));
             written.Add((photo.Id, marks, develop, SidecarStamp(local)));
         }
 

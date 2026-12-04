@@ -42,12 +42,12 @@ internal static class Snapshot
 
     private static readonly string[] Themes = ["light", "dark"];
 
-    private static readonly string[] SettingsTabs = [SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.AiTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab];
+    private static readonly string[] SettingsTabs = [SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.AiTab, SettingsPage.PeopleTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab];
 
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-albums", "main-album-form", "main-collections", "main-collection-form",
+        "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-albums", "main-album-form", "main-people", "main-person", "main-collections", "main-collection-form",
         "main-import", "main-import-review", "main-libraries", "main-library-form", "main-library-connection", "main-presets", "main-presets-export", "main-preset-form",
         "main-export-preset-form", "main-trash",
         .. SettingsTabs.Select(tab => $"main-settings-{tab}"),
@@ -208,7 +208,9 @@ internal static class Snapshot
         // the local AI as it is usually set up: Ollama with a model that sees pictures and one for the search by meaning
         AiService.Save(new AiSettings { IsEnabled = true, VisionModel = "gemma3:12b", EmbeddingModel = "embeddinggemma", DescribesImports = true });
         var folder = Path.Combine(AppPaths.DataDirectory, "Familienfotos");
+        SamplePhotos.Write(folder, withPeople: true);
         Wait(SamplePhotos.CreateLibraryAsync(folder, "Familienfotos"));
+        Wait(FaceService.WaitForBackgroundAsync());
         LibraryService.Save(new LibraryInput { Name = "Archiv auf der NAS", Kind = LibraryKind.NetworkShare, ShareAddress = @"\\nas\fotos\Archiv", UserName = "anna" });
         LibraryService.Save(new LibraryInput
         {
@@ -336,6 +338,15 @@ internal static class Snapshot
         window.ShowAlbumForm("2025/2025.05.03 Wanderung im Harz");
         Settle(window);
         Save(window, folder, $"main-album-form-{theme}.png", report);
+
+        // Personen: the people the sidecars name, and Lena with her faces
+        window.ShowPeople();
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-people-{theme}.png", report);
+        window.ShowPerson(PeopleService.List().First(person => person.Name == "Lena").Id);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-person-{theme}.png", report);
+        window.GoBack();
 
         window.ShowCollections();
         Settle(window);

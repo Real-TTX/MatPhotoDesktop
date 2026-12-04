@@ -99,11 +99,11 @@ internal sealed class TestData : IDisposable
     /// <summary>What the folder dialog answers (null: cancelled).</summary>
     public string? PickedFolder { get; set; }
 
-    /// <summary>The sample photos as the open library "Familienfotos".</summary>
-    public async Task<string> OpenSamplesAsync()
+    /// <summary>The sample photos as the open library "Familienfotos" (<paramref name="withPeople"/>: Lena, Tom and Oma Hilde named in the sidecars).</summary>
+    public async Task<string> OpenSamplesAsync(bool withPeople = false)
     {
         var folder = Path.Combine(Folder, "Familienfotos");
-        SamplePhotos.Write(folder, 480);
+        SamplePhotos.Write(folder, 480, withPeople);
         var library = LibraryService.Save(new LibraryInput { Name = "Familienfotos", Kind = LibraryKind.Folder, FolderPath = folder });
         await LibraryService.OpenAsync(library.Id);
         await LibraryService.ScanAsync();
@@ -172,6 +172,9 @@ internal sealed class TestData : IDisposable
         }
 
         Windows.Clear();
+
+        // the faces of the library in the background end while it is still open
+        FaceService.WaitForBackgroundAsync().GetAwaiter().GetResult();
         Ui.OpenExternalForTests = null;
         FolderPicker.AnswerForTests = null;
         Pages.DevelopPage.DevelopForTests = null;

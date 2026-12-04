@@ -267,7 +267,7 @@ public sealed class Round3CoreTests : IDisposable
     }
 
     [Fact]
-    public void An_index_of_schema_2_makes_its_stamps_again_without_reading_every_sidecar_again()
+    public void An_index_of_schema_2_makes_its_stamps_again_and_reads_the_sidecars_again_for_their_faces()
     {
         var path = Path.Combine(_data.Folder, "index.db");
         var grain = new DevelopSettings { Grain = 20 };
@@ -283,10 +283,14 @@ public sealed class Round3CoreTests : IDisposable
         {
             Assert.Equal(grain.Stamp(), store.FindByPath($"{Album}/IMG_1.JPG")!.EditStamp);
             Assert.Equal(exposure.Stamp(), store.FindByPath($"{Album}/IMG_2.JPG")!.EditStamp);
-            Assert.False(store.DevelopOutdated);
+
+            // schema 5: the sidecars are read again once – the face regions they name come into the index
+            Assert.True(store.DevelopOutdated);
+            Assert.Empty(store.FacesOf(store.FindByPath($"{Album}/IMG_1.JPG")!.Id));
         }
 
-        Assert.Equal(4L, Scalar(path, "PRAGMA user_version"));
+        Assert.Equal(5L, Scalar(path, "PRAGMA user_version"));
+        Assert.Equal(1L, Scalar(path, "SELECT COUNT(*) FROM pragma_table_info('Photo') WHERE name = 'Faces'"));
     }
 
     [Fact]

@@ -2405,7 +2405,12 @@ public sealed class WindowTests : IDisposable
                            && window.InputHitTest(center) is Visual hit && (hit == item || item.IsVisualAncestorOf(hit))
             ? center
             : null;
-        await TestData.UntilAsync(() => Target() is not null, $"{key} laid out in the menu where a drop hits it");
+        // the menu scrolls to it as a person would (a long tree of albums does not fit the window)
+        await TestData.UntilAsync(() =>
+        {
+            window.Menu.ItemOf(key)?.BringIntoView();
+            return Target() is not null;
+        }, $"{key} laid out in the menu where a drop hits it");
         var point = Target()!.Value;
         window.DragDrop(point, Avalonia.Input.Raw.RawDragEventType.DragEnter, data, DragDropEffects.Move, RawInputModifiers.None);
         window.DragDrop(point, Avalonia.Input.Raw.RawDragEventType.DragOver, data, DragDropEffects.Move, RawInputModifiers.None);

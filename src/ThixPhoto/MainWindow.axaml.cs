@@ -29,6 +29,8 @@ public partial class MainWindow : MatWindow
     private readonly Lazy<DevelopPage> _develop = new(() => new DevelopPage());
     private readonly Lazy<AlbumsPage> _albums = new(() => new AlbumsPage());
     private readonly Lazy<AlbumForm> _albumForm = new(() => new AlbumForm());
+    private readonly Lazy<PeoplePage> _people = new(() => new PeoplePage());
+    private readonly Lazy<PersonPage> _person = new(() => new PersonPage());
     private readonly Lazy<CollectionsPage> _collections = new(() => new CollectionsPage());
     private readonly Lazy<CollectionForm> _collectionForm = new(() => new CollectionForm());
     private readonly Lazy<ImportPage> _import = new(() => new ImportPage());
@@ -277,6 +279,30 @@ public partial class MainWindow : MatWindow
 
     public void ShowAlbums() => ShowSection(PhotoSidebar.AlbumsKey, _albums.Value);
 
+    public void ShowPeople() => ShowSection(PhotoSidebar.PeopleKey, _people.Value);
+
+    /// <summary>One person (from the page Personen or the info panel); back leads where it was opened from.</summary>
+    public void ShowPerson(long personId)
+    {
+        Push(_person.Value);
+        _person.Value.Show(personId);
+    }
+
+    /// <summary>The photos of a person (a name, or <c>#&lt;id&gt;</c> of a person without one); back leads to the person.</summary>
+    public void ShowPhotosOf(string person)
+    {
+        Push(_photos);
+        _photos.ShowPerson(person);
+    }
+
+    /// <summary>Back, and the page that shows then if it is a <typeparamref name="T"/>.</summary>
+    public T? GoBackTo<T>()
+        where T : Control
+    {
+        GoBack();
+        return PageHost.Content as T;
+    }
+
     public void ShowCollections() => ShowSection(PhotoSidebar.CollectionsKey, _collections.Value);
 
     public void ShowImport() => ShowSection(PhotoSidebar.ImportKey, _import.Value);
@@ -367,6 +393,12 @@ public partial class MainWindow : MatWindow
             case AlbumsPage albums:
                 albums.Refresh();
                 break;
+            case PeoplePage people:
+                people.Refresh();
+                break;
+            case PersonPage person:
+                person.Refresh();
+                break;
             case CollectionsPage collections:
                 collections.Refresh();
                 break;
@@ -394,6 +426,9 @@ public partial class MainWindow : MatWindow
                 break;
             case PhotoSidebar.AlbumsKey:
                 ShowAlbums();
+                break;
+            case PhotoSidebar.PeopleKey:
+                ShowPeople();
                 break;
             case PhotoSidebar.CollectionsKey:
                 ShowCollections();

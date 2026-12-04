@@ -17,7 +17,12 @@ public sealed record MatPhotoDeviceToken(string Token, string AccountName);
 
 public sealed record MatPhotoLibraryDto(string Id, string Name, int PhotoCount, bool CanWrite, string AlbumDateFormat);
 
-public sealed record MatPhotoMarksDto(int Rating, string Flag, string Label, IReadOnlyList<string> Keywords, string Title, string Caption, string Creator, string Copyright)
+/// <summary>
+/// The marks of a photo in MatPhoto. <paramref name="Faces"/>: the face regions its sidecar names (MatPhoto 2026-12 and later; read only – MatPhoto keeps them
+/// when marks are sent, and a MatPhoto library is named in MatPhoto).
+/// </summary>
+public sealed record MatPhotoMarksDto(int Rating, string Flag, string Label, IReadOnlyList<string> Keywords, string Title, string Caption, string Creator, string Copyright,
+    IReadOnlyList<FaceRegion>? Faces = null)
 {
     public PhotoMarks ToMarks() => new()
     {
@@ -29,6 +34,7 @@ public sealed record MatPhotoMarksDto(int Rating, string Flag, string Label, IRe
         Caption = Caption ?? "",
         Creator = Creator ?? "",
         Copyright = Copyright ?? "",
+        Faces = Faces ?? [],
     };
 
     public static MatPhotoMarksDto Of(PhotoMarks marks) => new(marks.Rating, marks.Flag switch { PhotoFlag.Pick => "pick", PhotoFlag.Reject => "reject", _ => "none" },

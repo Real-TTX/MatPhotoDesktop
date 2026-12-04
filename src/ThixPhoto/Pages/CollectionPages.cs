@@ -161,6 +161,7 @@ public sealed class CollectionForm : UserControl
     private readonly ComboBox _label = new() { MinWidth = 200 };
     private readonly AutoCompleteBox _keyword = new() { MinimumPrefixLength = 1, FilterMode = AutoCompleteFilterMode.ContainsOrdinal };
     private readonly AutoCompleteBox _camera = new() { MinimumPrefixLength = 1, FilterMode = AutoCompleteFilterMode.ContainsOrdinal };
+    private readonly AutoCompleteBox _person = new() { MinimumPrefixLength = 1, FilterMode = AutoCompleteFilterMode.ContainsOrdinal };
     private readonly CalendarDatePicker _from = new() { Width = 180 };
     private readonly CalendarDatePicker _to = new() { Width = 180 };
     private readonly Button _save = Ui.Button("save", "Speichern", "MatButton.Primary");
@@ -178,7 +179,7 @@ public sealed class CollectionForm : UserControl
         _rules.Children.Add(_fields.Add("Search", "Enthält", _search));
         _rules.Children.Add(FormFields.Pair(_fields.Add("MinRating", "Bewertung", _rating), _fields.Add("Flag", "Markierung", _flag)));
         _rules.Children.Add(FormFields.Pair(_fields.Add("Label", "Farbe", _label), _fields.Add("Keyword", "Stichwort", _keyword)));
-        _rules.Children.Add(_fields.Add("Camera", "Kamera", _camera));
+        _rules.Children.Add(FormFields.Pair(_fields.Add("Camera", "Kamera", _camera), _fields.Add("Person", "Person", _person)));
         _rules.Children.Add(FormFields.Pair(_fields.Add("TakenFrom", "Aufgenommen ab", _from), _fields.Add("TakenTo", "Aufgenommen bis", _to)));
         _save.IsDefault = true;
         _save.Click += async (_, _) => await SaveAsync();
@@ -245,6 +246,8 @@ public sealed class CollectionForm : UserControl
         _keyword.Text = filter.Keyword;
         _camera.ItemsSource = CatalogService.Cameras();
         _camera.Text = filter.Camera;
+        _person.ItemsSource = PeopleService.Names();
+        _person.Text = filter.Person.StartsWith('#') ? "" : filter.Person;
         _from.SelectedDate = filter.TakenFrom?.ToDateTime(TimeOnly.MinValue);
         _to.SelectedDate = filter.TakenTo?.ToDateTime(TimeOnly.MinValue);
         _rules.IsVisible = _kind.SelectedKey == "smart";
@@ -265,6 +268,7 @@ public sealed class CollectionForm : UserControl
             Label = _label.SelectedIndex > 0 ? LabelColors.All[_label.SelectedIndex - 1] : null,
             Keyword = (_keyword.Text ?? "").Trim(),
             Camera = (_camera.Text ?? "").Trim(),
+            Person = PeopleService.Clean(_person.Text) ?? "",
             TakenFrom = _from.SelectedDate is { } from ? DateOnly.FromDateTime(from) : null,
             TakenTo = _to.SelectedDate is { } to ? DateOnly.FromDateTime(to) : null,
         };

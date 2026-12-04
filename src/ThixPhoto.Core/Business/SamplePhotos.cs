@@ -36,8 +36,11 @@ public static class SamplePhotos
         new("2026/2026.03.08 Städtetrip Lissabon", "PXL_20260308_191200.jpg", new(2026, 3, 8, 19, 12, 0), new(0x2C, 0x2C, 0x60), new(0xF0, 0x80, 0x58), new(0x9A, 0x60, 0x48), true, false, "Pixel 9 Pro", 38.71, -9.14),
     ];
 
-    /// <summary>Writes the sample library into <paramref name="folder"/> (which may exist; the photos there are replaced).</summary>
-    public static void Write(string folder, int width = 1500)
+    /// <summary>
+    /// Writes the sample library into <paramref name="folder"/> (which may exist; the photos there are replaced). <paramref name="withPeople"/>: drawn people on the
+    /// photos of the wedding, Christmas and Lisbon, named in their sidecars as MWG face regions (Lena, Tom, Oma Hilde) – the snapshots of the pages Personen.
+    /// </summary>
+    public static void Write(string folder, int width = 1500, bool withPeople = false)
     {
         Directory.CreateDirectory(folder);
         for (var index = 0; index < Scenes.Length; index++)
@@ -48,13 +51,16 @@ public static class SamplePhotos
             var path = Path.Combine(album, scene.Name);
             var (w, h) = scene.Portrait ? (width * 2 / 3, width) : (width, width * 2 / 3);
             using var bitmap = Draw(scene, w, h, index);
+            // the regions are 1.25 times as high as wide on the photo, whichever way it stands
+            var people = withPeople ? PeopleOf(index).Select(face => face with { Height = Math.Round(face.Width * 1.25 * w / h, 4) }).ToList() : [];
+            DrawPeople(bitmap, people);
             WriteJpeg(path, bitmap, scene);
             File.SetLastWriteTime(path, scene.Taken);
-            var marks = MarksOf(index);
+            var marks = MarksOf(index) with { Faces = people };
             var develop = DevelopOf(index);
             if (!marks.Equals(PhotoMarks.Empty) || !develop.IsDefault)
             {
-                XmpSidecar.Write(path, marks, develop);
+                XmpSidecar.Write(path, marks, develop, (w, h));
             }
         }
 
@@ -92,6 +98,52 @@ public static class SamplePhotos
         16 => new PhotoMarks { Rating = 4, Keywords = ["Reise|Portugal|Lissabon", "Abend"] },
         _ => PhotoMarks.Empty,
     };
+
+    /// <summary>The people drawn on a photo, as the regions of their faces.</summary>
+    private static IReadOnlyList<FaceRegion> PeopleOf(int index)
+    {
+        static FaceRegion Face(string name, double x, double y, double size) => new() { Name = name, X = x, Y = y, Width = size };
+        return index switch
+        {
+            4 or 5 or 6 => [Face("Oma Hilde", 0.42 + index % 2 * 0.06, 0.34, 0.11)],
+            11 or 13 => [Face("Lena", 0.3, 0.3, 0.1), Face("Tom", 0.56, 0.27, 0.1)],
+            12 => [Face("Lena", 0.22, 0.32, 0.14), Face("Tom", 0.58, 0.3, 0.14)],
+            14 or 16 => [Face("Lena", 0.45 + index % 4 * 0.03, 0.4, 0.09)],
+            15 => [Face("Lena", 0.4, 0.38, 0.13)],
+            _ => [],
+        };
+    }
+
+    /// <summary>Draws a person under every face region: a head with hair, eyes and a smile, the shoulders below.</summary>
+    private static void DrawPeople(SKBitmap bitmap, IReadOnlyList<FaceRegion> faces)
+    {
+        using var canvas = new SKCanvas(bitmap);
+        var skins = new[] { new SKColor(0xF1, 0xC2, 0x9C), new SKColor(0xD9, 0xA0, 0x7A), new SKColor(0xF5, 0xD0, 0xB5) };
+        var hairs = new[] { new SKColor(0x6B, 0x42, 0x26), new SKColor(0x2A, 0x22, 0x1C), new SKColor(0xC8, 0xC8, 0xCC) };
+        var clothes = new[] { new SKColor(0xB8, 0x1F, 0x8A), new SKColor(0x23, 0x3A, 0x6B), new SKColor(0x5A, 0x7D, 0x4A) };
+        foreach (var face in faces)
+        {
+            var kind = face.Name switch { "Tom" => 1, "Oma Hilde" => 2, _ => 0 };
+            var w = (float)(face.Width * bitmap.Width);
+            var h = (float)(face.Height * bitmap.Height);
+            var cx = (float)(face.X * bitmap.Width) + w / 2;
+            var cy = (float)(face.Y * bitmap.Height) + h / 2;
+            using var paint = new SKPaint { IsAntialias = true };
+            paint.Color = clothes[kind];
+            canvas.DrawRoundRect(new SKRect(cx - w * 1.1f, cy + h * 0.6f, cx + w * 1.1f, cy + h * 2.6f), w * 0.5f, w * 0.5f, paint);
+            paint.Color = hairs[kind];
+            canvas.DrawOval(cx, cy - h * 0.12f, w * 0.56f, h * 0.52f, paint);
+            paint.Color = skins[kind];
+            canvas.DrawOval(cx, cy + h * 0.04f, w * 0.44f, h * 0.44f, paint);
+            paint.Color = new SKColor(0x2A, 0x22, 0x1C);
+            canvas.DrawCircle(cx - w * 0.16f, cy - h * 0.02f, w * 0.05f, paint);
+            canvas.DrawCircle(cx + w * 0.16f, cy - h * 0.02f, w * 0.05f, paint);
+            paint.Style = SKPaintStyle.Stroke;
+            paint.StrokeWidth = Math.Max(1, w * 0.04f);
+            paint.Color = new SKColor(0xA0, 0x40, 0x40);
+            canvas.DrawArc(new SKRect(cx - w * 0.18f, cy + h * 0.02f, cx + w * 0.18f, cy + h * 0.26f), 20, 140, false, paint);
+        }
+    }
 
     private static DevelopSettings DevelopOf(int index) => index switch
     {

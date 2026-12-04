@@ -44,6 +44,8 @@
     <PackageReference Include="SkiaSharp" Version="2.88.9" />
     <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.0" />
     <PackageReference Include="MetadataExtractor" Version="2.9.3" />
+    <!-- The recognition of faces (Faces/FaceEngine): ONNX Runtime (MIT) runs YuNet and SFace on the CPU; it has no library for Intel Macs (FaceEngine.IsAvailable). -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
   </ItemGroup>
 
 </Project>

@@ -10,6 +10,7 @@ using MatCloud.Contract;
 using MatDesktop;
 using ThixPhoto.Controls;
 using ThixPhoto.Core.Business;
+using ThixPhoto.Core.Faces;
 using ThixPhoto.Core.Infrastructure;
 using ThixPhoto.Core.Models;
 using ThixPhoto.Dialogs;
@@ -27,6 +28,7 @@ public partial class SettingsPage : UserControl
     public const string LibraryTab = "library";
     public const string ImportTab = "import";
     public const string AiTab = "ai";
+    public const string PeopleTab = "people";
     public const string CloudTab = "cloud";
     public const string UpdatesTab = "updates";
     public const string AdvancedTab = "advanced";
@@ -62,6 +64,7 @@ public partial class SettingsPage : UserControl
         AutoInstallSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { InstallUpdatesAutomatically = AutoInstallSwitch.IsChecked == true }));
 
         WireAi();
+        FacesSwitch.IsCheckedChanged += async (_, _) => await SwitchFacesAsync();
         UpdateCoordinator.Checked += (_, result) => ShowUpdateResult(result);
         Ui.WhileShown(this, Subscribe, Unsubscribe, Load);
         Load();
@@ -75,6 +78,7 @@ public partial class SettingsPage : UserControl
         LibraryTab => LibraryTabItem,
         ImportTab => ImportTabItem,
         AiTab => AiTabItem,
+        PeopleTab => PeopleTabItem,
         CloudTab => CloudTabItem,
         UpdatesTab => UpdatesTabItem,
         AdvancedTab => AdvancedTabItem,
@@ -85,12 +89,108 @@ public partial class SettingsPage : UserControl
     {
         SettingsService.Changed += OnSettingsChanged;
         CloudSyncService.StatusChanged += OnCloudStatus;
+        FaceService.Progressed += OnFacesProgressed;
     }
 
     private void Unsubscribe()
     {
         SettingsService.Changed -= OnSettingsChanged;
         CloudSyncService.StatusChanged -= OnCloudStatus;
+        FaceService.Progressed -= OnFacesProgressed;
+    }
+
+    private void OnFacesProgressed(object? sender, EventArgs e) => Ui.Post(LoadFaces);
+
+    /// <summary>The tab Personen: the switch, how far the recognition is in the open library.</summary>
+    private void LoadFaces()
+    {
+        var wasLoading = _isLoading;
+        _isLoading = true;
+        try
+        {
+            var status = FaceService.Status();
+            FacesSwitch.IsChecked = status.IsEnabled;
+            FacesSwitch.IsEnabled = !AccessPolicy.IsAiDisabled && !AccessPolicy.IsConfigurationLocked && !_isDownloadingFaces;
+            FacesForgetButton.IsEnabled = FacesSwitch.IsEnabled && LibraryService.Current is not null;
+            if (!_isDownloadingFaces)
+            {
+                FacesRow.Description = FaceService.ModelsThere
+                    ? "Sieht sich die Fotos im Hintergrund an, neue gleich nach dem Import. Die Modelle sind auf diesem Computer."
+                    : $"Sieht sich die Fotos im Hintergrund an, neue gleich nach dem Import. Beim ersten Einschalten lädt ThixPhoto zwei Modelle (YuNet und SFace aus dem OpenCV Model Zoo, {FaceModels.DownloadMegabytes} MB).";
+                FacesProgress.Value = status.Photos == 0 ? 0 : 100.0 * status.Looked / status.Photos;
+            }
+
+            FacesStatusRow.Description = LibraryService.Current is null
+                ? "Keine Bibliothek geöffnet."
+                : $"{Formats.Count(status.Looked)} von {Formats.Count(status.Photos)} Fotos angesehen · {Formats.Count(status.Faces)} Gesichter · {Formats.Count(status.People)} Personen, davon {Formats.Count(status.Named)} mit Namen";
+            if (AccessPolicy.IsAiDisabled)
+            {
+                FacesMessage.Show("Die KI wurde von einem Administrator deaktiviert (Richtlinie DisableAi) – auch die Gesichtserkennung.", InfoSeverity.Info);
+            }
+        }
+        finally
+        {
+            _isLoading = wasLoading;
+        }
+    }
+
+    private bool _isDownloadingFaces;
+
+    private async Task SwitchFacesAsync()
+    {
+        if (_isLoading)
+        {
+            return;
+        }
+
+        var on = FacesSwitch.IsChecked == true;
+        FacesMessage.Hide();
+        _isDownloadingFaces = on && !FaceService.ModelsThere;
+        FacesSwitch.IsEnabled = false;
+        var progress = new Progress<WorkProgress>(step =>
+        {
+            FacesRow.Description = $"Lädt die Modelle … {step.Done / 1024} von {step.Total / 1024} MB";
+            FacesProgress.Value = step.Total == 0 ? 0 : 100.0 * step.Done / step.Total;
+        });
+        try
+        {
+            await FaceService.SetEnabledAsync(on, progress);
+            if (on)
+            {
+                FacesMessage.Show("Die Gesichtserkennung läuft. Die Personen findest du im Menü unter „Personen“.", InfoSeverity.Success);
+            }
+        }
+        catch (BusinessException ex)
+        {
+            FacesMessage.Show(ex.Message, InfoSeverity.Error);
+        }
+        finally
+        {
+            _isDownloadingFaces = false;
+            LoadFaces();
+        }
+    }
+
+    private async void OnFacesForgetClick(object? sender, RoutedEventArgs e)
+    {
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Gefundene Gesichter vergessen?",
+                "Die Erkennung wird ausgeschaltet, und dieser Computer vergisst die Gesichter und die Personen ohne Namen der geöffneten Bibliothek. Die Namen in den XMP-Dateien bleiben – sie erscheinen wieder.",
+                "Vergessen", isDestructive: true))
+        {
+            return;
+        }
+
+        try
+        {
+            await FaceService.SetEnabledAsync(false, forget: true);
+            FacesMessage.Show("Vergessen. Die Namen aus den XMP-Dateien sind wieder da.", InfoSeverity.Success);
+        }
+        catch (BusinessException ex)
+        {
+            FacesMessage.Show(ex.Message, InfoSeverity.Error);
+        }
+
+        LoadFaces();
     }
 
     private void OnSettingsChanged(object? sender, AppSettings settings) => Ui.Post(Load);
@@ -156,6 +256,7 @@ public partial class SettingsPage : UserControl
             }
 
             LoadCloud();
+            LoadFaces();
         }
         finally
         {
