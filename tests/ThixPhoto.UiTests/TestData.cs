@@ -173,8 +173,11 @@ internal sealed class TestData : IDisposable
 
         Windows.Clear();
 
-        // the faces of the library in the background end while it is still open
-        FaceService.WaitForBackgroundAsync().GetAwaiter().GetResult();
+        // the faces of the library in the background end while it is still open – waited for on the thread pool, never on the dispatcher this runs on
+        if (!Task.Run(FaceService.WaitForBackgroundAsync).Wait(WorkLimit))
+        {
+            unfinished.Add(new TimeoutException($"The faces in the background still ran {WorkLimit.TotalSeconds:0} s after the test"));
+        }
         Ui.OpenExternalForTests = null;
         FolderPicker.AnswerForTests = null;
         Pages.DevelopPage.DevelopForTests = null;

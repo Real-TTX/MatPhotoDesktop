@@ -113,7 +113,7 @@ public static class FaceService
                 return;
             }
 
-            await worker;
+            await worker.ConfigureAwait(false);
         }
     }
 
