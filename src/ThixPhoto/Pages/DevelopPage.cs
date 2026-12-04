@@ -347,6 +347,9 @@ public sealed class DevelopPage : UserControl
     /// <summary>The photo the picture on the stage was developed from (tests).</summary>
     internal long? DevelopedId { get; private set; }
 
+    /// <summary>A change of the photo is being written (also the one the view writes when it leaves, e.g. with its window).</summary>
+    internal bool IsSaving => !_saving.IsCompleted;
+
     /// <summary>The last showing of a photo (tests wait for it).</summary>
     internal Task Showing { get; private set; } = Task.CompletedTask;
 

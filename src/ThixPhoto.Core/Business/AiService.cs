@@ -301,9 +301,16 @@ public static partial class AiService
                 Log.Info($"KI: {result.Described} Fotos im Hintergrund beschrieben, {result.Failed} nicht.");
                 DescribedInBackground?.Invoke(null, result);
             }
-            catch (Exception ex) when (ex is BusinessException or OperationCanceledException or IOException)
+            catch (Exception ex) when (ex is BusinessException or OperationCanceledException or IOException or LibraryClosedException)
             {
                 Log.Warning($"KI: Beschreiben im Hintergrund ging nicht: {ex.Message}");
+                DescribedInBackground?.Invoke(null, new AiDescribeResult(0, 0, ids.Length, [ex.Message]));
+            }
+            catch (Exception ex)
+            {
+                // the worker goes on (and ends through the check above): a fault here would leave _worker set, and nothing would be described in the background
+                // any more until ThixPhoto starts again
+                Log.Error("KI: Beschreiben im Hintergrund", ex);
                 DescribedInBackground?.Invoke(null, new AiDescribeResult(0, 0, ids.Length, [ex.Message]));
             }
         }

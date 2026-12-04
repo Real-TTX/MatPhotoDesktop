@@ -59,7 +59,10 @@ public sealed class WindowTests : IDisposable
         window.LibraryForm.Tabs.SelectedIndex = 1;
         window.LibraryForm.FolderBox.Text = _data.PickedFolder;
         window.LibraryForm.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await TestData.UntilAsync(() => LibraryService.Current?.Name == "Fotos", "the new library is open");
+
+        // the end of the save: the library is "current" before it finished opening, and the form goes only after it
+        await TestData.UntilAsync(() => LibraryService.Current?.Name == "Fotos" && LibraryService.Status.State == LibraryState.Ready && window.CurrentPage is not LibraryForm,
+            "the new library is open and the form left");
         Assert.True(File.Exists(LibraryLayout.ManifestFile(_data.PickedFolder)));
         window.IsExiting = true;
         window.Close();
@@ -1601,9 +1604,9 @@ public sealed class WindowTests : IDisposable
         window.LibraryForm.Tabs.SelectedIndex = 1;
         window.LibraryForm.FolderBox.Text = third;
         window.LibraryForm.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await TestData.UntilAsync(() => LibraryService.Current?.Name == "Dritte", "the new library is open");
-        await TestData.SettleAsync();
-        Assert.IsType<PhotosPage>(window.CurrentPage);
+
+        // the end of the save, not its start: the library is "current" before it finished opening, the grid comes back only after it
+        await TestData.UntilAsync(() => LibraryService.Current?.Name == "Dritte" && window.CurrentPage is PhotosPage, "the new library is open and back leads to the grid");
         window.IsExiting = true;
         window.Close();
     }

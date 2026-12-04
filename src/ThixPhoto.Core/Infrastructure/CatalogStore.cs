@@ -44,6 +44,7 @@ internal sealed class CatalogStore : IDisposable
 
     private readonly Lock _gate = new();
     private readonly SqliteConnection _connection;
+    private bool _closed;
 
     public CatalogStore(string path)
     {
@@ -60,7 +61,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT Path, Id, Size, Modified, SidecarModified FROM Photo";
             using var reader = command.ExecuteReader();
             var states = new Dictionary<string, FileState>(StringComparer.OrdinalIgnoreCase);
@@ -78,7 +79,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
+            using var transaction = Connection.BeginTransaction();
             UpsertIn(transaction, photos);
             transaction.Commit();
         }
@@ -95,10 +96,10 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
+            using var transaction = Connection.BeginTransaction();
             SqliteCommand Command(string sql)
             {
-                var command = _connection.CreateCommand();
+                var command = Connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = sql;
                 return command;
@@ -213,9 +214,9 @@ internal sealed class CatalogStore : IDisposable
 
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
+            using var transaction = Connection.BeginTransaction();
             long id;
-            using (var find = _connection.CreateCommand())
+            using (var find = Connection.CreateCommand())
             {
                 find.Transaction = transaction;
                 find.CommandText = "SELECT Id FROM Photo WHERE RemoteId = $remote AND Path = $path ORDER BY Id LIMIT 1";
@@ -229,7 +230,7 @@ internal sealed class CatalogStore : IDisposable
                 id = found;
             }
 
-            using (var taken = _connection.CreateCommand())
+            using (var taken = Connection.CreateCommand())
             {
                 taken.Transaction = transaction;
                 taken.CommandText = "SELECT COUNT(*) FROM Photo WHERE Path = $path AND Id <> $id";
@@ -241,7 +242,7 @@ internal sealed class CatalogStore : IDisposable
                 }
             }
 
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
                 UPDATE Photo SET Path = $path, AlbumPath = $album, FileName = $name, Kind = $kind, IsRaw = $raw, Size = $size, Modified = $modified, TakenDate = $taken,
@@ -264,7 +265,7 @@ internal sealed class CatalogStore : IDisposable
     /// <summary>Adds or replaces photos (by path) within a transaction that is open.</summary>
     private void UpsertIn(SqliteTransaction transaction, IEnumerable<(PhotoRecord Photo, DevelopSettings Develop, long SidecarModified)> photos)
     {
-        using var command = _connection.CreateCommand();
+        using var command = Connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO Photo (Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber,
@@ -348,7 +349,7 @@ internal sealed class CatalogStore : IDisposable
 
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "UPDATE Photo SET SidecarModified = $unread, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2 WHERE Id IN (SELECT value FROM json_each($ids))";
             command.Parameters.AddWithValue("$unread", SidecarUnread);
             command.Parameters.AddWithValue("$now", Now());
@@ -361,8 +362,8 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
-            using var command = _connection.CreateCommand();
+            using var transaction = Connection.BeginTransaction();
+            using var command = Connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = $"""
                 UPDATE Photo SET Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator,
@@ -392,7 +393,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Id = $id";
             command.Parameters.AddWithValue("$id", id);
             using var reader = command.ExecuteReader();
@@ -404,7 +405,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Path = $path";
             command.Parameters.AddWithValue("$path", path);
             using var reader = command.ExecuteReader();
@@ -421,7 +422,7 @@ internal sealed class CatalogStore : IDisposable
 
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Id IN (SELECT value FROM json_each($ids))";
             command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids));
             using var reader = command.ExecuteReader();
@@ -440,7 +441,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT Develop FROM Photo WHERE Id = $id";
             command.Parameters.AddWithValue("$id", id);
             return command.ExecuteScalar() is string json ? Deserialize<DevelopSettings>(json) ?? DevelopSettings.Default : DevelopSettings.Default;
@@ -452,7 +453,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "UPDATE Photo SET Width = $width, Height = $height, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2 WHERE Id = $id";
             command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$width", width);
@@ -466,8 +467,8 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
-            using var command = _connection.CreateCommand();
+            using var transaction = Connection.BeginTransaction();
+            using var command = Connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "DELETE FROM Photo WHERE Path = $path";
             var parameter = command.Parameters.Add("$path", SqliteType.Text);
@@ -486,7 +487,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = """
                 DELETE FROM Photo WHERE Path = $to AND Path <> $from;
                 UPDATE Photo SET Path = $to, AlbumPath = $album, FileName = $name, UpdateDate = $now, UpdateState = 2 WHERE Path = $from;
@@ -506,8 +507,8 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
-            using var command = _connection.CreateCommand();
+            using var transaction = Connection.BeginTransaction();
+            using var command = Connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
                 UPDATE Photo SET Path = $to || substr(Path, length($from) + 1), AlbumPath = $to || substr(AlbumPath, length($from) + 1), UpdateDate = $now, UpdateState = 2
@@ -534,7 +535,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             var where = new List<string>();
             switch (query.Scope)
             {
@@ -606,7 +607,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = scope switch
             {
                 PhotoScope.Favorites => $"SELECT COUNT(*) FROM Photo WHERE Flag = {(int)PhotoFlag.Pick}",
@@ -629,7 +630,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = """
                 WITH Counted AS (
                     SELECT AlbumPath, COUNT(*) AS PhotoCount, MIN(TakenDate) AS FirstTaken, MAX(TakenDate) AS LastTaken,
@@ -669,7 +670,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT Keywords FROM Photo WHERE Keywords <> ''";
             using var reader = command.ExecuteReader();
             var counts = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
@@ -690,7 +691,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT DISTINCT IFNULL(CameraMake, ''), IFNULL(CameraModel, '') FROM Photo WHERE CameraModel IS NOT NULL OR CameraMake IS NOT NULL";
             using var reader = command.ExecuteReader();
             var cameras = new SortedSet<string>(StringComparer.CurrentCultureIgnoreCase);
@@ -720,7 +721,7 @@ internal sealed class CatalogStore : IDisposable
 
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Size IN (SELECT value FROM json_each($sizes))";
             command.Parameters.AddWithValue("$sizes", JsonSerializer.Serialize(sizes));
             using var reader = command.ExecuteReader();
@@ -741,7 +742,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "UPDATE Photo SET ContentHash = $hash WHERE Id = $id AND Size = $size AND Modified = $modified";
             command.Parameters.AddWithValue("$hash", hash);
             command.Parameters.AddWithValue("$id", id);
@@ -758,8 +759,8 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
-            using var command = _connection.CreateCommand();
+            using var transaction = Connection.BeginTransaction();
+            using var command = Connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "DELETE FROM Folder";
             command.ExecuteNonQuery();
@@ -781,7 +782,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT Path FROM Folder";
             using var reader = command.ExecuteReader();
             var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -798,7 +799,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "INSERT OR IGNORE INTO Folder (Path, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState) VALUES ($path, $now, 1, $now, 1, 1)";
             command.Parameters.AddWithValue("$path", path);
             command.Parameters.AddWithValue("$now", Now());
@@ -810,7 +811,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "DELETE FROM Folder WHERE Path = $path OR Path LIKE $prefix ESCAPE '\\'; DELETE FROM Photo WHERE AlbumPath = $path OR AlbumPath LIKE $prefix ESCAPE '\\';";
             command.Parameters.AddWithValue("$path", path);
             command.Parameters.AddWithValue("$prefix", EscapeLike(path) + "/%");
@@ -823,7 +824,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT Path FROM Photo WHERE AlbumPath = $path OR AlbumPath LIKE $prefix ESCAPE '\\'";
             command.Parameters.AddWithValue("$path", folder);
             command.Parameters.AddWithValue("$prefix", EscapeLike(folder) + "/%");
@@ -843,7 +844,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = """
                 SELECT EXISTS (SELECT 1 FROM Folder WHERE Path = $path OR Path LIKE $prefix ESCAPE '\')
                     OR EXISTS (SELECT 1 FROM Photo WHERE AlbumPath = $path OR AlbumPath LIKE $prefix ESCAPE '\')
@@ -860,7 +861,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT Value FROM State WHERE Key = $key";
             command.Parameters.AddWithValue("$key", key);
             return command.ExecuteScalar() as string;
@@ -871,7 +872,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "INSERT INTO State (Key, Value) VALUES ($key, $value) ON CONFLICT (Key) DO UPDATE SET Value = $value";
             command.Parameters.AddWithValue("$key", key);
             command.Parameters.AddWithValue("$value", value);
@@ -899,7 +900,7 @@ internal sealed class CatalogStore : IDisposable
 
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "DELETE FROM State WHERE Key = $key AND Value = $value";
             command.Parameters.AddWithValue("$key", ScanWantedKey);
             command.Parameters.AddWithValue("$value", wanted);
@@ -919,7 +920,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "DELETE FROM State WHERE Key = $key";
             command.Parameters.AddWithValue("$key", DevelopOutdatedKey);
             command.ExecuteNonQuery();
@@ -933,7 +934,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT e.PhotoId, e.TextHash, e.Vector FROM Embedding e JOIN Photo p ON p.Id = e.PhotoId WHERE e.Model = $model";
             command.Parameters.AddWithValue("$model", model);
             using var reader = command.ExecuteReader();
@@ -954,8 +955,8 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
-            using var command = _connection.CreateCommand();
+            using var transaction = Connection.BeginTransaction();
+            using var command = Connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
                 INSERT INTO Embedding (PhotoId, Model, TextHash, Vector) VALUES ($id, $model, $hash, $vector)
@@ -975,7 +976,7 @@ internal sealed class CatalogStore : IDisposable
                 command.ExecuteNonQuery();
             }
 
-            using var cleanup = _connection.CreateCommand();
+            using var cleanup = Connection.CreateCommand();
             cleanup.Transaction = transaction;
             cleanup.CommandText = "DELETE FROM Embedding WHERE PhotoId NOT IN (SELECT Id FROM Photo)";
             cleanup.ExecuteNonQuery();
@@ -987,15 +988,22 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
+            _closed = true;
             _connection.Dispose();
         }
     }
+
+    /// <summary>
+    /// The connection of the index; once the library is closed a <see cref="LibraryClosedException"/> (work that was still under way ends), not SQLite's
+    /// "can only be called when the connection is open". Used under <see cref="_gate"/>, which <see cref="Dispose"/> takes too.
+    /// </summary>
+    private SqliteConnection Connection => _closed ? throw new LibraryClosedException() : _connection;
 
     // ---- Plumbing --------------------------------------------------------------------------------------------------
 
     private void CreateSchema()
     {
-        using var command = _connection.CreateCommand();
+        using var command = Connection.CreateCommand();
         command.CommandText = "PRAGMA user_version";
         var version = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
         command.CommandText = $"""
@@ -1083,7 +1091,7 @@ internal sealed class CatalogStore : IDisposable
     /// </summary>
     private void Upgrade(int version)
     {
-        using (var columns = _connection.CreateCommand())
+        using (var columns = Connection.CreateCommand())
         {
             columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Photo') WHERE name = 'ContentHash'";
             if (Convert.ToInt64(columns.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
@@ -1094,7 +1102,7 @@ internal sealed class CatalogStore : IDisposable
         }
 
         var stamps = new List<(long Id, string Stamp)>();
-        using (var select = _connection.CreateCommand())
+        using (var select = Connection.CreateCommand())
         {
             select.CommandText = "SELECT Id, Develop FROM Photo WHERE Develop IS NOT NULL";
             using var reader = select.ExecuteReader();
@@ -1104,8 +1112,8 @@ internal sealed class CatalogStore : IDisposable
             }
         }
 
-        using var transaction = _connection.BeginTransaction();
-        using var command = _connection.CreateCommand();
+        using var transaction = Connection.BeginTransaction();
+        using var command = Connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "UPDATE Photo SET EditStamp = $stamp WHERE Id = $id";
         var id = command.Parameters.Add("$id", SqliteType.Integer);
@@ -1195,7 +1203,7 @@ internal sealed class CatalogStore : IDisposable
     {
         foreach (var photo in FindManyUnlocked(ids.ToList()))
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "UPDATE Photo SET SearchText = $search WHERE Id = $id";
             command.Parameters.AddWithValue("$search", SearchTextOf(photo));
             command.Parameters.AddWithValue("$id", photo.Id);
@@ -1205,7 +1213,7 @@ internal sealed class CatalogStore : IDisposable
 
     private void RefreshSearchTextWhere(string condition, params (string Name, string Value)[] parameters)
     {
-        using var select = _connection.CreateCommand();
+        using var select = Connection.CreateCommand();
         select.CommandText = $"SELECT Id FROM Photo WHERE {condition}";
         foreach (var (name, value) in parameters)
         {
@@ -1231,7 +1239,7 @@ internal sealed class CatalogStore : IDisposable
             return [];
         }
 
-        using var command = _connection.CreateCommand();
+        using var command = Connection.CreateCommand();
         command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Id IN (SELECT value FROM json_each($ids))";
         command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids));
         using var reader = command.ExecuteReader();

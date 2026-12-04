@@ -85,8 +85,20 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     every page light/dark).
   `THIXPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
   changing the engine or a look.
-  Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`). `SamplePhotos` (Core) draws 17 photos in five
+  Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`; after a test the token store stays in memory and
+  `AppPaths` points to a folder of the tests, never back to the real one, so work that ends late writes nothing real). `SamplePhotos` (Core) draws 17 photos in five
   albums with EXIF (dates, cameras, places) and marks/developments: tests, self test and snapshots use it.
+  **The end of a UI test** (Avalonia.Headless gives every test a dispatcher of its own and shuts it down after it): `TestApp` clears the
+  thread's synchronization context before each test (Avalonia kept the one of a test whose end went wrong, and every await of the next test
+  went to that dead dispatcher – the hours-long hangs on the macOS runner) and collects every error on the dispatcher instead of letting it
+  out (thrown during the shutdown, it stopped it halfway). `TestData` closes the windows `WindowAsync` showed – also after a failed test –,
+  waits (running the dispatcher, at most 30 s) until their saves and the previews being made have ended (`MainWindow.IsSavingForTests`,
+  `ThumbnailService.FreeSlots`) before the library closes, fails the test with what the dispatcher collected, and fails the next test when work of
+  the one before broke after it or a preview slot was lost (once: the tests after it count without that slot). `LibraryClosedException` is not an error there, as in the app. A test waits for the
+  end of what it started (e.g. the library form: the grid back, not only `LibraryService.Current`) before it closes the window.
+  **CI:** the test steps stop a test that hangs after 10 minutes (`--blame-hang-timeout`, a full dump) and the step after 30;
+  `scripts/test-hang-stacks.sh` then prints the tests in the order they ran, the stacks of every thread, the awaits that wait (`dumpasync`)
+  and Avalonia's dispatchers into the log.
 - **Snapshots:** `dotnet run --project src/ThixPhoto -- --snapshot docs/images` draws every window headless (light, dark) from the
   sample library "Familienfotos" (+ a NAS and a MatPhoto library that stay closed, two collections) with pinned clock 12.11.2026 14:32,
   version 1.0.0, computer ANNA-PC: `setup-*`, `main-{photos,album,favorites,develop,albums,album-form,collections,collection-form,import,
@@ -114,7 +126,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
   MatCloud/            COPY of MatCloud's contract (CloudApps.Photo, general sync, sign-in, CloudHandoff)
   Models/              Photo (PhotoRecord, PhotoMarks, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Develop (DevelopSettings,
                        DevelopPreset, ExportPreset), Query (PhotoQuery, PhotoScope, PhotoFilter, PhotoSort, PhotoCollection), Library,
-                       Import, Trash, AppSettings, SyncState, InstallerConfig, BusinessException
+                       Import, Trash, AppSettings, SyncState, InstallerConfig, BusinessException, LibraryClosedException (work on a
+                       library closed or switched meanwhile ends with it: CatalogStore throws it once closed; App.OnUnhandledException
+                       logs it without a message – the files were written before the index, the next scan brings the index up to date)
   Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, ContentHash (MatPhoto's rule: SHA-256 of a photo, of a
                        large video its size and ends), XmpSidecar (read/update/write, keeps foreign
                        properties; Read tells "none" from "cannot be read now" (SidecarStatus): such a sidecar keeps what the index knows
@@ -164,7 +178,13 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
   Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
   Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min and
-                       when the index wants one (CatalogStore.ScanWanted; PollAsync scans then at once), PollAsync, MatPhoto sign-in), LibrarySession (the open library; ChangeOneByOneAsync serialises marks changes),
+                       when the index wants one (CatalogStore.ScanWanted; PollAsync scans then at once), PollAsync, MatPhoto sign-in; the
+                       first scan is decided at the opening (FirstScan); the status is set only while its library is the open one
+                       (SetStatusWhileOpen, under the gate Close takes before it closes the index) – work that ends after a close or the
+                       opening of another library (an opening, a scan, the watch loop) changes nothing; a scan reports its progress on its own
+                       thread (ScanProgress, not Progress<T>: a posted report came after the scan's last status and said Scanning again);
+                       two openings at once close the one that lost), LibrarySession (the open library; ChangeOneByOneAsync serialises marks
+                       changes; ScanGate: one scan after the other, per library; Stopping stays readable after the close),
                        CatalogService (query, marks) + TrashService, AlbumService (albums inside albums: MoveAsync, RenameAsync = name +
                        place in one folder move, MoveTargets/PlaceOf/FolderOf for the UI, "Oberste Ebene" = TopLevelOf(date of the name –
                        AlbumNames.Parse reads year first and day first), the top of a library with year folders a place of its own
@@ -188,7 +208,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        GetToCopyAsync for the copy: a BusinessException while MatPhoto is offline or answers `developRead` false; ReadAsync for
                        the photo view: DevelopReading with a Doubt when the library cannot confirm it – the index stands in, no preset of it),
                        ThumbnailService.TrimThumbnails (after a scan: this computer's thumbnail cache loses what no photo shows any more; the
-                       library's own cache on a share is never trimmed), DevelopService.SaveAsync
+                       library's own cache on a share is never trimmed; its slots for making thumbnails and previews (SlotCount, FreeSlots) are taken and given back
+                       on the thread pool (MakeAsync in Task.Run), never through the caller's thread – a continuation posted to a UI dispatcher that ended never ran its
+                       finally, and with every slot lost every preview waited forever), DevelopService.SaveAsync
                        (with `from`, the settings the view started from: only what the view changed goes on what the library has),
                        DevelopSettings.Turned/Mirrored (a turn or mirror as seen: the crop and the straightening go with it),
                        AiService (settings + API key in the token store, AdjustAsync = the assistant of the photo view (a wish → slider

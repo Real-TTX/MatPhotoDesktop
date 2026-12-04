@@ -8,6 +8,7 @@ namespace ThixPhoto.Core.Business;
 internal sealed class LibrarySession : IDisposable
 {
     private readonly CancellationTokenSource _stop = new();
+    private readonly CancellationToken _stopping;
     private readonly Lock _collectionsGate = new();
     private readonly SemaphoreSlim _marksGate = new(1, 1);
     private IReadOnlyList<PhotoCollection> _collections = [];
@@ -18,6 +19,7 @@ internal sealed class LibrarySession : IDisposable
         Library = library;
         Source = source;
         Store = new CatalogStore(Path.Combine(AppPaths.LibraryDirectory(library.Id), "index.db"));
+        _stopping = _stop.Token;
     }
 
     public Library Library { get; }
@@ -26,7 +28,11 @@ internal sealed class LibrarySession : IDisposable
 
     public CatalogStore Store { get; }
 
-    public CancellationToken Stopping => _stop.Token;
+    /// <summary>Cancelled when the library is closed; it stays readable after the close (work that ends then still asks it).</summary>
+    public CancellationToken Stopping => _stopping;
+
+    /// <summary>One scan of this library after the other (Neu einlesen, the watch loop, an import). Per library: a scan of a closed one never holds up the next.</summary>
+    public SemaphoreSlim ScanGate { get; } = new(1, 1);
 
     public IReadOnlyList<PhotoCollection> Collections => Volatile.Read(ref _collections);
 

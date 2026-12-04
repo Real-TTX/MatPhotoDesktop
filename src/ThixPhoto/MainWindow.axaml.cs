@@ -111,15 +111,23 @@ public partial class MainWindow : MatWindow
         LibraryService.Changed += OnLibrary;
         LibraryService.ListChanged += OnLibrary;
         LibraryService.StatusChanged += OnStatus;
-        UpdateCoordinator.Checked += (_, _) => Ui.Post(ApplySidebar);
-        CloudSyncService.StatusChanged += (_, _) => Ui.Post(RefreshCloudStatus);
-        SettingsService.Changed += (_, _) => Ui.Post(RefreshCloudStatus);
+        EventHandler<UpdateCheckResult> onUpdate = (_, _) => Ui.Post(ApplySidebar);
+        EventHandler<SyncStatus> onCloud = (_, _) => Ui.Post(RefreshCloudStatus);
+        EventHandler<AppSettings> onSettings = (_, _) => Ui.Post(RefreshCloudStatus);
+        UpdateCoordinator.Checked += onUpdate;
+        CloudSyncService.StatusChanged += onCloud;
+        SettingsService.Changed += onSettings;
+
+        // every handler on a static event goes with the window: a closed window must not stay reachable and work on (a UI test closes one per test)
         Closed += (_, _) =>
         {
             LibraryService.CurrentChanged -= OnLibrary;
             LibraryService.Changed -= OnLibrary;
             LibraryService.ListChanged -= OnLibrary;
             LibraryService.StatusChanged -= OnStatus;
+            UpdateCoordinator.Checked -= onUpdate;
+            CloudSyncService.StatusChanged -= onCloud;
+            SettingsService.Changed -= onSettings;
         };
         ApplySidebar();
         RefreshSidebar();
@@ -147,6 +155,9 @@ public partial class MainWindow : MatWindow
     public PhotosPage PhotosPage => _photos;
 
     public DevelopPage DevelopPage => _develop.Value;
+
+    /// <summary>The photo view, if it was ever shown, still writes a change (the end of a UI test waits for it before the library closes).</summary>
+    internal bool IsSavingForTests => _develop.IsValueCreated && _develop.Value.IsSaving;
 
     public AlbumsPage AlbumsPage => _albums.Value;
 
