@@ -299,7 +299,11 @@ public sealed class WindowTests : IDisposable
         await TestData.SettleAsync();
         Assert.Equal($"Ordner: {Wedding}/2025.09.20 Tanz", form.FolderText.Text);
         form.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await TestData.UntilAsync(() => Directory.Exists(Path.Combine(folder, "2025", "2025.09.20 Hochzeit Lena und Tom", "2025.09.20 Tanz")), "the new album inside");
+        // the save is done when the form is left (a window closed before would close the library under it)
+        await TestData.UntilAsync(() => window.CurrentPage is not AlbumForm, "back from the form");
+        Assert.True(Directory.Exists(Path.Combine(folder, "2025", "2025.09.20 Hochzeit Lena und Tom", "2025.09.20 Tanz")));
+        Assert.NotNull(AlbumService.Find($"{Wedding}/2025.09.20 Tanz"));
+        await TestData.SettleAsync();
         window.IsExiting = true;
         window.Close();
     }
@@ -451,7 +455,10 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(("", "Oberste Ebene (Jahresordner)", "Im Jahresordner 2024"), (chooser.Entries[0].Key, chooser.Entries[0].Title, chooser.Entries[0].Detail));
         Assert.Equal((AlbumPlace.LibraryTopPath, "Bibliothek (ganz oben)", "Hier liegt es jetzt"), (chooser.Entries[1].Key, chooser.Entries[1].Title, chooser.Entries[1].Detail));
         chooser.Answer("");
-        await TestData.UntilAsync(() => Directory.Exists(Path.Combine(folder, "2024", "2024.12.24 Weihnachten daheim")), "into its year folder");
+        // the move is done when the page follows the album (a window closed before would close the library under it)
+        await TestData.UntilAsync(() => page.Table.SelectedItem?.Path == "2024/2024.12.24 Weihnachten daheim", "into its year folder");
+        Assert.True(Directory.Exists(Path.Combine(folder, "2024", "2024.12.24 Weihnachten daheim")));
+        await TestData.SettleAsync();
         window.IsExiting = true;
         window.Close();
     }
