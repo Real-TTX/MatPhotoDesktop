@@ -28,17 +28,36 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
 - `dotnet test ThixPhoto.slnx`:
   - `tests/ThixPhoto.Tests` (no UI): the format (`FormatTests`: album names, XMP round trip incl. foreign properties and Adobe-named
     sidecars, journals, media types), folder libraries (`LibraryTests`: read, search, marks into XMP + journal, **two computers on one
-    share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, import, export, policies), the develop
-    engine (`DevelopTests`), MatPhoto against `FakeMatPhoto` (`MatPhotoTests`: also photos of one change feed that swap paths or take the
+    share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, import, export, policies), albums inside
+    albums (`AlbumNestingTests`: a move with photos, sidecars and the albums inside, back to "Oberste Ebene", what is refused (also hidden
+    folders and the trash that are there on disk, a year's name at the top – in a library without year folders too –, a folder the index still
+    knows but another computer put into the trash or Explorer removed: nothing made again), the form's one move of name + place, a name taken
+    told at the field that changed, an album at the top of a library with year folders keeping its place, a library without year folders, one
+    naming albums day first, a year folder with photos of its own neither renamed nor moved, what a delete takes along, a year folder a move or a delete left
+    empty (going with a `.DS_Store`, `Thumbs.db`, `desktop.ini`, `@eaDir` in it; one a file of another program keeps, or its own photos moved or
+    trashed left, staying in the list to be deleted – on every computer), a move into a new year folder that fails (a photo open in another program on
+    Windows, the album gone meanwhile) leaving no year folder, a second computer and a MatPhoto library (`albums/rename`, the feed) ending with the same index, an album trashed and made again
+    (and moved) keeping on another computer only what is in it now, a share away for a moment while lines are read changing nothing in the
+    index and the lines read again taken once (a freed name taken again, a photo moved before an album – `FolderSource.JournalReadForTests`),
+    an album moved elsewhere into a folder this computer moved meanwhile keeping its photos until the library is read again
+    (`CatalogStore.ScanWanted`), a rename of only the case failing halfway leaving the album as it was (`FolderSource.CaseRenameForTests`), in
+    MatPhoto an album another device put into the trash taking no album and not made again (`GET albums` before), leaving the index at the
+    next poll – also an empty one –, a folder whose name MatPhoto would not give no place and not moved, one longer than a title (121 characters and more: MatPhoto takes any length) renamed, moved and a place), the develop engine (`DevelopTests`), MatPhoto against `FakeMatPhoto` (`MatPhotoTests`: also photos of one change feed that swap paths or take the
     path another one leaves; `Round4CoreTests`: `developRead` false and an unreachable MatPhoto copy nothing, the answer for one photo moves
     a moved photo and never brings back one moved or trashed while it was under way, an undeveloped stand-in picture is never kept; the fake
-    speaks `developRead`, `X-MatPhoto-Picture: undeveloped`, holds a single-photo GET and can be down), ThixCloud against `FakeCloud` (`CloudSyncTests`),
+    speaks `developRead`, `X-MatPhoto-Picture: undeveloped`, `albums/rename` into another folder, `albums/trash`, MatPhoto's `CleanPath` of a path an
+    app sends, an album trashed by another device or found by its scan, holds a single-photo GET and can be down), ThixCloud against `FakeCloud` (`CloudSyncTests`),
     the AI against `FakeAi` (`AiTests`: OpenAI API with a chat that answers per album and concept vectors – the UI tests link it too;
     `RealAiTests` only with `THIXPHOTO_REAL_AI=http://localhost:11434/v1`: a real model describes the samples, a report shows the
     similarities of nine searches – run it after changing the prompt, the embedding prefixes or the cut),
     setup/autostart/updates (`PlatformTests`). No internet, no accounts.
   - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
-    view writing sliders, album form, smart collection, the KI tab with describing and the search by meaning, the photo view (a look and its
+    view writing sliders, album form, albums inside albums ("Liegt in" of the form – typing a name finds the place –, an album dragged in the
+    menu – never into itself, also while a photo of it is open (the note over the photo saying so; beside Einstellungen and Über their message, every page a place for it, never the desktop), the album form beside the menu going on with it –, "Verschieben …" of the albums
+    page – the moved album staying chosen there, also when dragged in the menu or moved by its form; a list keeping the row chosen on screen when a
+    search goes –, an album at the top of the library
+    keeping its place, the delete question naming the albums inside, the photos directly in the
+    library folder as no album, a year folder with photos of its own neither edited, moved nor dragged), smart collection, the KI tab with describing and the search by meaning, the photo view (a look and its
     strength, the crop frame, Esc out of cropping, before | after, zoom, E, the assistant, undo; the crop as a mode of its own – leaving it
     or switching the library writes nothing, never into another library –, the crop frame by pointer with and without a ratio, Enter in the
     crop bar and in the wish, the assistant's answer on the settings of now and dropped after leaving, undo per slider, turning with the
@@ -103,7 +122,16 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        raises CatalogStore's schema, which makes the stored stamps again). MatPhoto's
                        server has a port of this engine (../MatPhoto, Services/Library/DevelopEngine.cs): change both together
   Sources/             IPhotoSource (the contract of a library), FolderSource (folder and SMB share: scan with sidecar stamps,
-                       journals, albums, trash, import, collections), MatPhotoClient + MatPhotoSource (the app API; a development
+                       journals – a poll first works out what its lines mean and asks the disk, then changes the index: a folder counts as
+                       gone only while the library's journals can be seen, else an IOException before anything changed and the lines are read
+                       again (taken once); it asks at its end where the folders made, moved or removed are, so an album made and moved, a year
+                       folder emptied, an album trashed and made again under its name (it keeps only the photos on disk) leave no ghost; a moved
+                       folder that is not where the lines put it (this computer moved one above it meanwhile) keeps its rows and asks for a
+                       full scan (CatalogStore.WantScan/ScanWanted); the folder above a folder made, moved or removed only comes in, when it is
+                       there –, albums (a move makes no missing folder but a year folder, and removes it again when the album then does not
+                       move; a new case of a name goes through a name of its own and back when its second step fails; an emptied year folder
+                       goes with what a system left in it: MediaFormats.IsSystemLeftover), trash (an album trashed in the second photos of it
+                       were gets a batch of its own, `<stamp> (2)`), import, collections), MatPhotoClient + MatPhotoSource (the app API; a development
                        change (DevelopEdit) goes onto the development MatPhoto has: only what changed plus what is not at its default;
                        when MatPhoto answers none, every setting as the view shows it (DevelopEdit.Shown) but Lightroom's colour noise
                        reduction; the server's pictures are kept per the version of its pictures, `pictureVersion` → PhotoRecord.PictureVersion,
@@ -111,14 +139,24 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        is kept nowhere; RefreshAsync: `GET …/media/{id}` → PhotoAnswer (the development, `developRead`), put into the index only
                        onto the row still where it was asked (CatalogStore.PutAnswer: never brings back a photo that moved or left meanwhile; a
                        photo MatPhoto moved moves with its row); PollChangesAsync: CatalogStore.ApplyRemoteChanges moves rows by RemoteId in two
-                       steps (swaps and chains keep every id, no second row))
+                       steps (swaps and chains keep every id, no second row); a feed that names an album the index does not know, deleted
+                       photos or nothing at all brings `GET albums` again, so an album moved or trashed elsewhere leaves no empty album;
+                       HasFolderAsync asks `GET albums` before an album goes into a folder; RefusedFolderName: MatPhoto's CleanPath)
   Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state), CatalogStore (index.db per library: the index –
                        a cache, rebuilt from the files; also the vectors of the search by meaning), AppPaths, AppInfo, SettingsStore,
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
   Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
-  Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min,
-                       PollAsync, MatPhoto sign-in), LibrarySession (the open library; ChangeOneByOneAsync serialises marks changes),
-                       CatalogService (query, marks) + TrashService, AlbumService, CollectionService, DevelopService, ThumbnailService,
+  Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min and
+                       when the index wants one (CatalogStore.ScanWanted; PollAsync scans then at once), PollAsync, MatPhoto sign-in), LibrarySession (the open library; ChangeOneByOneAsync serialises marks changes),
+                       CatalogService (query, marks) + TrashService, AlbumService (albums inside albums: MoveAsync, RenameAsync = name +
+                       place in one folder move, MoveTargets/PlaceOf/FolderOf for the UI, "Oberste Ebene" = TopLevelOf(date of the name –
+                       AlbumNames.Parse reads year first and day first), the top of a library with year folders a place of its own
+                       (AlbumPlace.LibraryTopPath: an album there stays there); a year folder a move or a delete left empty goes:
+                       IPhotoSource.RemoveEmptyFolderAsync – List leaves out only the year folders that hold albums, so an empty one that
+                       stayed (a file of another program, its own photos gone) can be deleted; a year folder (LibraryLayout.IsYearFolder, in every library) is never renamed
+                       or moved (CanChange) and no album gets a year's name at the top; a target must be there in the library, whatever the
+                       index knows (IPhotoSource.HasFolderAsync: on disk, MatPhoto's `GET albums`); no path with a name the library does not
+                       take (IPhotoSource.RefusedFolderName: MatPhoto's CleanPath) is offered or sent; ContentsOf for the delete question), CollectionService, DevelopService, ThumbnailService,
                        PresetService, ImportService, ExportService, SettingsService, AccessPolicy, CloudSyncService + CloudSyncItems,
                        UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database,
                        LookService (the 22 looks in six groups, Apply with a strength via DevelopSettings.Blend, ApplyAsync for many
@@ -139,9 +177,10 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        SearchAsync: filters of the view + cosine, cut 40 % from the median to the best match, plain matches first;
                        EmbeddingPrefixes: the task prefixes of embeddinggemma/nomic/mxbai; IndexAsync)
 src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (title bar with the library chooser,
-                       PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel, DevelopPage, AlbumPages, CollectionPages,
+                       PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel, DevelopPage, AlbumPages ("Liegt in" of the form,
+                       "Verschieben …" through ChooseDialog), CollectionPages,
                        LibraryPages, PresetPages, ImportPage, TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
-                       rows), PhotoSidebar, PageFrame, EntryList, DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
+                       rows), PhotoSidebar (albums dragged onto albums: AlbumPathFormat, CanMoveAlbum, CanDragAlbum, AlbumDropped), PageFrame, EntryList (ChosenKey: the row chosen on screen – one a search hid stays unchosen; an entry that left the list itself stays chosen until AlbumsPage.FollowAlbum/Choose names its new key after a move), DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
                        that open and close), PhotoStage (fit/zoom/pan, before | after divider), CropOverlay (the crop frame on the
                        photo), LookGallery, MarkEditors, PhotoImages, …). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to
                        its library id and to a version that changes in the same step as the photo – develops, marks and answers of the assistant

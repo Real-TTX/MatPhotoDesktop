@@ -8,6 +8,8 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="36,28" MaxWidth="680" HorizontalAlignment="Left" Spacing="18">
         <TextBlock Text="Über ThixPhoto" Theme="{StaticResource MatText.PageTitle}" />
+        <!-- What the window did meanwhile (an album dragged in the menu) -->
+        <controls:InfoBar x:Name="PageMessage" Margin="0" />
         <Border Theme="{StaticResource MatCard}" Padding="24">
           <StackPanel Spacing="18">
             <StackPanel Orientation="Horizontal" Spacing="18">

@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using MatDesktop;
+using ThixPhoto.Controls;
 using ThixPhoto.Core.Business;
 using ThixPhoto.Core.Infrastructure;
 
@@ -18,8 +19,19 @@ public partial class AboutPage : UserControl
         ChannelText.Text = AppInfo.Channel switch { "release" => "Release (stabil)", "nightly" => "Nightly (Vorschau)", _ => "Lokaler Build" };
         SystemText.Text = $"{RuntimeInformation.OSDescription} ({UpdateService.PlatformKey}), .NET {Environment.Version}";
         DataText.Text = AppPaths.DataDirectory;
-        AttachedToVisualTree += (_, _) => RefreshUpdate();
+        AttachedToVisualTree += (_, _) =>
+        {
+            PageMessage.Hide();
+            RefreshUpdate();
+        };
         UpdateCoordinator.Checked += (_, _) => Ui.Post(RefreshUpdate);
+    }
+
+    /// <summary>Says under the title what the window did meanwhile (an album dragged in the menu went elsewhere, or why not).</summary>
+    internal void ShowMessage(string message, InfoSeverity severity)
+    {
+        PageMessage.Show(message, severity);
+        PageMessage.BringIntoView();
     }
 
     /// <summary>What the last update check found; the button leads to Einstellungen › Updates (install or check there).</summary>

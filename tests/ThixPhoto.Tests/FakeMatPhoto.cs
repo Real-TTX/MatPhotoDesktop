@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using SkiaSharp;
 using ThixPhoto.Core.Models;
 using ThixPhoto.Core.Sources;
@@ -30,6 +31,9 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
     private readonly Dictionary<string, (MatPhotoMediaDto Media, DateTimeOffset Deleted)> _trash = [];
     private readonly Dictionary<string, MatPhotoCollectionDto> _collections = [];
     private readonly HashSet<string> _albums = ["2024/2024.07.14 Sommer am See", "2025/2025.05.03 Wanderung im Harz"];
+
+    /// <summary>The revision of the last change of each album (made, renamed, moved, filled): the change feed names the albums changed since a revision.</summary>
+    private readonly Dictionary<string, long> _albumChangedAt = [];
     private readonly Dictionary<string, long> _changedAt = [];
 
     /// <summary>The development in the sidecar of each photo – the truth; the record (<see cref="Media"/>) says none for one that develops nothing, as MatPhoto.</summary>
@@ -60,6 +64,21 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
     /// <summary>The requests ThixPhoto made ("PUT .../media/1/marks").</summary>
     public List<string> Requests { get; } = [];
+
+    /// <summary>The albums renamed or moved with <c>albums/rename</c> (path, new path), as asked.</summary>
+    public List<(string Path, string NewPath)> Renames { get; } = [];
+
+    /// <summary>The albums the server has now (also the empty ones).</summary>
+    public IReadOnlyList<string> AlbumPaths
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. _albums.Order(StringComparer.Ordinal)];
+            }
+        }
+    }
 
     public bool CanWrite { get; set; } = true;
 
@@ -248,14 +267,35 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                     var since = long.Parse(query["since"]!);
                     var items = _media.Values.Where(media => _changedAt.GetValueOrDefault(media.Id) > since).ToList();
                     var deleted = _changedAt.Where(entry => entry.Value > since && !_media.ContainsKey(entry.Key)).Select(entry => entry.Key).ToList();
-                    return Ok(new MatPhotoChanges(items, deleted, [.. _albums], _revision, false));
+                    var albums = _albums.Where(album => _albumChangedAt.GetValueOrDefault(album) > since).Order(StringComparer.Ordinal).ToList();
+                    return Ok(new MatPhotoChanges(items, deleted, albums, _revision, false));
                 }
 
                 case ["albums"] when request.Method == HttpMethod.Get:
                     return Ok(_albums.Select(album => new MatPhotoAlbumDto(album, _media.Values.Count(media => media.AlbumPath == album))).ToList());
                 case ["albums"]:
-                    _albums.Add(JsonDocument.Parse(body!).RootElement.GetProperty("path").GetString()!);
+                {
+                    // CreateAtAsync: a path of names MatPhoto would give (CleanPath), its folder and the folders above it made
+                    var album = JsonDocument.Parse(body!).RootElement.GetProperty("path").GetString()!;
+                    if (!IsCleanPath(album))
+                    {
+                        return InvalidFolder("path");
+                    }
+
+                    TouchAlbum(album);
                     return Ok(new { });
+                }
+
+                case ["albums", "rename"]:
+                {
+                    var input = JsonDocument.Parse(body!).RootElement;
+                    return RenameAlbum(input.GetProperty("path").GetString()!, input.GetProperty("newPath").GetString()!);
+                }
+
+                case ["albums", "trash"]:
+                    TrashAlbum(JsonDocument.Parse(body!).RootElement.GetProperty("path").GetString()!);
+                    return Ok(new { });
+
                 case ["media", var id, "thumb" or "preview"] when _undeveloped.Contains(id):
                 {
                     // the developed picture cannot be made now: the undeveloped one, which nobody may keep under the version of the developed one
@@ -323,7 +363,7 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                     var move = JsonDocument.Parse(body!).RootElement;
                     var album = move.GetProperty("albumPath").GetString()!;
                     var moved = move.GetProperty("ids").EnumerateArray().Select(id => Store(_media[id.GetString()!] with { AlbumPath = album })).ToList();
-                    _albums.Add(album);
+                    TouchAlbum(album);
                     return Ok(moved);
                 }
 
@@ -388,6 +428,120 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
             return Ok(media.Develop == read ? media : Store(media with { Develop = read, Version = Guid.NewGuid().ToString("N") }));
         }
     }
+
+    /// <summary>
+    /// <c>POST …/albums/rename</c> as MatPhoto's <c>RenameAtAsync</c>: any new path in the storage – a new name, another folder (the folders above are made) –
+    /// moves the album with everything in it: its photos (they keep their ids) and the albums inside it. Not into itself, not onto an album that is there.
+    /// </summary>
+    private HttpResponseMessage RenameAlbum(string from, string to)
+    {
+        Renames.Add((from, to));
+        var inside = from + "/";
+        bool IsMoved(string path) => path == from || path.StartsWith(inside, StringComparison.Ordinal);
+        string Moved(string path) => to + path[from.Length..];
+        if (!CanWrite)
+        {
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        }
+
+        // FindByPathAsync cleans the path first (an album its scan found with two spaces is found by no app), then CleanPath(newPath)
+        if (!IsCleanPath(from) || (!_albums.Contains(from) && !_media.Values.Any(media => IsMoved(media.AlbumPath))))
+        {
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
+        if (!IsCleanPath(to))
+        {
+            return InvalidFolder("newPath");
+        }
+
+        if (to.Length == 0 || to.StartsWith(inside, StringComparison.Ordinal))
+        {
+            return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { message = "Dorthin geht es nicht.", field = "newPath" }, options: Json) };
+        }
+
+        if (!to.Equals(from, StringComparison.OrdinalIgnoreCase) && (_albums.Contains(to) || _media.Values.Any(media => media.AlbumPath == to)))
+        {
+            return new HttpResponseMessage(HttpStatusCode.Conflict) { Content = JsonContent.Create(new { message = "Ein Album dieses Namens gibt es schon.", field = "newPath" }, options: Json) };
+        }
+
+        foreach (var media in _media.Values.Where(media => IsMoved(media.AlbumPath)).ToList())
+        {
+            Store(media with { AlbumPath = Moved(media.AlbumPath) });
+        }
+
+        foreach (var album in _albums.Where(IsMoved).ToList())
+        {
+            _albums.Remove(album);
+            _albumChangedAt.Remove(album);
+            TouchAlbum(Moved(album));
+        }
+
+        return Ok(new MatPhotoAlbumDto(to, _media.Values.Count(media => media.AlbumPath == to)));
+    }
+
+    /// <summary>An album is made, renamed, moved or filled: it is in the change feed from now.</summary>
+    private void TouchAlbum(string path)
+    {
+        _albums.Add(path);
+        _albumChangedAt[path] = ++_revision;
+    }
+
+    /// <summary>
+    /// <c>POST …/albums/trash</c> as MatPhoto's <c>TrashAtAsync</c>: the album's folder goes into the trash with its photos and the albums inside it. The feed
+    /// names the photos as deleted – never the album (its record is deleted, which the feed's list of albums leaves out); the revision goes on.
+    /// </summary>
+    private void TrashAlbum(string path)
+    {
+        var inside = path + "/";
+        bool IsInside(string album) => album == path || album.StartsWith(inside, StringComparison.Ordinal);
+        foreach (var media in _media.Values.Where(media => IsInside(media.AlbumPath)).ToList())
+        {
+            _trash[media.Id] = (media, DateTimeOffset.UtcNow);
+            _media.Remove(media.Id);
+            _changedAt[media.Id] = ++_revision;
+        }
+
+        foreach (var album in _albums.Where(IsInside).ToList())
+        {
+            _albums.Remove(album);
+            _albumChangedAt.Remove(album);
+        }
+
+        _revision++;
+    }
+
+    /// <summary>Another device puts an album into the trash.</summary>
+    public void TrashAlbumFromElsewhere(string path)
+    {
+        lock (_gate)
+        {
+            TrashAlbum(path);
+        }
+    }
+
+    /// <summary>MatPhoto's scan found a folder as an album – with its name as it is on the NAS (two spaces, a dot at the end …), which no app could give.</summary>
+    public void AlbumFoundByScan(string path)
+    {
+        lock (_gate)
+        {
+            TouchAlbum(path);
+        }
+    }
+
+    /// <summary>
+    /// MatPhoto's <c>CleanPath</c>: every part a name MatPhoto would give (its <c>AlbumNames.Clean(p, int.MaxValue)</c>: no forbidden character, no two spaces in
+    /// a row, no dot or space at the end – of any length: a date and a title of 110 characters make 121), the path at most 1000 characters.
+    /// </summary>
+    private static bool IsCleanPath(string path) => path.Length is > 0 and <= 1000 && path.Split('/').All(part =>
+    {
+        var clean = Regex.Replace(Regex.Replace(part, @"[\\/:*?""<>|\x00-\x1F]", " "), @"\s{2,}", " ").Trim().TrimEnd('.', ' ');
+        return clean.Length > 0 && clean == part;
+    });
+
+    /// <summary>MatPhoto's 400 for a folder that is not valid (<c>Albums.Error.Folder</c>).</summary>
+    private static HttpResponseMessage InvalidFolder(string field) =>
+        new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { message = "Dieser Ordner ist nicht gültig.", field }, options: Json) };
 
     /// <summary>What the answers say of <c>developRead</c>: false while the sidecar cannot be read, nothing from a MatPhoto older than the field.</summary>
     private bool? Told(string id) => _tellsDevelopRead ? !_unreadable.Contains(id) : null;

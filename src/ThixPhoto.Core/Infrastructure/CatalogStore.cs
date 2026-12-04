@@ -33,6 +33,8 @@ internal sealed class CatalogStore : IDisposable
 
     private const string DevelopOutdatedKey = "develop-outdated";
 
+    private const string ScanWantedKey = "scan-wanted";
+
     private const string PhotoColumns = """
         Id, Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber, ExposureTime, Iso,
         FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId, SidecarModified
@@ -496,7 +498,7 @@ internal sealed class CatalogStore : IDisposable
         }
     }
 
-    /// <summary>A folder was renamed or moved: every photo and folder below it follows.</summary>
+    /// <summary>A folder was renamed or moved: every photo and folder below it follows (a folder the index knew at the new place already is the same one).</summary>
     public void MoveFolder(string from, string to)
     {
         lock (_gate)
@@ -507,7 +509,7 @@ internal sealed class CatalogStore : IDisposable
             command.CommandText = """
                 UPDATE Photo SET Path = $to || substr(Path, length($from) + 1), AlbumPath = $to || substr(AlbumPath, length($from) + 1), UpdateDate = $now, UpdateState = 2
                     WHERE AlbumPath = $from OR AlbumPath LIKE $prefix ESCAPE '\';
-                UPDATE Folder SET Path = $to || substr(Path, length($from) + 1) WHERE Path = $from OR Path LIKE $prefix ESCAPE '\';
+                UPDATE OR REPLACE Folder SET Path = $to || substr(Path, length($from) + 1) WHERE Path = $from OR Path LIKE $prefix ESCAPE '\';
                 """;
             command.Parameters.AddWithValue("$from", from);
             command.Parameters.AddWithValue("$to", to);
@@ -741,6 +743,24 @@ internal sealed class CatalogStore : IDisposable
         }
     }
 
+    /// <summary>The folders the index knows (what the scan found, the albums made or listed by the library) – not the folders only its photos name.</summary>
+    public HashSet<string> Folders()
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "SELECT Path FROM Folder";
+            using var reader = command.ExecuteReader();
+            var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (reader.Read())
+            {
+                folders.Add(reader.GetString(0));
+            }
+
+            return folders;
+        }
+    }
+
     public void AddFolder(string path)
     {
         lock (_gate)
@@ -765,6 +785,42 @@ internal sealed class CatalogStore : IDisposable
         }
     }
 
+    /// <summary>The paths of the photos in a folder and in the folders inside it.</summary>
+    public List<string> PhotoPathsIn(string folder)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "SELECT Path FROM Photo WHERE AlbumPath = $path OR AlbumPath LIKE $prefix ESCAPE '\\'";
+            command.Parameters.AddWithValue("$path", folder);
+            command.Parameters.AddWithValue("$prefix", EscapeLike(folder) + "/%");
+            using var reader = command.ExecuteReader();
+            var paths = new List<string>();
+            while (reader.Read())
+            {
+                paths.Add(reader.GetString(0));
+            }
+
+            return paths;
+        }
+    }
+
+    /// <summary>Whether the index has a folder or a photo at this path or inside it.</summary>
+    public bool HasAnythingIn(string folder)
+    {
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = """
+                SELECT EXISTS (SELECT 1 FROM Folder WHERE Path = $path OR Path LIKE $prefix ESCAPE '\')
+                    OR EXISTS (SELECT 1 FROM Photo WHERE AlbumPath = $path OR AlbumPath LIKE $prefix ESCAPE '\')
+                """;
+            command.Parameters.AddWithValue("$path", folder);
+            command.Parameters.AddWithValue("$prefix", EscapeLike(folder) + "/%");
+            return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 0;
+        }
+    }
+
     // ---- State -----------------------------------------------------------------------------------------------------
 
     public string? GetState(string key)
@@ -786,6 +842,34 @@ internal sealed class CatalogStore : IDisposable
             command.CommandText = "INSERT INTO State (Key, Value) VALUES ($key, $value) ON CONFLICT (Key) DO UPDATE SET Value = $value";
             command.Parameters.AddWithValue("$key", key);
             command.Parameters.AddWithValue("$value", value);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>
+    /// Not null when the index needs the whole library read again (a poll found a folder elsewhere than the lines of another computer put it – this computer moved
+    /// a folder above it meanwhile): the watch loop scans at its next round. The value tells one want from the next: <see cref="ScanAnswered"/> takes only the
+    /// one a scan started with.
+    /// </summary>
+    public string? ScanWanted => GetState(ScanWantedKey);
+
+    /// <summary>The whole library is to be read again (<see cref="ScanWanted"/>).</summary>
+    public void WantScan() => SetState(ScanWantedKey, Guid.NewGuid().ToString("N"));
+
+    /// <summary>A scan that started with <paramref name="wanted"/> (<see cref="ScanWanted"/> then) is done: that want is answered – one made meanwhile stays.</summary>
+    public void ScanAnswered(string? wanted)
+    {
+        if (wanted is null)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = "DELETE FROM State WHERE Key = $key AND Value = $value";
+            command.Parameters.AddWithValue("$key", ScanWantedKey);
+            command.Parameters.AddWithValue("$value", wanted);
             command.ExecuteNonQuery();
         }
     }

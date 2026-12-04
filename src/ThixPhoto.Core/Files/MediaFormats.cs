@@ -71,6 +71,15 @@ public static class MediaFormats
         ".matphoto-trash", ".matphoto-cache",
     };
 
+    /// <summary>
+    /// What a system or a NAS leaves in a folder by itself – Finder's <c>.DS_Store</c> and <c>._</c> files, Windows' <c>Thumbs.db</c> and <c>desktop.ini</c>,
+    /// the thumbnails of Synology (<c>@eaDir</c>), QNAP and netatalk: nothing a person put there.
+    /// </summary>
+    private static readonly HashSet<string> SystemLeftovers = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".DS_Store", "Thumbs.db", "ehthumbs.db", "desktop.ini", "@eaDir", ".@__thumb", "@__thumb", ".AppleDouble",
+    };
+
     public static MediaFormat? Of(string fileName)
     {
         var extension = Path.GetExtension(fileName);
@@ -81,6 +90,9 @@ public static class MediaFormats
 
     /// <summary>Files a system writes next to the photos (<c>._IMG_0001.JPG</c> of a Mac, <c>.DS_Store</c>) are not photos.</summary>
     public static bool IsHiddenFile(string fileName) => fileName.StartsWith('.');
+
+    /// <summary>Whether a file or folder is one a system or a NAS leaves by itself (<see cref="SystemLeftovers"/>): a folder with nothing else in it is empty.</summary>
+    public static bool IsSystemLeftover(string name) => SystemLeftovers.Contains(name) || name.StartsWith("._", StringComparison.Ordinal);
 
     /// <summary>Whether the scan enters a folder.</summary>
     public static bool IsScanned(string folderName) => !SkippedFolders.Contains(folderName) && !folderName.StartsWith('.');

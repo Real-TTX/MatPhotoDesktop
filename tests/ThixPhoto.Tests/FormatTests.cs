@@ -15,6 +15,9 @@ public sealed class FormatTests : IDisposable
     [InlineData("2024-07-14 Sommer", 2024, 7, 14, "Sommer")]
     [InlineData("20240714 Sommer", 2024, 7, 14, "Sommer")]
     [InlineData("2024.07.14", 2024, 7, 14, "")]
+    [InlineData("14.07.2024 Sommer am See", 2024, 7, 14, "Sommer am See")]
+    [InlineData("14-07-2024 Sommer", 2024, 7, 14, "Sommer")]
+    [InlineData("01.08.2024", 2024, 8, 1, "")]
     public void An_album_name_is_read_as_date_and_title(string name, int year, int month, int day, string title)
     {
         var (date, parsedTitle) = AlbumNames.Parse(name);
@@ -26,6 +29,8 @@ public sealed class FormatTests : IDisposable
     public void An_album_name_without_a_date_is_its_title()
     {
         Assert.Equal((null, "Urlaub"), AlbumNames.Parse("Urlaub"));
+        Assert.Equal((null, "31.02.2024 Urlaub"), AlbumNames.Parse("31.02.2024 Urlaub"));
+        Assert.Equal((null, "14.07-2024 Urlaub"), AlbumNames.Parse("14.07-2024 Urlaub"));
         Assert.Equal("2026.06.01 Lissabon", AlbumNames.Compose(new DateOnly(2026, 6, 1), "Lissabon", "yyyy.MM.dd"));
         Assert.Equal("2026-06-01", AlbumNames.Compose(new DateOnly(2026, 6, 1), "", "yyyy-MM-dd"));
         Assert.Equal("Ohne Datum", AlbumNames.Compose(null, "Ohne Datum", "yyyy.MM.dd"));

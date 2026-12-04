@@ -47,7 +47,7 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
 |---|---|
 | `GET libraries` | `[{ "id", "name", "photoCount", "canWrite", "albumDateFormat": "yyyy.MM.dd" }]` |
 | `GET libraries/{lib}/media?limit=500&cursor=…` | `{ "items": [Media], "next": "<cursor or null>", "revision": 1234 }` (stable order) |
-| `GET libraries/{lib}/changes?since=<revision>` | `{ "items": [Media changed or moved], "deleted": ["<id>"], "albums": ["<path>"], "revision", "collectionsChanged": false }` |
+| `GET libraries/{lib}/changes?since=<revision>` | `{ "items": [Media changed or moved], "deleted": ["<id>"], "albums": ["<path>" of albums new, renamed, moved or counted again], "revision", "collectionsChanged": false }` |
 | `GET libraries/{lib}/media/{id}` | the Media as MatPhoto has it now: a record older than MatPhoto's reading of sidecars reads the sidecar first and keeps what it read; when that read fails, the record as it is with `developRead: false`. 404 for what the pages hide (a photo in the trash, the video part of a Live Photo) |
 | `GET libraries/{lib}/albums` | `[{ "path", "photoCount" }]` (also empty albums) |
 | `GET libraries/{lib}/media/{id}/thumb` | JPEG, long edge ≥ 480, **developed** (see below for a picture the server cannot develop now) |
@@ -95,6 +95,18 @@ development, so a mark never fetches them again). Every change raises the librar
 moved photo keeps its `id` and appears in `changes.items` with its new `albumPath`. ThixPhoto keeps a local id per photo (the grid and the
 photo view hold it): it moves the photos of one feed by `id` in two steps (every moving photo first to a place of its own, then to its
 path), so photos that swap their paths, or one that takes the path another one leaves, keep their ids and leave no second entry behind.
+`changes.albums` names the albums that are new, renamed, moved or counted again – never the path an album left, never an album put into
+the trash: when it names an album ThixPhoto does not know (one made, renamed or moved into another album elsewhere), when `deleted` names
+photos (an album put into the trash takes its photos along) or when the revision changed and the feed names nothing (an empty album put
+into the trash), ThixPhoto takes `GET albums` again, so the folder an album left shows nowhere as an empty album. A year folder a move or a
+delete (`albums/trash`) left empty is no album of MatPhoto (it lists folders with photos and the albums apps made); ThixPhoto's index forgets
+it.
+
+Before an album goes into a folder (`albums/rename` into another folder, `POST albums` inside one), ThixPhoto asks `GET albums` whether
+the folder is still an album or lies above one – `albums/rename` and `POST albums` make the folders above a new path, so an album another
+device just put into the trash would come back as a plain folder. ThixPhoto sends only paths MatPhoto's `CleanPath` takes: every part a
+name MatPhoto would give (no two spaces in a row, no dot or space at the end – of any length: a date and a title of 110 characters make 121),
+the whole path at most 1000 characters; an album its scan found with another name is neither renamed nor moved, and nothing goes into it.
 
 `developRead` is `false` when MatPhoto could not read the photo's development: `develop` is then a reading of an older MatPhoto it could
 not refresh (the sidecar is locked, the storage fails, …) or the sidecar cannot be read at all (no permission). ThixPhoto copies nothing
@@ -113,7 +125,7 @@ picture in its place with the header `X-MatPhoto-Picture: undeveloped` and `Cach
 | `PUT libraries/{lib}/media/{id}/marks` `Marks` | the Media |
 | `PUT libraries/{lib}/media/{id}/develop` `Develop` | the Media (thumbnails are rendered again) |
 | `POST libraries/{lib}/albums` `{ "path" }` | 200; 409 when it exists |
-| `POST libraries/{lib}/albums/rename` `{ "path", "newPath" }` | 200 (its photos keep their ids) |
+| `POST libraries/{lib}/albums/rename` `{ "path", "newPath" }` | `{ "path", "photoCount" }`: a new name, or a new place – `newPath` may lie in another folder (an album inside another album, back into a year folder): the folder moves with everything in it (photos keep their ids, the albums inside it move along), the folders above `newPath` are made; 400 for a path inside the album itself, 409 when an album is there |
 | `POST libraries/{lib}/albums/trash` `{ "path" }` | 200 (album and photos into the trash) |
 | `POST libraries/{lib}/media/move` `{ "ids": [], "albumPath" }` | `[Media]` (name clashes get " (2)") |
 | `POST libraries/{lib}/media/trash` `{ "ids": [] }` | 200 |

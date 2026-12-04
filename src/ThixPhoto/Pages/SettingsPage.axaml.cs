@@ -226,6 +226,13 @@ public partial class SettingsPage : UserControl
         }
     }
 
+    /// <summary>Says above the tabs what the window did meanwhile (an album dragged in the menu went elsewhere, or why not).</summary>
+    internal void ShowMessage(string message, InfoSeverity severity)
+    {
+        PageMessage.Show(message, severity);
+        PageMessage.BringIntoView();
+    }
+
     private void ShowError(string message, string? field)
     {
         if (!FormErrors.ShowError(this, field, message))

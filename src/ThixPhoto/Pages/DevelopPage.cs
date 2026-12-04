@@ -332,6 +332,9 @@ public sealed class DevelopPage : UserControl
     /// <summary>What the view says over the photo (null: nothing).</summary>
     internal string? Feedback => _toast.IsVisible ? _toastText.Text : null;
 
+    /// <summary>Says over the photo what the window did meanwhile (an album dragged in the menu went elsewhere, or why not).</summary>
+    internal void ShowMessage(string message, InfoSeverity severity) => Toast(message, severity);
+
     /// <summary>What the stage says instead of the photo ("Lädt …", a read error; null: nothing).</summary>
     internal string? Status => _status.IsVisible ? _status.Text : null;
 

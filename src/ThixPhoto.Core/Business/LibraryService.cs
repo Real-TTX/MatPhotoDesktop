@@ -351,7 +351,9 @@ public static class LibraryService
                 step.Total > 0 ? $"{Format.Count(step.Done)} von {Format.Count(step.Total)} Fotos gelesen" : "Bibliothek wird geprüft …", step)));
             SetStatus(new LibraryStatus(LibraryState.Scanning, "Bibliothek wird geprüft …"));
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.Stopping);
+            var wanted = session.Store.ScanWanted;
             var result = await session.Source.ScanAsync(session.Store, progress, linked.Token);
+            session.Store.ScanAnswered(wanted);
 
             // the thumbnails of older developments and pictures leave this computer's cache
             await Task.Run(() => ThumbnailService.TrimThumbnails(session), linked.Token);
@@ -379,11 +381,21 @@ public static class LibraryService
         }
     }
 
-    /// <summary>Looks into the journals of the other computers now (the watch loop does it every few seconds); true when something changed.</summary>
+    /// <summary>
+    /// Looks into the journals of the other computers now (the watch loop does it every few seconds); true when something changed. When the index needs the whole
+    /// library read again (<see cref="CatalogStore.ScanWanted"/>: a folder is not where the lines put it), it is read now.
+    /// </summary>
     public static async Task<bool> PollAsync(CancellationToken cancellationToken = default)
     {
         var session = RequireSession();
-        if (!await session.Source.PollChangesAsync(session.Store, cancellationToken))
+        var changed = await session.Source.PollChangesAsync(session.Store, cancellationToken);
+        if (session.Store.ScanWanted is not null)
+        {
+            await ScanAsync(cancellationToken);
+            return true;
+        }
+
+        if (!changed)
         {
             return false;
         }
@@ -412,7 +424,7 @@ public static class LibraryService
             while (!session.Stopping.IsCancellationRequested)
             {
                 await Task.Delay(TimeSpan.FromSeconds(Math.Max(5, SettingsService.Get().WatchIntervalSeconds)), session.Stopping);
-                if (AppClock.UtcNow - lastFullScan > FullScanInterval || _status.State == LibraryState.Offline)
+                if (AppClock.UtcNow - lastFullScan > FullScanInterval || _status.State == LibraryState.Offline || session.Store.ScanWanted is not null)
                 {
                     await TryScanAsync();
                     lastFullScan = AppClock.UtcNow;

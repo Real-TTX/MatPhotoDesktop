@@ -1,3 +1,6 @@
+using Avalonia.Input;
+using Avalonia.Interactivity;
+
 namespace ThixPhoto.Controls;
 
 /// <summary>
@@ -12,6 +15,7 @@ internal sealed class EntryList<T>
     private readonly Func<T, string, bool> _matches;
     private readonly Func<T, object> _keyOf;
     private int _pageIndex;
+    private bool _refreshing;
 
     public EntryList(string searchWatermark, string tableName, Func<IReadOnlyList<T>> load, Func<T, string, bool> matches, Func<T, object> keyOf, int pageSize = 50)
     {
@@ -32,7 +36,25 @@ internal sealed class EntryList<T>
             _pageIndex = index;
             Refresh();
         };
+        Table.SelectionChanged += (_, _) =>
+        {
+            // what the person (or the page) chose; what a refresh chose, Refresh decides
+            if (!_refreshing)
+            {
+                ChosenKey = SelectedKey;
+            }
+        };
+
+        // a click on the row that is chosen already chooses it too (the selection does not change)
+        Table.List.AddHandler(InputElement.TappedEvent, (_, _) => ChosenKey = SelectedKey, RoutingStrategies.Bubble, handledEventsToo: true);
     }
+
+    /// <summary>
+    /// The key of the chosen entry – the row chosen on screen, by the person or by a refresh (a search that hides the chosen row chooses another, and that one stays
+    /// chosen when the search goes). Only an entry that left the list itself stays the chosen one until a page gives its new key (an album moved:
+    /// AlbumsPage.FollowAlbum) or it is back; a refresh chooses it whenever it is there.
+    /// </summary>
+    public object? ChosenKey { get; set; }
 
     public ListToolbar Toolbar { get; }
 
@@ -46,10 +68,13 @@ internal sealed class EntryList<T>
     /// <summary>The entries shown after search and filters (all pages).</summary>
     public IReadOnlyList<T> Matching { get; private set; } = [];
 
+    private object? SelectedKey => Table.SelectedItem is { } entry ? _keyOf(entry) : null;
+
     public void Refresh()
     {
         var search = Toolbar.SearchText;
-        IEnumerable<T> entries = _load();
+        var all = _load();
+        IEnumerable<T> entries = all;
         if (search.Length > 0)
         {
             entries = entries.Where(entry => _matches(entry, search));
@@ -63,7 +88,22 @@ internal sealed class EntryList<T>
         Matching = [.. entries];
         var pageCount = Math.Max(1, (Matching.Count + _pageSize - 1) / _pageSize);
         _pageIndex = Math.Clamp(_pageIndex, 0, pageCount - 1);
-        Table.SetItems([.. Matching.Skip(_pageIndex * _pageSize).Take(_pageSize)], _keyOf);
+        _refreshing = true;
+        try
+        {
+            Table.SetItems([.. Matching.Skip(_pageIndex * _pageSize).Take(_pageSize)], _keyOf, preferredKey: ChosenKey);
+        }
+        finally
+        {
+            _refreshing = false;
+        }
+
+        // the row chosen now is the chosen entry – unless the chosen one left the list itself (not only the rows shown: a search, a filter, another page)
+        if (ChosenKey is null || all.Any(entry => Equals(_keyOf(entry), ChosenKey)))
+        {
+            ChosenKey = SelectedKey;
+        }
+
         Pager.Show(_pageIndex, pageCount, Matching.Count, _pageSize);
     }
 

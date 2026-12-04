@@ -14,6 +14,7 @@ public sealed class ConfirmDialog : MatWindow
     private ConfirmDialog(string title, string message, string confirmText, bool isDestructive, bool hasCancel)
     {
         Title = title;
+        Message = message;
         Width = 440;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
@@ -55,6 +56,9 @@ public sealed class ConfirmDialog : MatWindow
 
     /// <summary>The question shown now (tests answer it).</summary>
     internal static ConfirmDialog? Current { get; private set; }
+
+    /// <summary>What the question says below its title (tests).</summary>
+    internal string Message { get; }
 
     /// <summary>Answers the question as the buttons would (tests).</summary>
     internal void Answer(bool confirmed)

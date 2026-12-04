@@ -210,6 +210,22 @@ public sealed class PhotosPage : UserControl
         Reload();
     }
 
+    /// <summary>
+    /// An album moved (<paramref name="from"/> → <paramref name="to"/>): a view of it or of an album inside it shows the same album at its new place, with its
+    /// search, filters and chosen photos – also while it waits under the photo view. Returns the album the view shows now, null when it shows none of them.
+    /// </summary>
+    public string? FollowAlbum(string from, string to)
+    {
+        if (_query is not { Scope: PhotoScope.Album } query || !Core.Files.LibraryLayout.IsSameOrInside(query.AlbumPath, from))
+        {
+            return null;
+        }
+
+        _query = query with { AlbumPath = to + query.AlbumPath[from.Length..] };
+        Reload();
+        return _query.AlbumPath;
+    }
+
     /// <summary>Reads the view again (after a change of the library; keeps the chosen photos).</summary>
     public void Reload()
     {

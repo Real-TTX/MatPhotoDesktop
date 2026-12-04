@@ -76,12 +76,16 @@ public sealed class DataTable<T> : Border
         set => _empty.Text = value;
     }
 
-    /// <summary>The rows; the chosen one stays chosen when it is still there (by <paramref name="keyOf"/>), else the first is chosen.</summary>
-    public void SetItems(IReadOnlyList<T> items, Func<T, object>? keyOf = null, bool selectFirst = true)
+    /// <summary>
+    /// The rows; the row of <paramref name="preferredKey"/> is chosen when it is there, else the chosen one stays chosen when it is still there (by
+    /// <paramref name="keyOf"/>), else the first is chosen.
+    /// </summary>
+    public void SetItems(IReadOnlyList<T> items, Func<T, object>? keyOf = null, bool selectFirst = true, object? preferredKey = null)
     {
         var selectedKey = SelectedItem is { } selected && keyOf is not null ? keyOf(selected) : null;
+        T? RowOf(object? key) => key is null || keyOf is null ? null : items.FirstOrDefault(item => Equals(keyOf(item), key));
         _list.ItemsSource = items;
-        _list.SelectedItem = selectedKey is null ? (selectFirst ? items.FirstOrDefault() : null) : items.FirstOrDefault(item => Equals(keyOf!(item), selectedKey)) ?? (selectFirst ? items.FirstOrDefault() : null);
+        _list.SelectedItem = RowOf(preferredKey) ?? RowOf(selectedKey) ?? (selectFirst ? items.FirstOrDefault() : null);
         _empty.IsVisible = items.Count == 0;
     }
 

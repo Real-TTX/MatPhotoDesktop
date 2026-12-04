@@ -5,6 +5,7 @@ using Avalonia.Controls.Shapes;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using MatDesktop;
 using ThixPhoto.Controls;
@@ -73,6 +74,7 @@ public partial class MainWindow : MatWindow
         Sidebar.AddAlbumRequested += (_, _) => ShowAlbumForm(null);
         Sidebar.AddCollectionRequested += (_, _) => ShowCollectionForm(null);
         Sidebar.PhotosDropped += async (_, drop) => await OnPhotosDroppedAsync(drop.Key, drop.Ids);
+        Sidebar.AlbumDropped += async (_, drop) => await OnAlbumDroppedAsync(drop.Album, drop.Into);
         Sidebar.FoldChanged += (_, folded) =>
         {
             if (!_isFoldingForPhotoOnly)
@@ -301,9 +303,10 @@ public partial class MainWindow : MatWindow
         _develop.Value.Load(photoId, photos);
     }
 
-    public void ShowAlbumForm(string? path)
+    /// <summary>The form of an album (<paramref name="path"/>), or of a new one – at "Oberste Ebene" or inside <paramref name="parent"/>.</summary>
+    public void ShowAlbumForm(string? path, string? parent = null)
     {
-        _albumForm.Value.Load(path);
+        _albumForm.Value.Load(path, parent);
         Push(_albumForm.Value);
     }
 
@@ -455,6 +458,7 @@ public partial class MainWindow : MatWindow
             GoBack();
             if (path is not null && PageHost.Content is AlbumsPage albums)
             {
+                albums.Choose(path);
                 albums.ShowMessage($"„{Core.Files.LibraryLayout.NameOf(path)}“ ist gespeichert.", InfoSeverity.Success);
             }
             else if (path is null && PageHost.Content is PhotosPage { Query.Scope: PhotoScope.Album })
@@ -511,6 +515,101 @@ public partial class MainWindow : MatWindow
         else
         {
             await _photos.MoveToAsync(ids, key);
+        }
+    }
+
+    /// <summary>
+    /// An album dragged in the menu onto another album or folder ("" = "Oberste Ebene"): it moves there – or nothing happens and the page says why. The photos of
+    /// the album shown follow it, also under the photo view of one of them (going back shows them at the new place).
+    /// </summary>
+    private async Task OnAlbumDroppedAsync(string album, string into)
+    {
+        try
+        {
+            var moved = await AlbumService.MoveAsync(album, into);
+            if (moved != album)
+            {
+                FollowAlbum(album, moved);
+            }
+
+            ShowInfo(AlbumsPage.MovedText(album, moved), moved == album ? InfoSeverity.Info : InfoSeverity.Success);
+        }
+        catch (BusinessException exception)
+        {
+            ShowInfo(exception.Message, InfoSeverity.Error);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or StorageException)
+        {
+            ShowInfo($"Das ging nicht: {exception.Message}", InfoSeverity.Error);
+        }
+    }
+
+    /// <summary>
+    /// An album moved (<paramref name="from"/> → <paramref name="to"/>): the photos page of it or of an album inside it – shown or waiting under another page –
+    /// shows it at its new place, and the menu marks it there (now, and when going back to it); the album form open beside the menu goes on with it.
+    /// </summary>
+    private void FollowAlbum(string from, string to)
+    {
+        if (_albumForm.IsValueCreated)
+        {
+            _albumForm.Value.FollowAlbum(from, to);
+        }
+
+        if (_albums.IsValueCreated)
+        {
+            _albums.Value.FollowAlbum(from, to);
+        }
+
+        string? Follow(string? key) => key is not null && key.StartsWith(PhotoSidebar.AlbumPrefix, StringComparison.Ordinal)
+            && Core.Files.LibraryLayout.IsSameOrInside(key[PhotoSidebar.AlbumPrefix.Length..], from)
+                ? PhotoSidebar.AlbumPrefix + to + key[(PhotoSidebar.AlbumPrefix.Length + from.Length)..]
+                : key;
+
+        if (_photos.FollowAlbum(from, to) is { } shown && (PageHost.Content == _photos || _history.Any(entry => entry.Page == _photos)))
+        {
+            Sidebar.Reveal(shown);
+        }
+
+        var below = _history.Reverse().Select(entry => (entry.Page, Follow(entry.NavKey))).ToList();
+        _history.Clear();
+        foreach (var entry in below)
+        {
+            _history.Push(entry);
+        }
+
+        Sidebar.Current = Follow(Sidebar.Current);
+    }
+
+    /// <summary>
+    /// A short message about what the person just did (an album dragged in the menu) on the page shown: its message bar, over the photo in the photo view –
+    /// never as a notification of the desktop, which is only for what the person did not cause (TRAY-04).
+    /// </summary>
+    internal void ShowInfo(string message, InfoSeverity severity)
+    {
+        switch (PageHost.Content)
+        {
+            case PhotosPage photos:
+                photos.ShowMessage(message, severity);
+                break;
+            case AlbumsPage albums:
+                albums.ShowMessage(message, severity);
+                break;
+            case DevelopPage develop:
+                develop.ShowMessage(message, severity);
+                break;
+            case SettingsPage settings:
+                settings.ShowMessage(message, severity);
+                break;
+            case AboutPage about:
+                about.ShowMessage(message, severity);
+                break;
+            case Control page when page.GetLogicalDescendants().OfType<PageFrame>().FirstOrDefault() is { } frame:
+                frame.Message.Show(message, severity);
+                break;
+            default:
+                // every page of the window has a place for it (WindowTests.An_album_dragged_beside_the_settings_or_about_says_so_there_and_every_page_has_a_place_…)
+                Log.Warning($"Window: no place for a message on {PageHost.Content?.GetType().Name ?? "no page"}");
+                break;
         }
     }
 
@@ -605,6 +704,9 @@ public partial class MainWindow : MatWindow
 
     private void RefreshSidebar()
     {
+        // albums are dragged in the menu only while the library can be changed
+        Sidebar.CanMoveAlbum = LibraryService.CanWrite ? AlbumService.CanMove : null;
+        Sidebar.CanDragAlbum = AlbumService.CanChange;
         Sidebar.ShowAlbums(AlbumService.List());
         Sidebar.ShowCollections(CollectionService.List());
     }

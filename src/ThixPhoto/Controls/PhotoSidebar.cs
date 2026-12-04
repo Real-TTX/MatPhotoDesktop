@@ -13,7 +13,9 @@ namespace ThixPhoto.Controls;
 /// The menu of ThixPhoto in MatDesktop's look (the items are MatNavItems), like the sidebar of Fotos and MatPhoto: the views of the library (Alle Fotos, Favoriten,
 /// Bearbeitet, Papierkorb), the albums as a tree of their folders (years, then the albums of a year), the collections; below the line Importieren, Bibliotheken,
 /// Vorgaben and Einstellungen; at the foot the state, the version (About) and the fold to a rail. Photos dragged from the grid onto an album move there, onto a
-/// collection they are added to it.
+/// collection they are added to it. An album dragged onto another album or folder moves into it, onto "Alben" to "Oberste Ebene" – only where it can go
+/// (<see cref="CanMoveAlbum"/>: not into itself, not inside itself, not where it lies, not in a library that is only read); a year folder is not dragged
+/// (<see cref="CanDragAlbum"/>).
 /// </summary>
 public sealed class PhotoSidebar : Border
 {
@@ -32,6 +34,9 @@ public sealed class PhotoSidebar : Border
 
     /// <summary>The format of dragged photos (their ids, comma separated).</summary>
     public static readonly DataFormat<string> PhotoIdsFormat = DataFormat.CreateStringApplicationFormat("ThixPhotoPhotoIds");
+
+    /// <summary>The format of a dragged album (its path).</summary>
+    public static readonly DataFormat<string> AlbumPathFormat = DataFormat.CreateStringApplicationFormat("ThixPhotoAlbumPath");
 
     private readonly Dictionary<string, MatNavItem> _items = [];
     private readonly StackPanel _main = new() { Spacing = 2 };
@@ -53,6 +58,16 @@ public sealed class PhotoSidebar : Border
     private IReadOnlyList<PhotoCollection> _collectionRecords = [];
     private string? _current;
     private bool _isFolded;
+
+    /// <summary>An album node pressed with the left button (where, which album) – a drag of it starts after a few pixels.</summary>
+    private (Point Start, string Path, Control Item)? _albumPress;
+
+    /// <summary>The album being dragged from this menu (also when a drop target cannot read the data of the drag).</summary>
+    private string? _draggedAlbum;
+
+    /// <summary>True right after a drag: the click the release makes does not open the album.</summary>
+    private bool _justDragged;
+
     private double _windowWidth = 1280;
     private TopLevel? _topLevel;
 
@@ -66,7 +81,9 @@ public sealed class PhotoSidebar : Border
         _main.Children.Add(Item(FavoritesKey, "heart", "Favoriten", $"{command}+2"));
         _main.Children.Add(Item(EditedKey, "sliders", "Bearbeitet"));
         _main.Children.Add(Item(TrashKey, "trash", "Papierkorb"));
-        _albumsHeader = Header(Item(AlbumsKey, "folder", "Alben", $"{command}+3"), _addAlbum);
+        var albumsItem = Item(AlbumsKey, "folder", "Alben", $"{command}+3");
+        AcceptDrop(albumsItem, null, "");
+        _albumsHeader = Header(albumsItem, _addAlbum);
         _collectionsHeader = Header(Item(CollectionsKey, "layers", "Sammlungen", $"{command}+4"), _addCollection);
         _addAlbum.Click += (_, _) => AddAlbumRequested?.Invoke(this, EventArgs.Empty);
         _addCollection.Click += (_, _) => AddCollectionRequested?.Invoke(this, EventArgs.Empty);
@@ -114,6 +131,15 @@ public sealed class PhotoSidebar : Border
 
     /// <summary>Photos were dropped on an album (its path) or a collection (key <c>collection:&lt;id&gt;</c>).</summary>
     public event EventHandler<(string Key, IReadOnlyList<long> Ids)>? PhotosDropped;
+
+    /// <summary>An album (its path) was dropped on a folder it can go to (its path; "" = "Oberste Ebene").</summary>
+    public event EventHandler<(string Album, string Into)>? AlbumDropped;
+
+    /// <summary>Whether an album (its path) can go to a place ("" = "Oberste Ebene") now; null: albums are not dragged (a library that is only read).</summary>
+    public Func<string, string, bool>? CanMoveAlbum { get; set; }
+
+    /// <summary>Whether an album (its path) can be dragged at all – not a year folder, which keeps its place; null: every album while albums can be moved.</summary>
+    public Func<string, bool>? CanDragAlbum { get; set; }
 
     public event EventHandler<bool>? FoldChanged;
 
@@ -215,7 +241,7 @@ public sealed class PhotoSidebar : Border
             item.Margin = new Thickness(14, 0, 0, 0);
             if (!collection.IsSmart)
             {
-                AcceptDrop(item, CollectionPrefix + collection.Id.ToString("D"));
+                AcceptDrop(item, CollectionPrefix + collection.Id.ToString("D"), null);
             }
 
             _collections.Children.Add(item);
@@ -331,7 +357,12 @@ public sealed class PhotoSidebar : Border
                 };
             }
 
-            AcceptDrop(item, node.Path);
+            AcceptDrop(item, node.Path, node.Path);
+            if (node.Album is not null)
+            {
+                AllowAlbumDrag(item, node.Path);
+            }
+
             _albums.Children.Add(item);
             if (hasChildren && isOpen)
             {
@@ -351,6 +382,11 @@ public sealed class PhotoSidebar : Border
 
         item.Click += (_, _) =>
         {
+            if (_justDragged)
+            {
+                return;
+            }
+
             Current = key;
             Navigate?.Invoke(this, key);
         };
@@ -358,23 +394,89 @@ public sealed class PhotoSidebar : Border
         return item;
     }
 
-    private void AcceptDrop(Control item, string key)
+    /// <summary>
+    /// What a drag may do over an item: photos move onto an album (and are added to a collection), an album moves into a folder it can go to
+    /// (<paramref name="albumTarget"/>, "" = "Oberste Ebene") – nothing elsewhere.
+    /// </summary>
+    internal DragDropEffects DropEffect(IDataTransfer data, string? photoKey, string? albumTarget)
+    {
+        if (photoKey is not null && data.Contains(PhotoIdsFormat))
+        {
+            return photoKey.StartsWith(CollectionPrefix, StringComparison.Ordinal) ? DragDropEffects.Copy : DragDropEffects.Move;
+        }
+
+        return albumTarget is not null && DraggedAlbum(data) is { } album && CanMoveAlbum?.Invoke(album, albumTarget) == true ? DragDropEffects.Move : DragDropEffects.None;
+    }
+
+    /// <summary>The path of the album a drag carries (null: none).</summary>
+    private string? DraggedAlbum(IDataTransfer data) => data.Contains(AlbumPathFormat) ? data.TryGetValue(AlbumPathFormat) ?? _draggedAlbum : null;
+
+    /// <summary>
+    /// What an item takes: photos (<paramref name="photoKey"/>: the album they move to, a collection they are added to) and albums (<paramref name="albumTarget"/>:
+    /// the folder they move into, "" = "Oberste Ebene") – an album only where it can go, so nothing shows a drop that would not happen.
+    /// </summary>
+    private void AcceptDrop(Control item, string? photoKey, string? albumTarget)
     {
         DragDrop.SetAllowDrop(item, true);
         item.AddHandler(DragDrop.DragOverEvent, (_, e) =>
         {
-            e.DragEffects = e.DataTransfer.Contains(PhotoIdsFormat) ? (key.StartsWith(CollectionPrefix, StringComparison.Ordinal) ? DragDropEffects.Copy : DragDropEffects.Move) : DragDropEffects.None;
+            e.DragEffects = DropEffect(e.DataTransfer, photoKey, albumTarget);
             e.Handled = true;
         });
         item.AddHandler(DragDrop.DropEvent, (_, e) =>
         {
-            if (e.DataTransfer.TryGetValue(PhotoIdsFormat) is { } text)
+            e.Handled = true;
+            if (photoKey is not null && e.DataTransfer.TryGetValue(PhotoIdsFormat) is { } text)
             {
                 var ids = text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(long.Parse).ToList();
-                PhotosDropped?.Invoke(this, (key, ids));
-                e.Handled = true;
+                PhotosDropped?.Invoke(this, (photoKey, ids));
+            }
+            else if (albumTarget is not null && DraggedAlbum(e.DataTransfer) is { } album && DropEffect(e.DataTransfer, null, albumTarget) == DragDropEffects.Move)
+            {
+                AlbumDropped?.Invoke(this, (album, albumTarget));
             }
         });
+    }
+
+    /// <summary>Whether a drag of this album node starts: while albums can be moved, and not for one that keeps its place (<see cref="CanDragAlbum"/>).</summary>
+    internal bool CanDrag(string path) => CanMoveAlbum is not null && CanDragAlbum?.Invoke(path) != false;
+
+    /// <summary>An album node can be dragged (onto another album, a folder or "Alben") while albums can be moved.</summary>
+    private void AllowAlbumDrag(Control item, string path)
+    {
+        item.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            _albumPress = e.GetCurrentPoint(item).Properties.IsLeftButtonPressed && CanDrag(path) ? (e.GetPosition(this), path, item) : null;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        item.AddHandler(PointerReleasedEvent, (_, _) => _albumPress = null, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        item.AddHandler(PointerMovedEvent, async (_, e) =>
+        {
+            if (_albumPress is not { } press || press.Item != item || CanMoveAlbum is null)
+            {
+                return;
+            }
+
+            var position = e.GetPosition(this);
+            if (Math.Abs(position.X - press.Start.X) < 8 && Math.Abs(position.Y - press.Start.Y) < 8)
+            {
+                return;
+            }
+
+            _albumPress = null;
+            _draggedAlbum = press.Path;
+            _justDragged = true;
+            try
+            {
+                var data = new DataTransfer();
+                data.Add(DataTransferItem.Create(AlbumPathFormat, press.Path));
+                await DragDrop.DoDragDropAsync(e, data, DragDropEffects.Move);
+            }
+            finally
+            {
+                _draggedAlbum = null;
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => _justDragged = false, Avalonia.Threading.DispatcherPriority.Background);
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
     }
 
     private void Refresh()

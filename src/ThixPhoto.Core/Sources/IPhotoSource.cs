@@ -40,7 +40,10 @@ internal interface IPhotoSource : IDisposable
     /// <summary>Brings the index up to date with the whole library.</summary>
     Task<ScanResult> ScanAsync(CatalogStore store, IProgress<WorkProgress>? progress, CancellationToken cancellationToken);
 
-    /// <summary>Takes what other computers changed since the last call (the journals, the change feed of MatPhoto); true when something changed.</summary>
+    /// <summary>
+    /// Takes what other computers changed since the last call (the journals, the change feed of MatPhoto); true when something changed. An
+    /// <see cref="IOException"/> when the library could not be seen while it looked: nothing was taken out of the index, the same changes come again.
+    /// </summary>
     Task<bool> PollChangesAsync(CatalogStore store, CancellationToken cancellationToken);
 
     /// <summary>A file of the photo on this computer that can be decoded: the file itself, or a download of the original (MatPhoto).</summary>
@@ -73,9 +76,35 @@ internal interface IPhotoSource : IDisposable
     Task<IReadOnlyList<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>> WriteMarksAsync(
         IReadOnlyList<(PhotoRecord Photo, PhotoMarks Marks, DevelopEdit? Develop)> changes, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Whether a folder albums can go into is there now – asked of the library itself, not of the index, which may still know a folder another computer put into
+    /// the trash meanwhile (a move or a new album would make it again): a folder library looks on disk; MatPhoto lists its albums (a folder is there when it is
+    /// an album or lies above one), and the index takes that list.
+    /// </summary>
+    Task<bool> HasFolderAsync(CatalogStore store, string folderPath, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The first folder name of an album path the library does not take in a path it is sent (MatPhoto: only a name it would give itself – none with two spaces
+    /// in a row, a dot or a space at the end, which a folder found on the NAS may have – of any length, in a path of at most 1000 characters); null when it takes
+    /// the path.
+    /// </summary>
+    string? RefusedFolderName(string albumPath);
+
     Task CreateAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Renames an album or moves it into another folder – in one move of its folder, with everything in it (photos, sidecars, the albums inside it). A folder
+    /// library makes a missing year folder above the new place – and removes it again when the album then does not move; any other missing folder there is a
+    /// <see cref="BusinessException"/> (it went meanwhile).
+    /// </summary>
     Task RenameAlbumAsync(CatalogStore store, string albumPath, string newAlbumPath, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// A folder that holds nothing any more (a year folder a move left empty) goes: a folder library deletes it only when nothing but what a system leaves by
+    /// itself lies in it on disk (<see cref="MediaFormats.IsSystemLeftover"/>: that goes with it; else it stays, and the index keeps it); MatPhoto keeps its
+    /// folders (it lists no folder without photos as an album) and the index forgets it.
+    /// </summary>
+    Task RemoveEmptyFolderAsync(CatalogStore store, string folderPath, CancellationToken cancellationToken);
 
     /// <summary>Moves photos into another album (with their sidecars); a name that is taken there gets " (2)".</summary>
     Task MovePhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, string albumPath, CancellationToken cancellationToken);

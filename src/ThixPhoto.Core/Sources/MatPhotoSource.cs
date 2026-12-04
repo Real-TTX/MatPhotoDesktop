@@ -18,6 +18,9 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     private const string RevisionKey = "matphoto-revision";
     private const int PageSize = 500;
 
+    /// <summary>The longest album path MatPhoto takes.</summary>
+    private const int MaxPathLength = 1000;
+
     private static readonly TimeSpan OnePhotoTimeout = TimeSpan.FromSeconds(20);
 
     private static readonly string ColorNoiseReductionName = JsonNamingPolicy.CamelCase.ConvertName(nameof(DevelopSettings.ColorNoiseReduction));
@@ -108,9 +111,16 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         // every photo keeps its row and its id (the photo view and the grid hold them): a moved one moves in the index – also when photos swap their paths or
         // one takes the path another one leaves –, a deleted one leaves it, a changed one is updated where it is
         store.ApplyRemoteChanges(changes.Deleted, [.. changes.Items.Select(ToRecord)]);
-        foreach (var album in changes.Albums)
+
+        // the feed names the albums that are new, renamed, moved or counted again – not the paths an album left, never an album put into the trash: an album the
+        // index does not know (one made, renamed or moved into another album elsewhere), photos that left (an album put into the trash takes its photos) or a
+        // change the feed names nothing of (an empty album put into the trash) bring the server's list of albums, so no album gone elsewhere stays here
+        var folders = store.Folders();
+        if (changes.Albums.Any(album => !folders.Contains(album)) || changes.Deleted.Count > 0
+            || (changes.Items.Count == 0 && changes.Albums.Count == 0 && !changes.CollectionsChanged))
         {
-            store.AddFolder(album);
+            var albums = await _client.GetAlbumsAsync(RemoteId, cancellationToken);
+            store.ReplaceFolders(albums.Select(album => album.Path));
         }
 
         store.SetState(RevisionKey, changes.Revision.ToString(CultureInfo.InvariantCulture));
@@ -195,6 +205,26 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         return written;
     }
 
+    /// <summary>
+    /// <c>GET …/albums</c>: a folder is there when it is an album or lies above one (MatPhoto lists no year folder). The index takes the list – an album put into
+    /// the trash elsewhere leaves it now (the change feed never names one).
+    /// </summary>
+    public async Task<bool> HasFolderAsync(CatalogStore store, string folderPath, CancellationToken cancellationToken)
+    {
+        var albums = await _client.GetAlbumsAsync(RemoteId, cancellationToken);
+        store.ReplaceFolders(albums.Select(album => album.Path));
+        return albums.Any(album => LibraryLayout.IsSameOrInside(album.Path, folderPath));
+    }
+
+    /// <summary>
+    /// MatPhoto takes in an album path only names it would give itself (<c>AlbumNames.Clean</c> of every part – of any length: a date and a title of 110
+    /// characters make 121 –, as its <c>CleanPath</c>), at most 1000 characters – a folder its scan found may have another (two spaces, a dot at the end): such an
+    /// album can be neither renamed nor moved through the API, nothing goes into it.
+    /// </summary>
+    public string? RefusedFolderName(string albumPath) =>
+        albumPath.Split('/').FirstOrDefault(part => !AlbumNames.Clean(part, int.MaxValue).Equals(part, StringComparison.Ordinal))
+        ?? (albumPath.Length > MaxPathLength ? LibraryLayout.NameOf(albumPath) : null);
+
     public async Task CreateAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken)
     {
         EnsureWritable();
@@ -202,11 +232,26 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         store.AddFolder(albumPath);
     }
 
+    /// <summary>
+    /// <c>POST …/albums/rename</c> with the new path – also one in another folder: MatPhoto moves the folder with everything in it (its photos keep their ids)
+    /// and makes the folders above the new place.
+    /// </summary>
     public async Task RenameAlbumAsync(CatalogStore store, string albumPath, string newAlbumPath, CancellationToken cancellationToken)
     {
         EnsureWritable();
         await _client.RenameAlbumAsync(RemoteId, albumPath, newAlbumPath, cancellationToken);
         store.MoveFolder(albumPath, newAlbumPath);
+    }
+
+    public Task RemoveEmptyFolderAsync(CatalogStore store, string folderPath, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        if (folderPath.Length > 0)
+        {
+            store.RemoveFolder(folderPath);
+        }
+
+        return Task.CompletedTask;
     }
 
     public async Task MovePhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, string albumPath, CancellationToken cancellationToken)
