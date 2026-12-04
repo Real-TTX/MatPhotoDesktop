@@ -57,8 +57,8 @@ public sealed class AlbumNestingTests : IDisposable
         var line = Assert.Single(JournalLines(folder), line => line.GetProperty("c").GetString() == "Album" && line.TryGetProperty("f", out _));
         Assert.Equal((moved, Summer), (line.GetProperty("p").GetString(), line.GetProperty("f").GetString()));
 
-        // the collections follow
-        Assert.Equal([$"{moved}/IMG_2047.JPG", $"{moved}/2024.07.15 Bootsfahrt/IMG_2060.JPG"], CollectionService.Find(book.Id)!.Items);
+        // the collections follow (the order of the items is the index's, which differs between file systems)
+        Assert.Equal([$"{moved}/2024.07.15 Bootsfahrt/IMG_2060.JPG", $"{moved}/IMG_2047.JPG"], CollectionService.Find(book.Id)!.Items.Order(StringComparer.Ordinal));
         Assert.Equal(2, CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Collection, CollectionId = book.Id }).TotalCount);
     }
 
