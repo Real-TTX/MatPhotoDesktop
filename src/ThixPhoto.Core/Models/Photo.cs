@@ -127,6 +127,12 @@ public sealed record PhotoRecord
     /// </summary>
     public bool SidecarUnread { get; init; }
 
+    /// <summary>
+    /// The fingerprint of the file's content (<see cref="Files.ContentHash"/>), or null while nobody needed it: the import computes it when a file of the same
+    /// size comes in and keeps it in the index; MatPhoto answers it with every photo; a scan that finds the file changed forgets it.
+    /// </summary>
+    public string? ContentHash { get; init; }
+
     /// <summary>The camera in words: the model, with the make in front when the model does not name it (<c>Canon EOS R6</c>, <c>NIKON Z 6</c>).</summary>
     public string Camera
     {
@@ -229,4 +235,7 @@ public sealed class PhotoMetadata
 
     /// <summary>Marks the file carries itself (XMP written into the JPEG by a camera or another program).</summary>
     public PhotoMarks? EmbeddedMarks { get; set; }
+
+    /// <summary>The software or a comment says it is a screenshot (iOS writes "Screenshot" into the XMP of the PNG).</summary>
+    public bool SaysScreenshot { get; set; }
 }

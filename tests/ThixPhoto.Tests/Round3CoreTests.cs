@@ -286,7 +286,7 @@ public sealed class Round3CoreTests : IDisposable
             Assert.False(store.DevelopOutdated);
         }
 
-        Assert.Equal(3L, Scalar(path, "PRAGMA user_version"));
+        Assert.Equal(4L, Scalar(path, "PRAGMA user_version"));
     }
 
     [Fact]

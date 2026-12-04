@@ -2238,6 +2238,74 @@ public sealed class WindowTests : IDisposable
     }
 
     /// <summary>Holds the writes of the open library (a slow NAS): every change waits until <c>Release</c> is set; <c>Held</c> ends after that.</summary>
+    [AvaloniaFact]
+    public async Task The_import_review_shows_thumbnails_and_places_and_puts_albums_where_the_person_chose()
+    {
+        var library = Path.Combine(_data.Folder, "Neu");
+        Directory.CreateDirectory(library);
+        var created = LibraryService.Save(new LibraryInput { Name = "Neu", Kind = LibraryKind.Folder, FolderPath = library });
+        await LibraryService.OpenAsync(created.Id);
+        await LibraryService.ScanAsync();
+        var trips = await AlbumService.CreateAsync(null, "Reisen");
+
+        // a card as a camera writes it: every sample photo in DCIM/100CANON
+        var samples = Path.Combine(_data.Folder, "Fotos");
+        SamplePhotos.Write(samples, 480);
+        var card = Path.Combine(_data.Folder, "Karte");
+        Directory.CreateDirectory(Path.Combine(card, "DCIM", "100CANON"));
+        foreach (var file in Directory.EnumerateFiles(samples, "*.*", SearchOption.AllDirectories).Where(file => MediaFormats.IsMedia(Path.GetFileName(file))))
+        {
+            File.Copy(file, Path.Combine(card, "DCIM", "100CANON", Path.GetFileName(file)));
+        }
+
+        var window = await TestData.WindowAsync();
+        window.ShowImport();
+        var page = window.ImportPage;
+        await page.AnalyzeAsync(card);
+        await page.PicturesLoaded;
+        await TestData.SettleAsync();
+
+        // an album per day of the samples, each with its thumbnails – the first ones loaded –, its places and its fields
+        Assert.Equal(5, page.GroupFields.Count);
+        var firstStrip = page.GroupFields[0].Strip;
+        Assert.All(firstStrip.Children.Take(4).Select(tile => tile.GetVisualDescendants().OfType<Image>().Single()), image => Assert.NotNull(image.Source));
+        if (Core.Imaging.MagickSupport.IsAvailable)
+        {
+            Assert.Equal("Hamburg", page.GroupFields[0].Title.Text);
+            Assert.True(Shows(page, "Hamburg"));
+            Assert.True(Shows(page, "Kein Ort in den Fotos (sie haben keine GPS-Position)"));
+        }
+
+        // the new albums into "Reisen"; Christmas into "Reisen" itself (its name follows); the wedding not
+        page.IntoBox.SelectedItem = page.IntoBox.Items.OfType<AlbumPlace>().Single(place => place.Path == trips);
+        page.GroupFields[1].Album.SelectedItem = trips;
+        await TestData.SettleAsync();
+        Assert.Equal(("Reisen", false), (page.GroupFields[1].Title.Text, page.GroupFields[1].Title.IsEnabled));
+        page.GroupFields[3].Include.IsChecked = false;
+        await TestData.SettleAsync();
+        Assert.Equal(trips, page.Groups[1].ExistingAlbumPath);
+        Assert.Equal(0, page.Groups[3].SelectedCount);
+
+        page.ImportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => CatalogService.Count(PhotoScope.All) == 14, "14 photos imported");
+        await TestData.SettleAsync();
+        Assert.True(File.Exists(Path.Combine(library, "Reisen", "DSC_0815.JPG")));
+        Assert.Equal(4, Directory.GetDirectories(Path.Combine(library, "Reisen")).Length + 1); // three new albums in "Reisen", Christmas in it
+        Assert.False(Directory.Exists(Path.Combine(library, "2025")));
+
+        // the history of this computer; the same card again leaves out what the library has, with the reason
+        page.ShowSources();
+        await TestData.SettleAsync();
+        Assert.True(Shows(page, "Zuletzt importiert"));
+        await page.AnalyzeAsync(card);
+        await TestData.SettleAsync();
+        Assert.Equal(14, page.Plan!.Duplicates.Count);
+        Assert.Single(page.GroupFields);
+        Assert.Contains(page.GetVisualDescendants().OfType<Expander>(), expander => AutomationProperties.GetName(expander)?.StartsWith("14 Dateien bleiben draußen", StringComparison.Ordinal) == true);
+        window.IsExiting = true;
+        window.Close();
+    }
+
     private static (TaskCompletionSource Release, Task Held) HoldWrites()
     {
         var release = new TaskCompletionSource();

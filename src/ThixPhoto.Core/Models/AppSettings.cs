@@ -46,7 +46,7 @@ public sealed record AppSettings
 
     public ImportMode ImportMode { get; init; } = ImportMode.Copy;
 
-    /// <summary>Files the library has already (same name, size and time taken) are left out of an import.</summary>
+    /// <summary>Files the library has already (the same content: <c>ContentHash</c>) are left out of an import; twins within one import always are.</summary>
     public bool ImportSkipsDuplicates { get; init; } = true;
 
     /// <summary>The folder the last export went to.</summary>

@@ -106,6 +106,12 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
     /// <summary>Set when a held <c>GET …/media/{id}</c> took its answer.</summary>
     public TaskCompletionSource? OnePhotoTaken { get; set; }
 
+    /// <summary>False: a MatPhoto that knows no <c>sidecar</c> in an upload (it skips it as a second file) and writes every file again (no duplicate check).</summary>
+    public bool KnowsUploadExtras { get; set; } = true;
+
+    /// <summary>The uploads as they came: file name, album path, <c>duplicates</c>, whether a sidecar came along.</summary>
+    public List<(string FileName, string AlbumPath, string Duplicates, bool Sidecar)> Uploads { get; } = [];
+
     /// <summary>True: the server cannot be reached (every request fails as a connection that cannot be made).</summary>
     public bool IsDown { get; set; }
 
@@ -240,6 +246,11 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         if (parts is ["libraries"])
         {
             return Ok(new[] { new MatPhotoLibraryDto(LibraryId, "Familie", _media.Count, CanWrite, "yyyy.MM.dd") });
+        }
+
+        if (parts[2..] is ["media"] && request.Method == HttpMethod.Post && request.Content is MultipartFormDataContent upload)
+        {
+            return await UploadAsync(upload, cancellationToken);
         }
 
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
@@ -563,6 +574,95 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
     }
 
     private static HttpResponseMessage Ok<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: Json) };
+
+    /// <summary>
+    /// <c>POST …/media</c> as MatPhoto's upload: a file whose content the library has (SHA-256 and size) is not written again – the answer is the photo that has
+    /// it, with <c>X-MatPhoto-Duplicate: true</c> – unless <c>duplicates=keep</c>; a <c>sidecar</c> after the file gives the new photo its marks and development.
+    /// </summary>
+    private async Task<HttpResponseMessage> UploadAsync(MultipartFormDataContent content, CancellationToken cancellationToken)
+    {
+        string? album = null, duplicates = "skip", fileName = null;
+        byte[]? file = null, sidecar = null;
+        foreach (var part in content)
+        {
+            var name = part.Headers.ContentDisposition?.Name?.Trim('"');
+            switch (name)
+            {
+                case "albumPath":
+                    album = await part.ReadAsStringAsync(cancellationToken);
+                    break;
+                case "duplicates":
+                    duplicates = await part.ReadAsStringAsync(cancellationToken);
+                    break;
+                case "file":
+                    fileName = part.Headers.ContentDisposition!.FileName!.Trim('"');
+                    file = await part.ReadAsByteArrayAsync(cancellationToken);
+                    break;
+                case "sidecar":
+                    sidecar = await part.ReadAsByteArrayAsync(cancellationToken);
+                    break;
+            }
+        }
+
+        if (!CanWrite)
+        {
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        }
+
+        if (album is null || file is null || fileName is null || !IsCleanPath(album))
+        {
+            return InvalidFolder("albumPath");
+        }
+
+        var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(file));
+        lock (_gate)
+        {
+            Uploads.Add((fileName, album, duplicates, sidecar is not null));
+            if (KnowsUploadExtras && duplicates != "keep" && _media.Values.FirstOrDefault(media => media.ContentHash == hash && media.Size == file.Length) is { } there)
+            {
+                var answer = Ok(there);
+                answer.Headers.Add("X-MatPhoto-Duplicate", "true");
+                return answer;
+            }
+
+            var marks = Marks(0);
+            var develop = DevelopSettings.Default;
+            if (KnowsUploadExtras && sidecar is not null)
+            {
+                var folder = Directory.CreateTempSubdirectory("fake-matphoto-");
+                var photo = Path.Combine(folder.FullName, fileName);
+                File.WriteAllBytes(Core.Files.LibraryLayout.SidecarOf(photo), sidecar);
+                if (Core.Files.XmpSidecar.Read(photo) is { } read)
+                {
+                    (marks, develop) = (MatPhotoMarksDto.Of(read.Marks), read.Develop);
+                }
+
+                folder.Delete(recursive: true);
+            }
+
+            var taken = new DateTime(2026, 11, 1, 12, 0, 0);
+            var id = (_media.Keys.Concat(_trash.Keys).Select(int.Parse).DefaultIfEmpty(0).Max() + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            var name = _media.Values.Any(media => media.AlbumPath == album && media.FileName.Equals(fileName, StringComparison.OrdinalIgnoreCase))
+                ? $"{Path.GetFileNameWithoutExtension(fileName)} (2){Path.GetExtension(fileName)}" : fileName;
+            _sidecars[id] = develop;
+            TouchAlbum(album);
+            return Ok(Store(new MatPhotoMediaDto
+            {
+                Id = id,
+                AlbumPath = album,
+                FileName = name,
+                Size = file.Length,
+                Modified = DateTimeOffset.UtcNow,
+                TakenDate = taken,
+                Width = 480,
+                Height = 320,
+                Marks = marks,
+                Develop = Answer(develop),
+                Version = Guid.NewGuid().ToString("N"),
+                ContentHash = hash,
+            }));
+        }
+    }
 
     private void Add(string id, string album, string name, DateTime taken, int rating) => Store(new MatPhotoMediaDto
     {

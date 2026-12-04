@@ -221,9 +221,11 @@ public sealed class AiTests : IDisposable
         UseAi(search: false);
         var card = Path.Combine(_data.Folder, "Karte");
         Directory.CreateDirectory(card);
-        var lake = Path.Combine(library, "2024", "2024.07.14 Sommer am See", "IMG_2052.JPG");
-        File.Copy(lake, Path.Combine(card, "IMG_7001.JPG"));
-        File.Copy(lake, Path.Combine(card, "IMG_7002.JPG"));
+        // copies of photos of the library under new names: imported again, as the settings allow
+        SettingsService.Update(settings => settings with { ImportSkipsDuplicates = false });
+        var lake = Path.Combine(library, "2024", "2024.07.14 Sommer am See");
+        File.Copy(Path.Combine(lake, "IMG_2052.JPG"), Path.Combine(card, "IMG_7001.JPG"));
+        File.Copy(Path.Combine(lake, "IMG_2060.JPG"), Path.Combine(card, "IMG_7002.JPG"));
 
         // without the setting the import leaves the new photos alone
         var first = await ImportService.RunAsync(await PlanAsync(card, "IMG_7001.JPG"), move: false);

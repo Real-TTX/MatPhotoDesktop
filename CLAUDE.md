@@ -28,7 +28,15 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
 - `dotnet test ThixPhoto.slnx`:
   - `tests/ThixPhoto.Tests` (no UI): the format (`FormatTests`: album names, XMP round trip incl. foreign properties and Adobe-named
     sidecars, journals, media types), folder libraries (`LibraryTests`: read, search, marks into XMP + journal, **two computers on one
-    share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, import, export, policies), albums inside
+    share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, export, policies), the import (`ImportTests`:
+    MatPhoto's content hash (a photo whole, a large video by its size and ends), towns offline (60 km, German country names), albums by time
+    (8 h on another day) and distance (50 km after an hour) named after the town, a named folder as one album (a year: its first photo of that
+    year, none: the name as it is), screenshots per month, files without a date apart, the album of the day the library has, a photo the
+    library has found under another name and twice on a card once – only the library's photos of a card's sizes hashed, the hash kept in the
+    index and forgotten by the scan when the file changed –, new albums inside an album, a group into an album, a place gone told at "Into",
+    sidecar and file time carried, moving emptying the card (sidecars, Adobe's too, folders left with system leftovers) and keeping what
+    was not imported, the history; into MatPhoto the sidecar in the upload (an older MatPhoto: the marks put after it), `contentHash` saving
+    every download and MatPhoto's own duplicate answer leaving the card as it is), albums inside
     albums (`AlbumNestingTests`: a move with photos, sidecars and the albums inside, back to "Oberste Ebene", what is refused (also hidden
     folders and the trash that are there on disk, a year's name at the top – in a library without year folders too –, a folder the index still
     knows but another computer put into the trash or Explorer removed: nothing made again), the form's one move of name + place, a name taken
@@ -57,7 +65,9 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     page – the moved album staying chosen there, also when dragged in the menu or moved by its form; a list keeping the row chosen on screen when a
     search goes –, an album at the top of the library
     keeping its place, the delete question naming the albums inside, the photos directly in the
-    library folder as no album, a year folder with photos of its own neither edited, moved nor dragged), smart collection, the KI tab with describing and the search by meaning, the photo view (a look and its
+    library folder as no album, a year folder with photos of its own neither edited, moved nor dragged), smart collection, the import
+    review (thumbnails loaded, places, "Neue Alben in", "Wohin" an album of the library, an album switched off, the history, the same card
+    again with what the library has folded away), the KI tab with describing and the search by meaning, the photo view (a look and its
     strength, the crop frame, Esc out of cropping, before | after, zoom, E, the assistant, undo; the crop as a mode of its own – leaving it
     or switching the library writes nothing, never into another library –, the crop frame by pointer with and without a ratio, Enter in the
     crop bar and in the wish, the assistant's answer on the settings of now and dropped after leaving, undo per slider, turning with the
@@ -80,10 +90,13 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
 - **Snapshots:** `dotnet run --project src/ThixPhoto -- --snapshot docs/images` draws every window headless (light, dark) from the
   sample library "Familienfotos" (+ a NAS and a MatPhoto library that stay closed, two collections) with pinned clock 12.11.2026 14:32,
   version 1.0.0, computer ANNA-PC: `setup-*`, `main-{photos,album,favorites,develop,albums,album-form,collections,collection-form,import,
-  libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`,
+  import-review,libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`,
   `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`).
 - `ThixPhoto.exe --self-test <report>` checks the published (trimmed) program (JSON, SQLite, Skia, Magick, EXIF, XMP, develop,
   export, token store, shortcuts, every window); CI runs it after every Windows publish.
+- **The towns of the import** (`src/ThixPhoto.Core/Resources/Geo`: towns of 15,000 people or more of GeoNames, CC BY 4.0 – About names it)
+  are a COPY of MatPhoto's `src/MatPhoto/Resources/Geo` (made by its `scripts/geonames.js`): never edit them here; copy both files again
+  when MatPhoto renews them, so both apps name albums after the same towns. `GeoPlaces` is a port of MatPhoto's.
 - **The MatCloud contract** (`src/ThixPhoto.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again
   with `node ../MatCloud/tools/contract-copy.js src/ThixPhoto.Core`. Sync collection names must match `^[a-z0-9][a-z0-9._-]*$`
   (`libraries`, `develop-presets`, `export-presets`).
@@ -102,7 +115,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
   Models/              Photo (PhotoRecord, PhotoMarks, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Develop (DevelopSettings,
                        DevelopPreset, ExportPreset), Query (PhotoQuery, PhotoScope, PhotoFilter, PhotoSort, PhotoCollection), Library,
                        Import, Trash, AppSettings, SyncState, InstallerConfig, BusinessException
-  Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, XmpSidecar (read/update/write, keeps foreign
+  Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, ContentHash (MatPhoto's rule: SHA-256 of a photo, of a
+                       large video its size and ends), XmpSidecar (read/update/write, keeps foreign
                        properties; Read tells "none" from "cannot be read now" (SidecarStatus): such a sidecar keeps what the index knows
                        (a new photo is indexed without it: PhotoRecord.SidecarUnread – so is a known one the scan after an update cannot read)
                        and is read at every scan until it can, a change reads it first, nothing is written over it), LibraryJournal (own file
@@ -121,7 +135,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        development, DevelopSettings.Stamp: a change of the engine adds a revision to the stamps of the tools it changed and
                        raises CatalogStore's schema, which makes the stored stamps again). MatPhoto's
                        server has a port of this engine (../MatPhoto, Services/Library/DevelopEngine.cs): change both together
-  Sources/             IPhotoSource (the contract of a library), FolderSource (folder and SMB share: scan with sidecar stamps,
+  Sources/             IPhotoSource (the contract of a library; ImportFileAsync carries the sidecar and the file time, answers
+                       ImportedFile.AlreadyThere when MatPhoto had the file), FolderSource (folder and SMB share: scan with sidecar stamps,
                        journals – a poll first works out what its lines mean and asks the disk, then changes the index: a folder counts as
                        gone only while the library's journals can be seen, else an IOException before anything changed and the lines are read
                        again (taken once); it asks at its end where the folders made, moved or removed are, so an album made and moved, a year
@@ -142,8 +157,10 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        steps (swaps and chains keep every id, no second row); a feed that names an album the index does not know, deleted
                        photos or nothing at all brings `GET albums` again, so an album moved or trashed elsewhere leaves no empty album;
                        HasFolderAsync asks `GET albums` before an album goes into a folder; RefusedFolderName: MatPhoto's CleanPath)
-  Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state), CatalogStore (index.db per library: the index –
-                       a cache, rebuilt from the files; also the vectors of the search by meaning), AppPaths, AppInfo, SettingsStore,
+  Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state, ImportRun – the import history of this computer, never
+                       synced), CatalogStore (index.db per library: the index – a cache, rebuilt from the files; also the vectors of the
+                       search by meaning and the content hashes: ContentHash, filled lazily by the import (WithSizes/SetContentHash) or
+                       from MatPhoto's `contentHash`, forgotten by the upsert when size or time changed), GeoPlaces (towns offline), AppPaths, AppInfo, SettingsStore,
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
   Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
   Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min and
@@ -157,7 +174,10 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        or moved (CanChange) and no album gets a year's name at the top; a target must be there in the library, whatever the
                        index knows (IPhotoSource.HasFolderAsync: on disk, MatPhoto's `GET albums`); no path with a name the library does not
                        take (IPhotoSource.RefusedFolderName: MatPhoto's CleanPath) is offered or sent; ContentsOf for the delete question), CollectionService, DevelopService, ThumbnailService,
-                       PresetService, ImportService, ExportService, SettingsService, AccessPolicy, CloudSyncService + CloudSyncItems,
+                       PresetService, ImportService (MatPhoto's import: AnalyzeAsync reads time, place, screenshot, hash of every
+                       file and marks duplicates of the library (hashing only its photos of those sizes) and twins; Suggest with
+                       GapHours/DistanceKm; RunAsync into ImportPlan.Into or an existing album, AlbumService.OpenOrCreateForImportAsync;
+                       moving takes the sidecars and the folders left empty; History; ThumbnailAsync for the review), ExportService, SettingsService, AccessPolicy, CloudSyncService + CloudSyncItems,
                        UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database,
                        LookService (the 22 looks in six groups, Apply with a strength via DevelopSettings.Blend, ApplyAsync for many
                        photos, Recommend by words and ImageStatistics, RenderPreviewsAsync), ExportService.SaveCopyAsync ("Kopie
@@ -179,7 +199,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
 src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (title bar with the library chooser,
                        PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel, DevelopPage, AlbumPages ("Liegt in" of the form,
                        "Verschieben …" through ChooseDialog), CollectionPages,
-                       LibraryPages, PresetPages, ImportPage, TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
+                       LibraryPages, PresetPages, ImportPage (sources + "Zuletzt importiert"; the review: an album card per
+                       group with its thumbnail strip, places, date, name, "Wohin"; "Neue Alben in"; duplicates and unreadable files folded), TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
                        rows), PhotoSidebar (albums dragged onto albums: AlbumPathFormat, CanMoveAlbum, CanDragAlbum, AlbumDropped), PageFrame, EntryList (ChosenKey: the row chosen on screen – one a search hid stays unchosen; an entry that left the list itself stays chosen until AlbumsPage.FollowAlbum/Choose names its new key after a move), DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
                        that open and close), PhotoStage (fit/zoom/pan, before | after divider), CropOverlay (the crop frame on the
                        photo), LookGallery, MarkEditors, PhotoImages, …). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to

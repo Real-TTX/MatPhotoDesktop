@@ -138,6 +138,69 @@ internal static class AppStore
 
     // ---- Cloud sync ------------------------------------------------------------------------------------------------
 
+    // ---- Import history (this computer only, never synced) -----------------------------------------------------------
+
+    /// <summary>Keeps one import of this computer; the history keeps the last <paramref name="keep"/> of each library.</summary>
+    public static void AddImportRun(ImportRun run, int keep)
+    {
+        lock (Gate)
+        {
+            using var command = Connection.CreateCommand();
+            command.CommandText = """
+                INSERT INTO ImportRun (LibraryId, RunDate, Source, Moved, Imported, Skipped, Failed, Cancelled, Albums, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState)
+                VALUES ($library, $date, $source, $moved, $imported, $skipped, $failed, $cancelled, $albums, $now, 1, $now, 1, 1);
+                DELETE FROM ImportRun WHERE LibraryId = $library AND Id NOT IN (SELECT Id FROM ImportRun WHERE LibraryId = $library ORDER BY RunDate DESC, Id DESC LIMIT $keep);
+                """;
+            command.Parameters.AddWithValue("$library", run.LibraryId.ToString("D"));
+            command.Parameters.AddWithValue("$date", new DateTimeOffset(DateTime.SpecifyKind(run.Date, DateTimeKind.Local)).ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$source", run.Source);
+            command.Parameters.AddWithValue("$moved", run.Moved ? 1 : 0);
+            command.Parameters.AddWithValue("$imported", run.Imported);
+            command.Parameters.AddWithValue("$skipped", run.Skipped);
+            command.Parameters.AddWithValue("$failed", run.Failed);
+            command.Parameters.AddWithValue("$cancelled", run.Cancelled ? 1 : 0);
+            command.Parameters.AddWithValue("$albums", JsonSerializer.Serialize(run.Albums, Json));
+            command.Parameters.AddWithValue("$keep", keep);
+            command.Parameters.AddWithValue("$now", Now());
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>The imports of this computer into a library, the newest first.</summary>
+    public static List<ImportRun> LoadImportRuns(Guid libraryId, int limit)
+    {
+        lock (Gate)
+        {
+            using var command = Connection.CreateCommand();
+            command.CommandText = """
+                SELECT Id, LibraryId, RunDate, Source, Moved, Imported, Skipped, Failed, Cancelled, Albums FROM ImportRun
+                WHERE LibraryId = $library AND UpdateState <> 0 ORDER BY RunDate DESC, Id DESC LIMIT $limit
+                """;
+            command.Parameters.AddWithValue("$library", libraryId.ToString("D"));
+            command.Parameters.AddWithValue("$limit", limit);
+            using var reader = command.ExecuteReader();
+            var runs = new List<ImportRun>();
+            while (reader.Read())
+            {
+                runs.Add(new ImportRun
+                {
+                    Id = reader.GetInt64(0),
+                    LibraryId = Guid.Parse(reader.GetString(1)),
+                    Date = DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(2)).LocalDateTime,
+                    Source = reader.GetString(3),
+                    Moved = reader.GetInt32(4) != 0,
+                    Imported = reader.GetInt32(5),
+                    Skipped = reader.GetInt32(6),
+                    Failed = reader.GetInt32(7),
+                    Cancelled = reader.GetInt32(8) != 0,
+                    Albums = JsonSerializer.Deserialize<List<string>>(reader.GetString(9), Json) ?? [],
+                });
+            }
+
+            return runs;
+        }
+    }
+
     /// <summary>What has to go to the cloud: rows that changed here (SyncState Pending), tombstones included.</summary>
     public static List<PendingRow> Pending(int limit)
     {
@@ -299,6 +362,24 @@ internal static class AppStore
                 Settings TEXT NOT NULL DEFAULT '{"{}"}',
             {sync}
             );
+            CREATE TABLE IF NOT EXISTS ImportRun (
+                Id INTEGER PRIMARY KEY AUTOINCREMENT,
+                LibraryId TEXT NOT NULL,
+                RunDate INTEGER NOT NULL,
+                Source TEXT NOT NULL DEFAULT '',
+                Moved INTEGER NOT NULL DEFAULT 0,
+                Imported INTEGER NOT NULL DEFAULT 0,
+                Skipped INTEGER NOT NULL DEFAULT 0,
+                Failed INTEGER NOT NULL DEFAULT 0,
+                Cancelled INTEGER NOT NULL DEFAULT 0,
+                Albums TEXT NOT NULL DEFAULT '[]',
+                CreateDate INTEGER NOT NULL,
+                CreateUserId INTEGER NOT NULL,
+                UpdateDate INTEGER NOT NULL,
+                UpdateUserId INTEGER NOT NULL,
+                UpdateState INTEGER NOT NULL DEFAULT 1
+            );
+            CREATE INDEX IF NOT EXISTS IX_ImportRun_Library ON ImportRun (LibraryId, RunDate);
             PRAGMA user_version = {SchemaVersion};
             """;
         command.ExecuteNonQuery();

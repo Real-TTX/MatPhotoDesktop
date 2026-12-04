@@ -27,9 +27,9 @@ internal sealed class CatalogStore : IDisposable
 
     /// <summary>
     /// 2: the developments are read with Struktur, Farbstimmung, Korn and Rauschen, and the stamps know the engine's blur revision. 3: the stamps know the
-    /// engine revision of grain, foliage and noise reduction.
+    /// engine revision of grain, foliage and noise reduction. 4: the content hash of a photo (the import's duplicates).
     /// </summary>
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 4;
 
     private const string DevelopOutdatedKey = "develop-outdated";
 
@@ -37,7 +37,7 @@ internal sealed class CatalogStore : IDisposable
 
     private const string PhotoColumns = """
         Id, Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber, ExposureTime, Iso,
-        FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId, SidecarModified
+        FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId, SidecarModified, ContentHash
         """;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -248,7 +248,8 @@ internal sealed class CatalogStore : IDisposable
                     Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f, ExposureTime = $exposure, Iso = $iso,
                     FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title,
                     Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar,
-                    RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2
+                    RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2,
+                    ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END
                 WHERE Id = $id
                 """;
             var parameters = PhotoParameters(command);
@@ -268,14 +269,15 @@ internal sealed class CatalogStore : IDisposable
         command.CommandText = """
             INSERT INTO Photo (Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber,
                 ExposureTime, Iso, FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp,
-                SidecarModified, RemoteId, SearchText, ChangeDate, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState)
+                SidecarModified, RemoteId, SearchText, ContentHash, ChangeDate, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState)
             VALUES ($path, $album, $name, $kind, $raw, $size, $modified, $taken, $width, $height, $make, $model, $lens, $f, $exposure, $iso, $focal, $lat, $lon,
-                $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $remote, $search, $now, $now, 1, $now, 1, 1)
+                $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $remote, $search, $hash, $now, $now, 1, $now, 1, 1)
             ON CONFLICT (Path) DO UPDATE SET AlbumPath = $album, FileName = $name, Kind = $kind, IsRaw = $raw, Size = $size, Modified = $modified,
                 TakenDate = $taken, Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f,
                 ExposureTime = $exposure, Iso = $iso, FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label,
                 Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp,
-                SidecarModified = $sidecar, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2
+                SidecarModified = $sidecar, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2,
+                ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END
             """;
         var parameters = PhotoParameters(command);
         foreach (var (photo, develop, sidecarModified) in photos)
@@ -289,7 +291,7 @@ internal sealed class CatalogStore : IDisposable
     private static Dictionary<string, SqliteParameter> PhotoParameters(SqliteCommand command) =>
         new[] { "$path", "$album", "$name", "$kind", "$raw", "$size", "$modified", "$taken", "$width", "$height", "$make", "$model", "$lens",
             "$f", "$exposure", "$iso", "$focal", "$lat", "$lon", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright",
-            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$now" }
+            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$hash", "$now" }
             .ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
 
     private static void SetPhoto(Dictionary<string, SqliteParameter> parameters, PhotoRecord photo, DevelopSettings develop, long sidecarModified)
@@ -320,6 +322,7 @@ internal sealed class CatalogStore : IDisposable
         Set("$sidecar", sidecarModified);
         Set("$remote", photo.RemoteId);
         Set("$search", SearchTextOf(photo));
+        Set("$hash", Files.ContentHash.IsHash(photo.ContentHash) ? photo.ContentHash : null);
         Set("$now", Now());
     }
 
@@ -704,17 +707,47 @@ internal sealed class CatalogStore : IDisposable
         }
     }
 
-    /// <summary>A photo of the library with this name, size and time taken (the import's duplicate check).</summary>
-    public bool Contains(string fileName, long size, DateTime taken)
+    /// <summary>
+    /// The photos of the library with one of these sizes: the only ones that can have the content of a file of that size (the import's duplicate check, which
+    /// hashes only them).
+    /// </summary>
+    public List<PhotoRecord> WithSizes(IReadOnlyCollection<long> sizes)
+    {
+        if (sizes.Count == 0)
+        {
+            return [];
+        }
+
+        lock (_gate)
+        {
+            using var command = _connection.CreateCommand();
+            command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Size IN (SELECT value FROM json_each($sizes))";
+            command.Parameters.AddWithValue("$sizes", JsonSerializer.Serialize(sizes));
+            using var reader = command.ExecuteReader();
+            var photos = new List<PhotoRecord>();
+            while (reader.Read())
+            {
+                photos.Add(ReadPhoto(reader));
+            }
+
+            return photos;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the content hash of a photo – only while its file is still the one hashed (the same size and time): a scan that found it changed meanwhile wins.
+    /// </summary>
+    public void SetContentHash(long id, string hash, long size, DateTimeOffset modified)
     {
         lock (_gate)
         {
             using var command = _connection.CreateCommand();
-            command.CommandText = "SELECT 1 FROM Photo WHERE FileName = $name COLLATE NOCASE AND Size = $size AND substr(TakenDate, 1, 16) = $taken LIMIT 1";
-            command.Parameters.AddWithValue("$name", fileName);
+            command.CommandText = "UPDATE Photo SET ContentHash = $hash WHERE Id = $id AND Size = $size AND Modified = $modified";
+            command.Parameters.AddWithValue("$hash", hash);
+            command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$size", size);
-            command.Parameters.AddWithValue("$taken", FormatTaken(taken)[..16]);
-            return command.ExecuteScalar() is not null;
+            command.Parameters.AddWithValue("$modified", modified.ToUnixTimeMilliseconds());
+            command.ExecuteNonQuery();
         }
     }
 
@@ -1001,6 +1034,7 @@ internal sealed class CatalogStore : IDisposable
                 EditStamp TEXT NOT NULL DEFAULT '',
                 SidecarModified INTEGER NOT NULL DEFAULT 0,
                 RemoteId TEXT NULL,
+                ContentHash TEXT NULL,
                 SearchText TEXT NOT NULL DEFAULT '',
                 ChangeDate INTEGER NOT NULL DEFAULT 0,
                 CreateDate INTEGER NOT NULL,
@@ -1012,6 +1046,7 @@ internal sealed class CatalogStore : IDisposable
             CREATE INDEX IF NOT EXISTS IX_Photo_Album ON Photo (AlbumPath);
             CREATE INDEX IF NOT EXISTS IX_Photo_Taken ON Photo (TakenDate);
             CREATE INDEX IF NOT EXISTS IX_Photo_Remote ON Photo (RemoteId);
+            CREATE INDEX IF NOT EXISTS IX_Photo_Size ON Photo (Size);
             CREATE TABLE IF NOT EXISTS Folder (
                 Id INTEGER PRIMARY KEY AUTOINCREMENT,
                 Path TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -1048,6 +1083,16 @@ internal sealed class CatalogStore : IDisposable
     /// </summary>
     private void Upgrade(int version)
     {
+        using (var columns = _connection.CreateCommand())
+        {
+            columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Photo') WHERE name = 'ContentHash'";
+            if (Convert.ToInt64(columns.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+            {
+                columns.CommandText = "ALTER TABLE Photo ADD COLUMN ContentHash TEXT NULL";
+                columns.ExecuteNonQuery();
+            }
+        }
+
         var stamps = new List<(long Id, string Stamp)>();
         using (var select = _connection.CreateCommand())
         {
@@ -1253,6 +1298,7 @@ internal sealed class CatalogStore : IDisposable
             // a MatPhoto photo keeps the version of the server's pictures where a folder library keeps the time of the sidecar
             PictureVersion = reader.IsDBNull(30) ? 0 : reader.GetInt64(31),
             SidecarUnread = reader.GetInt64(31) == SidecarUnread,
+            ContentHash = Text(32),
         };
     }
 

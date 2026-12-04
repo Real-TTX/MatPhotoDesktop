@@ -59,7 +59,7 @@
                   <ComboBoxItem Content="Verschieben" />
                 </ComboBox>
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Doppelte Fotos überspringen" Description="Fotos mit gleichem Namen, gleicher Größe und gleichem Aufnahmedatum, die die Bibliothek schon hat, sind beim Import nicht ausgewählt.">
+              <mat:MatSettingRow Title="Doppelte Fotos überspringen" Description="Dateien, die die Bibliothek schon hat – derselbe Inhalt, auch unter anderem Namen –, bleiben beim Import draußen. Eine Datei, die doppelt auf der Karte liegt, kommt immer nur einmal.">
                 <ToggleSwitch x:Name="SkipDuplicatesSwitch" OnContent="" OffContent="" AutomationProperties.Name="Doppelte Fotos überspringen" />
               </mat:MatSettingRow>
               <mat:MatSettingRow Title="Exportordner" x:Name="ExportFolderRow" BorderThickness="0" Description="Wohin der letzte Export ging – der nächste schlägt ihn wieder vor.">

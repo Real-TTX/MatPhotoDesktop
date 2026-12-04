@@ -133,6 +133,15 @@ internal static class SelfTest
             return $"{check.Models.Count} models, {found.Count} found by meaning";
         });
 
+        await Check("places (GeoNames, content hash)", () =>
+        {
+            Ensure(Core.Infrastructure.GeoPlaces.TownCount > 30000, "the towns of GeoNames are missing");
+            Ensure(Core.Infrastructure.GeoPlaces.Nearest(53.55, 10.0)?.City == "Hamburg", "Hamburg not found");
+            using var bytes = new MemoryStream("abc"u8.ToArray());
+            Ensure(Core.Files.ContentHash.Of(bytes, MediaKind.Photo) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 differs");
+            return Task.FromResult($"{Core.Infrastructure.GeoPlaces.TownCount} towns");
+        });
+
         await Check("install options (installer.json, arguments)", () =>
         {
             Ensure(InstallerOptions.Config is { Autostart: not null, DesktopShortcut: not null, AutomaticUpdates: not null }, "installer.json not read");

@@ -177,6 +177,47 @@ public static class AlbumService
     }
 
     /// <summary>
+    /// Checks the place an import puts its new albums (<see cref="MoveTargets"/>: "" "Oberste Ebene", <see cref="AlbumPlace.LibraryTopPath"/>, else a folder): a
+    /// folder must be there in the library now and take albums – a <see cref="BusinessException"/> at the field "Into" otherwise.
+    /// </summary>
+    public static async Task EnsureImportPlaceAsync(string into, CancellationToken cancellationToken = default)
+    {
+        var session = LibraryService.RequireSession();
+        if (IsFolderPlace(into))
+        {
+            try
+            {
+                await EnsureFolderAsync(session, into, cancellationToken);
+            }
+            catch (BusinessException exception)
+            {
+                throw new BusinessException(exception.Message, "Into");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The album an import puts a group into when it makes a new one: <paramref name="date"/> and <paramref name="title"/> at the place <paramref name="into"/>
+    /// (checked before: <see cref="EnsureImportPlaceAsync"/>). An album of that name there already takes the photos (a second import of the same day); a new
+    /// one is made. Returns its path.
+    /// </summary>
+    public static async Task<string> OpenOrCreateForImportAsync(DateOnly? date, string title, string into, CancellationToken cancellationToken = default)
+    {
+        var session = LibraryService.RequireSession();
+        session.EnsureWritable();
+        var path = PlannedPath(null, date, title, into);
+        if (Find(path) is not null || (session.Source.Root is { } root && Directory.Exists(LibraryLayout.ToLocal(root, path))))
+        {
+            return path;
+        }
+
+        EnsureNoYearFolder(path, "Title");
+        EnsureNamesTaken(session, path, "Title");
+        await session.Source.CreateAlbumAsync(session.Store, path, cancellationToken);
+        return path;
+    }
+
+    /// <summary>
     /// Where the form of an album saves it (<see cref="RenameAsync"/>): the name of <paramref name="date"/> and <paramref name="title"/> at the place
     /// <paramref name="into"/> – null keeps the place (<see cref="PlaceOf"/>): an album at "Oberste Ebene" follows its date into the year folder of the new date,
     /// one at the top of a library with year folders or in another folder stays there; "" is "Oberste Ebene"; <see cref="AlbumPlace.LibraryTopPath"/> the top of

@@ -122,8 +122,13 @@ internal interface IPhotoSource : IDisposable
     /// <summary>Deletes what is in the trash for good.</summary>
     Task EmptyTrashAsync(CancellationToken cancellationToken);
 
-    /// <summary>Puts a file into an album (copy or move); returns its path in the library.</summary>
-    Task<string> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, CancellationToken cancellationToken);
+    /// <summary>
+    /// Puts a file into an album (copy or move) with its sidecar (<c>IMG.JPG.xmp</c>, else Adobe's <c>IMG.xmp</c>, beside it) and its file time; returns its path in
+    /// the library. Moving takes the file and its sidecar out of the source. A library that keeps one copy of a file (MatPhoto) may answer the photo it has
+    /// already (<see cref="ImportedFile.AlreadyThere"/>; nothing written, the source stays) unless <paramref name="keepDuplicate"/> – the person chose a file the
+    /// library has.
+    /// </summary>
+    Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken);
 
     Task<IReadOnlyList<PhotoCollection>> LoadCollectionsAsync(CancellationToken cancellationToken);
 

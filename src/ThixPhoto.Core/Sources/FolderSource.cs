@@ -872,7 +872,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 
     // ---- Import ----------------------------------------------------------------------------------------------------
 
-    public Task<string> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, CancellationToken cancellationToken) => Task.Run(() =>
+    public Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken) => Task.Run(() =>
     {
         EnsureWritable();
         var root = RootOrThrow;
@@ -883,25 +883,53 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         File.Copy(sourcePath, temporary, overwrite: true);
         File.SetLastWriteTimeUtc(temporary, File.GetLastWriteTimeUtc(sourcePath));
         File.Move(temporary, target);
-        foreach (var sidecar in new[] { LibraryLayout.SidecarOf(sourcePath), LibraryLayout.AdobeSidecarOf(sourcePath) })
+        var sidecars = SourceSidecars(sourcePath);
+        foreach (var sidecar in sidecars)
         {
-            if (File.Exists(sidecar) && !File.Exists(LibraryLayout.SidecarOf(target)))
+            if (!File.Exists(LibraryLayout.SidecarOf(target)))
             {
                 File.Copy(sidecar, LibraryLayout.SidecarOf(target));
+                File.SetLastWriteTimeUtc(LibraryLayout.SidecarOf(target), File.GetLastWriteTimeUtc(sidecar));
             }
         }
 
         if (move)
         {
+            // the card is emptied: the file and the sidecars that came along (an Adobe sidecar another file of that name shares stays)
             File.Delete(sourcePath);
+            DeleteSourceSidecars(sourcePath, sidecars);
         }
 
         var path = LibraryLayout.ToLibrary(root, target);
         Reindex(store, [path]);
         store.AddFolder(albumPath);
         Journal([Entry(JournalChange.Added, path)]);
-        return path;
+        return new ImportedFile(path);
     }, cancellationToken);
+
+    /// <summary>The sidecars of a file outside a library: ThixPhoto's <c>IMG.JPG.xmp</c>, else Adobe's <c>IMG.xmp</c> (the first one there is taken).</summary>
+    internal static IReadOnlyList<string> SourceSidecars(string sourcePath) =>
+        [.. new[] { LibraryLayout.SidecarOf(sourcePath), LibraryLayout.AdobeSidecarOf(sourcePath) }.Where(File.Exists).Take(1)];
+
+    /// <summary>
+    /// Takes the sidecars of a file the import moved out of the source – but an Adobe sidecar another photo of that name still shares (<c>IMG.CR2</c> and
+    /// <c>IMG.JPG</c> with one <c>IMG.xmp</c>) stays for that one.
+    /// </summary>
+    internal static void DeleteSourceSidecars(string sourcePath, IReadOnlyList<string> sidecars)
+    {
+        foreach (var sidecar in sidecars.Where(sidecar => sidecar.Equals(LibraryLayout.SidecarOf(sourcePath), StringComparison.OrdinalIgnoreCase) || !HasNamesake(sourcePath)))
+        {
+            File.Delete(sidecar);
+        }
+    }
+
+    /// <summary>Another photo of the same name with another extension beside it.</summary>
+    private static bool HasNamesake(string sourcePath)
+    {
+        var folder = Path.GetDirectoryName(sourcePath)!;
+        var stem = Path.GetFileNameWithoutExtension(sourcePath);
+        return Directory.EnumerateFiles(folder, stem + ".*").Any(file => !file.Equals(sourcePath, StringComparison.OrdinalIgnoreCase) && MediaFormats.IsMedia(Path.GetFileName(file)));
+    }
 
     // ---- Collections -----------------------------------------------------------------------------------------------
 

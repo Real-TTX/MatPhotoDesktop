@@ -78,7 +78,8 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
                "rotation": 0, "flipHorizontal": false, "angle": 0, "cropLeft": 0, "cropTop": 0, "cropRight": 1, "cropBottom": 1 },
   "developRead": true,
   "version": "a41c9e",
-  "pictureVersion": "9f2c41d07a3b5e61"
+  "pictureVersion": "9f2c41d07a3b5e61",
+  "contentHash": "5f1b0e…64 hex digits"
 }
 ```
 
@@ -132,7 +133,7 @@ picture in its place with the header `X-MatPhoto-Picture: undeveloped` and `Cach
 | `GET libraries/{lib}/trash` | `[{ "id", "originalPath", "fileName", "size", "deletedDate", "kind" }]` |
 | `POST libraries/{lib}/trash/restore` `{ "ids": [] }` | `[Media]` (back where they were) |
 | `POST libraries/{lib}/trash/empty` `{}` | 200 |
-| `POST libraries/{lib}/media` multipart: `albumPath`, `modified` (ISO), `file` | the new Media (the import) |
+| `POST libraries/{lib}/media` multipart: `albumPath`, `modified` (ISO), `duplicates` (`skip` or `keep`), `file`, then optionally `sidecar` | the new Media (the import); a file the library has: the Media that has it with `X-MatPhoto-Duplicate: true` |
 
 A change of marks sends only `marks` (the development stays as MatPhoto has it). A change of the development first sends `marks` too:
 the answer has the development of the sidecar, which may hold more than ThixPhoto's index knows (Lightroom's texture or split toning
@@ -152,6 +153,23 @@ photo's entry while that is still where it was when ThixPhoto asked – a photo 
 back –, and a photo MatPhoto had moved before the change feed told it moves with its entry. A copy needs MatPhoto's confirmation: while
 MatPhoto cannot be reached, or when it answers `developRead: false`, nothing is copied; the photo view then opens the photo from the
 index with a note and no preset of it. A MatPhoto without that call (404, or 401 from the sign-in of its pages) leaves them to the index.
+
+**The import.** `contentHash` is the SHA-256 of the file as lowercase hex, by MatPhoto's rule (`MediaIndexer`; ThixPhoto's
+`ContentHash` is the same): a photo whole; a video up to 64 MB whole, a larger one over its size (8 bytes, little endian), its first and
+its last 4 MB. Empty or missing: unknown (an older MatPhoto). ThixPhoto keeps it in its index and compares the files of an import with
+the photos of the same size by it, so a photo the library has is found under any name without fetching its original (an older MatPhoto:
+ThixPhoto fetches the original of a photo of the same size and hashes it).
+
+An upload (`POST …/media`) sends `file` before `sidecar` (an older MatPhoto takes the first file part and skips a second one):
+- `sidecar`: the XMP sidecar of the file on the card (`IMG_1.JPG.xmp`, else Adobe's `IMG_1.xmp`). MatPhoto writes it beside the new
+  file under its sidecar name before it reads the file, so the answered Media has its marks and development and the sidecar keeps what
+  only Lightroom knows. When the answer lacks the sidecar's marks or development (an older MatPhoto), ThixPhoto sends them with
+  `PUT …/marks` / `PUT …/develop`.
+- `duplicates`: `skip` (what ThixPhoto sends for a file it did not find in the library) – a file whose content the library has
+  (`contentHash` and `size`, not in the trash) is not written again; the answer is the Media that has it with the header
+  `X-MatPhoto-Duplicate: true` (ThixPhoto counts it as "hatte die Bibliothek schon" and, when it moves, leaves it on the card).
+  `keep`: the person chose a file the library has (Einstellungen › Doppelte Fotos überspringen off) – it is written as before, beside a
+  file of the same name as `IMG_1 (2).jpg`.
 
 ## Collections
 

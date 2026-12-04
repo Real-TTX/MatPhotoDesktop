@@ -1,16 +1,50 @@
+using System.Collections.Concurrent;
 using ThixPhoto.Core.Files;
 using ThixPhoto.Core.Imaging;
+using ThixPhoto.Core.Infrastructure;
 using ThixPhoto.Core.Models;
 
 namespace ThixPhoto.Core.Business;
 
 /// <summary>
-/// The import from a memory card, a phone or a folder, like MatPhoto's smart import: every file is read, photos the library has already are marked, and
-/// albums are suggested – a folder a person named is ONE album (<c>2010 Urlaub Berlin/20100127</c> → <c>2010 Urlaub Berlin</c>); the rest goes by the day it
-/// was taken. The person checks names and choice; then the files are copied (or moved) into the album folders.
+/// The import from a memory card, a phone or a folder, like MatPhoto's smart import. Every file is read: when and where it was taken (the town nearest to its GPS
+/// position, offline: <see cref="GeoPlaces"/>), whether it is a screenshot, and its content hash (<see cref="ContentHash"/>, MatPhoto's rule). The library's photos
+/// of the same size are hashed too – lazily, only those, once: the hash stays in the index until a scan finds the file changed (a MatPhoto library answers it
+/// with every photo) –, so a file the library has already is found under any name, and one that came twice comes in once. The rest is suggested as albums
+/// (<see cref="Suggest"/>, MatPhoto's thresholds): a folder a person named is ONE album; the other photos make a new album where more than
+/// <see cref="GapHours"/> hours on another day or more than <see cref="DistanceKm"/> km lie between two of them, named after the date and the town most were
+/// taken in; screenshots are an album per month, files without a date one of their own. The person checks the names, switches albums off, puts one into an
+/// album the library has, chooses where the new albums go (<see cref="ImportPlan.Into"/>: also inside an album); then the files are copied (or moved, which
+/// empties the card) with their sidecars and file times. Each import is kept in this computer's history (<see cref="History"/>).
 /// </summary>
 public static class ImportService
 {
+    /// <summary>More than this many hours between two photos on different days start a new album (MatPhoto's <c>ImportGapHours</c>).</summary>
+    public const int GapHours = 8;
+
+    /// <summary>Two photos in a row taken further apart than this (and more than <see cref="DistanceGapHours"/> later) start a new album (MatPhoto's <c>ImportDistanceKm</c>).</summary>
+    public const int DistanceKm = 50;
+
+    /// <summary>A distance counts only with this much time between the photos: a drive with the camera in the hand is one album.</summary>
+    public const int DistanceGapHours = 1;
+
+    /// <summary>The title of the album of the screenshots of a month.</summary>
+    public const string ScreenshotsTitle = "Bildschirmfotos";
+
+    /// <summary>The title of the album of the files without a date of their own.</summary>
+    public const string UndatedTitle = "Ohne Datum";
+
+    /// <summary>The long edge of a thumbnail of the review.</summary>
+    public const int ThumbnailEdge = 240;
+
+    /// <summary>How many imports the history keeps per library.</summary>
+    private const int HistoryKept = 50;
+
+    private const int MaxThumbnails = 3000;
+
+    private static readonly ConcurrentDictionary<string, byte[]> Thumbnails = new(StringComparer.Ordinal);
+    private static readonly SemaphoreSlim ThumbnailGate = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 3));
+
     public static async Task<ImportPlan> AnalyzeAsync(string sourceFolder, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
@@ -25,79 +59,137 @@ public static class ImportService
         }
 
         var skipDuplicates = SettingsService.Get().ImportSkipsDuplicates;
-        return await Task.Run(() =>
+        Thumbnails.Clear();
+        return await Task.Run(async () =>
         {
-            var files = Enumerate(sourceFolder).ToList();
+            var files = Enumerate(sourceFolder).OrderBy(file => file.FullName, StringComparer.OrdinalIgnoreCase).ToList();
             var items = new List<ImportItem>();
             for (var index = 0; index < files.Count; index++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                var file = files[index];
-                progress?.Report(new WorkProgress(index, files.Count, file.Name));
-                var format = MediaFormats.Of(file.Name)!;
-                DateTime? taken = null;
-                try
-                {
-                    using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 64 * 1024);
-                    taken = MetadataReader.Read(stream, format).TakenDate;
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-                {
-                    // the time of the file then
-                }
-
-                var takenDate = taken ?? MetadataReader.DateFromName(file.Name) ?? DateTime.SpecifyKind(file.LastWriteTime, DateTimeKind.Unspecified);
-                var duplicate = session.Store.Contains(file.Name, file.Length, takenDate);
-                items.Add(new ImportItem
-                {
-                    SourcePath = file.FullName,
-                    SourceFolder = Path.GetRelativePath(sourceFolder, file.DirectoryName!).Replace('\\', '/') is var folder && folder == "." ? "" : folder,
-                    FileName = file.Name,
-                    Size = file.Length,
-                    TakenDate = takenDate,
-                    Kind = format.Kind,
-                    IsRaw = format.IsRaw,
-                    IsDuplicate = duplicate,
-                    IsSelected = !(duplicate && skipDuplicates),
-                });
+                progress?.Report(new WorkProgress(index, files.Count, files[index].Name));
+                items.Add(Read(files[index], sourceFolder));
             }
 
             progress?.Report(new WorkProgress(files.Count, files.Count, ""));
-            return new ImportPlan { SourceFolder = sourceFolder, Groups = Suggest(items, AlbumService.List()) };
+            items = await FindDuplicatesAsync(session, items, progress, cancellationToken);
+
+            var unreadable = items.Where(item => item.Error.Length > 0).ToList();
+            var readable = items.Except(unreadable).ToList();
+
+            // twice on the card comes in once, always; what the library has stays out unless the settings say to import it again
+            var leftOut = readable.Where(item => item.TwinOf.Length > 0 || (skipDuplicates && item.IsDuplicate)).Select(item => item with { IsSelected = false }).ToList();
+            var grouped = readable.Where(item => !(item.TwinOf.Length > 0 || (skipDuplicates && item.IsDuplicate))).ToList();
+            return new ImportPlan
+            {
+                SourceFolder = sourceFolder,
+                Groups = Suggest(grouped, AlbumService.List()),
+                Duplicates = leftOut,
+                Unreadable = unreadable,
+            };
         }, cancellationToken);
     }
 
-    /// <summary>The albums for the files: a folder a person named is one album, everything else one album per day.</summary>
+    /// <summary>
+    /// The albums for the files (MatPhoto's suggestion). A folder a person made and named is one album, whatever the dates of its photos say (cameras with a
+    /// clock that was never set): <c>2010 Urlaub Berlin</c> with its day folders <c>20100127</c> … is one album. The other files (no folder, the folders of a phone
+    /// or a camera), ordered by their time, become albums: a new one starts when more than <see cref="GapHours"/> hours lie between two photos on different
+    /// days, or when two photos in a row were taken more than <see cref="DistanceKm"/> km and <see cref="DistanceGapHours"/> hour apart; each is named after the
+    /// date of its first photo and the town most of them were taken in. Of those, screenshots become an album per month, files without a date of their own one
+    /// album (named after today). An album the library has for a suggestion is found (<see cref="WithExisting"/>).
+    /// </summary>
     public static IReadOnlyList<ImportGroup> Suggest(IReadOnlyList<ImportItem> items, IReadOnlyList<AlbumRecord> albums)
     {
         var groups = new List<ImportGroup>();
-        foreach (var named in items.GroupBy(item => AlbumNames.AlbumFolderOf(item.SourceFolder) ?? "", StringComparer.OrdinalIgnoreCase))
+        var foldered = items.Select(item => (Item: item, Folder: AlbumNames.AlbumFolderOf(item.SourceFolder))).Where(pair => pair.Folder is not null).ToList();
+        foreach (var folder in foldered.GroupBy(pair => pair.Folder!, StringComparer.OrdinalIgnoreCase))
         {
-            if (named.Key.Length > 0)
-            {
-                var folderName = LibraryLayout.NameOf(named.Key);
-                var (date, title) = AlbumNames.Parse(folderName);
-                if (date is null)
-                {
-                    var (year, rest) = AlbumNames.ParseYear(folderName);
-                    date = year is { } y ? new DateOnly(y, 1, 1) : DateOnly.FromDateTime(named.Min(item => item.TakenDate));
-                    title = year is null ? folderName : rest;
-                }
+            var list = folder.Select(pair => pair.Item).OrderBy(item => item.TakenDate).ThenBy(item => item.FileName, StringComparer.OrdinalIgnoreCase).ToList();
+            groups.Add(DescribeFolder(list, folder.Key));
+        }
 
-                groups.Add(WithExisting(new ImportGroup { Key = "folder:" + named.Key, Date = date, Title = title, Items = [.. named.OrderBy(item => item.TakenDate)] }, albums));
-                continue;
-            }
+        var rest = items.Except(foldered.Select(pair => pair.Item)).ToList();
+        var screenshots = rest.Where(item => item.IsScreenshot && item.DateSource != ImportDateSource.FileTime).ToList();
+        var undated = rest.Where(item => item.DateSource == ImportDateSource.FileTime).Except(screenshots).ToList();
+        var dated = rest.Except(screenshots).Except(undated).OrderBy(item => item.TakenDate).ThenBy(item => item.FileName, StringComparer.OrdinalIgnoreCase).ToList();
 
-            foreach (var day in named.GroupBy(item => DateOnly.FromDateTime(item.TakenDate)).OrderBy(day => day.Key))
+        var current = new List<ImportItem>();
+        void Close()
+        {
+            if (current.Count > 0)
             {
-                groups.Add(WithExisting(new ImportGroup { Key = "day:" + day.Key.ToString("yyyy-MM-dd"), Date = day.Key, Title = "", Items = [.. day.OrderBy(item => item.TakenDate)] }, albums));
+                groups.Add(Describe(current, ImportReason.Time, "time:" + current[0].TakenDate.ToString("yyyy-MM-ddTHH:mm:ss", System.Globalization.CultureInfo.InvariantCulture)));
+                current = [];
             }
         }
 
-        return [.. groups.OrderBy(group => group.Date ?? DateOnly.MaxValue)];
+        foreach (var item in dated)
+        {
+            if (current.Count > 0)
+            {
+                var last = current[^1];
+                var gap = item.TakenDate - last.TakenDate;
+                var otherDay = item.TakenDate.Date != last.TakenDate.Date;
+                var far = item.Latitude is { } latitude && item.Longitude is { } longitude && LastPosition(current) is { } position
+                    && GeoPlaces.DistanceKm(position.Latitude, position.Longitude, latitude, longitude) > DistanceKm && gap > TimeSpan.FromHours(DistanceGapHours);
+                if ((gap > TimeSpan.FromHours(GapHours) && otherDay) || far)
+                {
+                    Close();
+                }
+            }
+
+            current.Add(item);
+        }
+
+        Close();
+
+        // the folders and the times side by side, by their first photo (a folder without any date at the end); then the screenshots, then what has no date
+        groups = [.. groups.OrderBy(group => group.Date is null ? DateTime.MaxValue : group.Items.Min(item => item.TakenDate)).ThenBy(group => group.Title, StringComparer.CurrentCultureIgnoreCase)];
+        foreach (var month in screenshots.GroupBy(item => (item.TakenDate.Year, item.TakenDate.Month)).OrderBy(month => month.Key))
+        {
+            var list = month.OrderBy(item => item.TakenDate).ToList();
+            groups.Add(new ImportGroup
+            {
+                Key = $"screenshots:{month.Key.Year:D4}-{month.Key.Month:D2}",
+                Reason = ImportReason.Screenshots,
+                Date = new DateOnly(month.Key.Year, month.Key.Month, 1),
+                Title = ScreenshotsTitle,
+                Place = Describe(list, ImportReason.Screenshots, "").Place,
+                Items = list,
+            });
+        }
+
+        if (undated.Count > 0)
+        {
+            groups.Add(new ImportGroup
+            {
+                Key = "nodate",
+                Reason = ImportReason.NoDate,
+                Date = DateOnly.FromDateTime(AppClock.Today),
+                Title = UndatedTitle,
+                Items = [.. undated.OrderBy(item => item.TakenDate)],
+            });
+        }
+
+        return [.. groups.Select(group => WithExisting(group, albums))];
     }
 
-    /// <summary>Copies (or moves) the chosen files into their albums; albums that do not exist yet are made.</summary>
+    /// <summary>
+    /// The albums a group can go into, the ones whose date is nearest to <paramref name="near"/> first (albums without a date at the end); never a year
+    /// folder.
+    /// </summary>
+    public static IReadOnlyList<AlbumRecord> AlbumChoices(DateOnly? near) =>
+        [.. AlbumService.List()
+            .Where(album => !LibraryLayout.IsYearFolder(album.Path))
+            .OrderBy(album => album.Date is { } date && near is { } day ? Math.Abs(date.DayNumber - day.DayNumber) : int.MaxValue)
+            .ThenByDescending(album => album.Date ?? DateOnly.MinValue)
+            .ThenBy(album => album.Path, StringComparer.CurrentCultureIgnoreCase)];
+
+    /// <summary>
+    /// Copies (or moves) the chosen files into their albums: an album of the library a group was put into, else a new album at <see cref="ImportPlan.Into"/>
+    /// (one of that name there already takes them). Moving empties the card: the files and their sidecars go, and the folders they left with nothing else in
+    /// them. Every import goes into this computer's history, also one stopped halfway.
+    /// </summary>
     public static async Task<ImportResult> RunAsync(ImportPlan plan, bool move, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
@@ -116,45 +208,116 @@ public static class ImportService
             }
         }
 
+        if (chosen.Any(group => group.ExistingAlbumPath.Length == 0))
+        {
+            await AlbumService.EnsureImportPlaceAsync(plan.Into, cancellationToken);
+        }
+
         var total = chosen.Sum(group => group.SelectedCount);
         var done = 0;
         var imported = 0;
+        var alreadyThere = 0;
         var failed = 0;
         var errors = new List<string>();
         var albums = new List<string>();
         var photoIds = new List<long>();
-        foreach (var group in chosen)
+        var left = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cancelled = true;
+        try
         {
-            var albumPath = group.ExistingAlbumPath.Length > 0 ? group.ExistingAlbumPath : AlbumService.PathFor(group.Date, group.Title);
-            if (AlbumService.Find(albumPath) is null)
+            foreach (var group in chosen)
             {
-                await session.Source.CreateAlbumAsync(session.Store, albumPath, cancellationToken);
-            }
-
-            albums.Add(albumPath);
-            foreach (var item in group.Items.Where(item => item.IsSelected))
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report(new WorkProgress(done, total, item.FileName));
-                try
+                string albumPath;
+                if (group.ExistingAlbumPath.Length > 0)
                 {
-                    var path = await session.Source.ImportFileAsync(session.Store, item.SourcePath, albumPath, move, cancellationToken);
-                    imported++;
-                    if (session.Store.FindByPath(path) is { Kind: MediaKind.Photo } photo)
+                    albumPath = group.ExistingAlbumPath;
+                    if (AlbumService.Find(albumPath) is null && !await session.Source.HasFolderAsync(session.Store, albumPath, cancellationToken))
                     {
-                        photoIds.Add(photo.Id);
+                        throw new BusinessException($"Das Album „{LibraryLayout.NameOf(albumPath)}“ gibt es nicht mehr – wähle ein anderes.", "Album");
                     }
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException)
+                else
                 {
-                    failed++;
-                    errors.Add($"{item.FileName}: {ex.Message}");
+                    albumPath = await AlbumService.OpenOrCreateForImportAsync(group.Date, group.Title, plan.Into, cancellationToken);
                 }
 
-                done++;
+                var importedHere = 0;
+                foreach (var item in group.Items.Where(item => item.IsSelected))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    progress?.Report(new WorkProgress(done, total, item.FileName));
+                    try
+                    {
+                        var file = await session.Source.ImportFileAsync(session.Store, item.SourcePath, albumPath, move, item.IsDuplicate || item.TwinOf.Length > 0, cancellationToken);
+                        if (file.AlreadyThere)
+                        {
+                            alreadyThere++;
+                        }
+                        else
+                        {
+                            imported++;
+                            importedHere++;
+                            if (move)
+                            {
+                                left.Add(Path.GetDirectoryName(item.SourcePath)!);
+                            }
+                        }
+
+                        if (session.Store.FindByPath(file.Path) is { } photo)
+                        {
+                            // the hash is known: the next import finds this file without reading it again
+                            if (photo.ContentHash is null && item.ContentHash.Length > 0 && photo.Size == item.Size)
+                            {
+                                session.Store.SetContentHash(photo.Id, item.ContentHash, photo.Size, photo.Modified);
+                            }
+
+                            if (!file.AlreadyThere && photo.Kind == MediaKind.Photo)
+                            {
+                                photoIds.Add(photo.Id);
+                            }
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or HttpRequestException)
+                    {
+                        failed++;
+                        errors.Add($"{item.FileName}: {ex.Message}");
+                    }
+
+                    done++;
+                }
+
+                if (importedHere > 0 || group.ExistingAlbumPath.Length == 0)
+                {
+                    albums.Add(albumPath);
+                }
+
+                LibraryService.RaiseChanged();
             }
 
-            LibraryService.RaiseChanged();
+            cancelled = false;
+        }
+        finally
+        {
+            if (left.Count > 0)
+            {
+                RemoveEmptyFolders(plan.SourceFolder, left);
+            }
+
+            if (imported + failed + alreadyThere > 0 || !cancelled)
+            {
+                AppStore.AddImportRun(new ImportRun
+                {
+                    LibraryId = session.Library.Id,
+                    Date = AppClock.Now.LocalDateTime,
+                    Source = plan.SourceFolder,
+                    Moved = move,
+                    Imported = imported,
+                    Skipped = plan.FileCount - plan.Unreadable.Count - imported - failed,
+                    Failed = failed + plan.Unreadable.Count,
+                    Albums = [.. albums.Distinct(StringComparer.OrdinalIgnoreCase)],
+                    Cancelled = cancelled,
+                }, HistoryKept);
+            }
         }
 
         progress?.Report(new WorkProgress(total, total, ""));
@@ -166,20 +329,293 @@ public static class ImportService
             AiService.DescribeInBackground(photoIds);
         }
 
-        return new ImportResult(imported, plan.FileCount - total, failed, albums, errors, describedLater);
+        errors.AddRange(plan.Unreadable.Select(item => $"{item.FileName}: {item.Error}"));
+        return new ImportResult(imported, plan.FileCount - plan.Unreadable.Count - imported - failed, failed + plan.Unreadable.Count,
+            [.. albums.Distinct(StringComparer.OrdinalIgnoreCase)], errors, describedLater, alreadyThere);
+    }
+
+    /// <summary>The imports of this computer into the open library, the newest first.</summary>
+    public static IReadOnlyList<ImportRun> History(int limit = 10) =>
+        LibraryService.Current is { } library ? AppStore.LoadImportRuns(library.Id, limit) : [];
+
+    /// <summary>
+    /// A small picture of a file of the review (JPEG, long edge <see cref="ThumbnailEdge"/>), made from the file on the card and kept in memory while the review
+    /// is open; null for a video or a file that cannot be decoded.
+    /// </summary>
+    public static async Task<byte[]?> ThumbnailAsync(ImportItem item, CancellationToken cancellationToken = default)
+    {
+        if (item.Kind != MediaKind.Photo)
+        {
+            return null;
+        }
+
+        var key = $"{item.SourcePath}|{item.Size}";
+        if (Thumbnails.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        await ThumbnailGate.WaitAsync(cancellationToken);
+        try
+        {
+            if (Thumbnails.TryGetValue(key, out cached))
+            {
+                return cached;
+            }
+
+            var jpeg = await Task.Run(() =>
+            {
+                try
+                {
+                    return ThumbnailService.Render(item.SourcePath, DevelopSettings.Default, ThumbnailEdge);
+                }
+                catch (Exception ex) when (ex is ImageDecodeException or IOException or UnauthorizedAccessException)
+                {
+                    return null;
+                }
+            }, cancellationToken);
+            if (jpeg is not null)
+            {
+                if (Thumbnails.Count >= MaxThumbnails)
+                {
+                    Thumbnails.Clear();
+                }
+
+                Thumbnails[key] = jpeg;
+            }
+
+            return jpeg;
+        }
+        finally
+        {
+            ThumbnailGate.Release();
+        }
+    }
+
+    /// <summary>Reads one file of the source: its time and where it comes from, its place, whether it is a screenshot, its content hash.</summary>
+    private static ImportItem Read(FileInfo file, string sourceFolder)
+    {
+        var format = MediaFormats.Of(file.Name)!;
+        var folder = Path.GetRelativePath(sourceFolder, file.DirectoryName!).Replace('\\', '/') is var relative && relative == "." ? "" : relative;
+        var item = new ImportItem
+        {
+            SourcePath = file.FullName,
+            SourceFolder = folder,
+            FileName = file.Name,
+            Size = file.Length,
+            Kind = format.Kind,
+            IsRaw = format.IsRaw,
+            TakenDate = DateTime.SpecifyKind(file.LastWriteTime, DateTimeKind.Unspecified),
+            DateSource = ImportDateSource.FileTime,
+        };
+
+        PhotoMetadata metadata;
+        string hash;
+        try
+        {
+            using var stream = new FileStream(file.FullName, FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1024 * 1024);
+            metadata = MetadataReader.Read(stream, format);
+            hash = ContentHash.Of(stream, format.Kind);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return item with { Error = ex.Message, IsSelected = false };
+        }
+
+        var folderDate = AlbumNames.Parse(LibraryLayout.NameOf(folder)).Date;
+        (item, var dateSource) = metadata.TakenDate is { } taken ? (item with { TakenDate = taken }, ImportDateSource.Metadata)
+            : MetadataReader.DateFromName(file.Name) is { } named ? (item with { TakenDate = named }, ImportDateSource.FileName)
+            : folderDate is { } day ? (item with { TakenDate = day.ToDateTime(new TimeOnly(12, 0)) }, ImportDateSource.Folder)
+            : (item, ImportDateSource.FileTime);
+        var place = metadata.Latitude is { } latitude && metadata.Longitude is { } longitude ? GeoPlaces.Nearest(latitude, longitude) : null;
+        return item with
+        {
+            DateSource = dateSource,
+            ContentHash = hash,
+            Latitude = metadata.Latitude,
+            Longitude = metadata.Longitude,
+            Place = place?.City,
+            Country = place is null ? null : GeoPlaces.CountryName(place.CountryCode),
+            CameraModel = metadata.CameraModel,
+            IsScreenshot = (format.Kind == MediaKind.Photo && metadata.SaysScreenshot) || MetadataReader.IsScreenshotName(file.Name),
+        };
     }
 
     /// <summary>
-    /// The album the library has already for a group: the same day and title; for a day without a title the one album of that day (the photos of the phone join the
-    /// album that the photos of the camera of that day are in).
+    /// Marks what the library has already and what came twice. Only the library's photos of a size a file of the import has can have its content: those without a
+    /// hash in the index are hashed now (a MatPhoto library's original is fetched for it) and the index keeps it. A photo that cannot be read now counts as
+    /// the same file when its name, size and time taken are (the rule before the hash).
+    /// </summary>
+    private static async Task<List<ImportItem>> FindDuplicatesAsync(LibrarySession session, List<ImportItem> items, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
+    {
+        var readable = items.Where(item => item.Error.Length == 0).ToList();
+        var candidates = session.Store.WithSizes([.. readable.Select(item => item.Size).Distinct()]);
+        var known = new Dictionary<(string Hash, long Size), string>();
+        var unhashed = new List<PhotoRecord>();
+        for (var index = 0; index < candidates.Count; index++)
+        {
+            var photo = candidates[index];
+            var hash = photo.ContentHash;
+            if (hash is null)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new WorkProgress(index, candidates.Count, "Vergleiche mit " + photo.FileName));
+                try
+                {
+                    var original = await session.Source.GetOriginalAsync(photo, cancellationToken);
+                    hash = await Task.Run(() => ContentHash.Of(original, photo.Kind), cancellationToken);
+                    session.Store.SetContentHash(photo.Id, hash, photo.Size, photo.Modified);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or HttpRequestException)
+                {
+                    unhashed.Add(photo);
+                    continue;
+                }
+            }
+
+            known.TryAdd((hash, photo.Size), photo.Path);
+        }
+
+        var first = new Dictionary<(string Hash, long Size), string>();
+        var result = new List<ImportItem>(items.Count);
+        foreach (var item in items)
+        {
+            if (item.Error.Length > 0)
+            {
+                result.Add(item);
+                continue;
+            }
+
+            var key = (item.ContentHash, item.Size);
+            var duplicateOf = known.GetValueOrDefault(key)
+                ?? unhashed.FirstOrDefault(photo => photo.Size == item.Size && photo.FileName.Equals(item.FileName, StringComparison.OrdinalIgnoreCase)
+                    && SameMinute(photo.TakenDate, item.TakenDate))?.Path
+                ?? "";
+            var twinOf = duplicateOf.Length == 0 && first.TryGetValue(key, out var path) ? path : "";
+            first.TryAdd(key, item.SourcePath);
+            result.Add(item with { DuplicateOf = duplicateOf, TwinOf = twinOf });
+        }
+
+        return result;
+    }
+
+    private static bool SameMinute(DateTime first, DateTime second) =>
+        first.Date == second.Date && first.Hour == second.Hour && first.Minute == second.Minute;
+
+    private static (double Latitude, double Longitude)? LastPosition(List<ImportItem> items)
+    {
+        for (var index = items.Count - 1; index >= 0; index--)
+        {
+            if (items[index].Latitude is { } latitude && items[index].Longitude is { } longitude)
+            {
+                return (latitude, longitude);
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// The album of a folder. A date in the folder name stays; a year (<c>2010 Ausflug Hamburg</c>) becomes the first day of the folder in that year
+    /// (<c>2010.12.17 Ausflug Hamburg</c>), and when no photo of the folder is of that year the camera clock was wrong and the name stays as it is (no date:
+    /// <c>2008 Familie Olleck</c>); a name without a date gets the date of the first photo with a date of its own.
+    /// </summary>
+    private static ImportGroup DescribeFolder(List<ImportItem> items, string folder)
+    {
+        var group = Describe(items, ImportReason.Folder, "folder:" + folder);
+        var name = LibraryLayout.NameOf(folder);
+        var dates = items.Where(item => item.DateSource != ImportDateSource.FileTime).Select(item => item.TakenDate).Order().ToList();
+        var (date, title) = AlbumNames.Parse(name);
+        if (date is null)
+        {
+            var (year, rest) = AlbumNames.ParseYear(name);
+            if (year is { } y)
+            {
+                var first = dates.Where(day => day.Year == y).Select(day => (DateTime?)day).FirstOrDefault();
+                (date, title) = first is { } day ? ((DateOnly?)DateOnly.FromDateTime(day), rest) : (null, name);
+            }
+            else
+            {
+                (date, title) = (dates.Count > 0 ? DateOnly.FromDateTime(dates[0]) : (DateOnly?)null, name);
+            }
+        }
+
+        return group with { Date = date, Title = title };
+    }
+
+    /// <summary>An album of files close in time: the date of its first photo and the town (else the country) most of them were taken in.</summary>
+    private static ImportGroup Describe(List<ImportItem> items, ImportReason reason, string key)
+    {
+        var place = items.Where(item => item.Place is not null).GroupBy(item => item.Place).OrderByDescending(group => group.Count()).Select(group => group.Key).FirstOrDefault()
+            ?? items.Where(item => item.Country is not null).GroupBy(item => item.Country).OrderByDescending(group => group.Count()).Select(group => group.Key).FirstOrDefault();
+        return new ImportGroup
+        {
+            Key = key,
+            Reason = place is not null && reason == ImportReason.Time ? ImportReason.Place : reason,
+            Date = items.Count == 0 ? null : DateOnly.FromDateTime(items.Min(item => item.TakenDate)),
+            Title = place ?? "",
+            Place = place,
+            Items = [.. items],
+        };
+    }
+
+    /// <summary>
+    /// The album the library has already for a suggestion (as MatPhoto's import finds it): for a folder the album of the same date and name; for photos close in
+    /// time the album of that day with the same title, else the one album of that day (the photos of the phone join the album the photos of the camera of that
+    /// day are in). Screenshots and files without a date go into the album of their name, which the run finds itself.
     /// </summary>
     private static ImportGroup WithExisting(ImportGroup group, IReadOnlyList<AlbumRecord> albums)
     {
-        var sameDay = albums.Where(album => group.Date is not null && album.Date == group.Date).ToList();
-        var existing = group.Title.Length == 0
-            ? sameDay.Count == 1 ? sameDay[0] : sameDay.FirstOrDefault(album => album.Title.Length == 0)
-            : sameDay.FirstOrDefault(album => album.Title.Equals(group.Title, StringComparison.CurrentCultureIgnoreCase));
+        if (group.Reason is ImportReason.Screenshots or ImportReason.NoDate || group.Date is null)
+        {
+            return group;
+        }
+
+        var sameDay = albums.Where(album => album.Date == group.Date && !LibraryLayout.IsYearFolder(album.Path)).ToList();
+        var named = sameDay.Where(album => album.Title.Equals(group.Title, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        var existing = named.Count == 1 ? named[0] : group.Reason != ImportReason.Folder && named.Count == 0 && sameDay.Count == 1 ? sameDay[0] : null;
         return existing is null ? group : group with { ExistingAlbumPath = existing.Path, Title = existing.Title };
+    }
+
+    /// <summary>
+    /// After a move: the folders below the source the files left that hold nothing else now (only what a system leaves: <c>.DS_Store</c>, <c>Thumbs.db</c> …) are
+    /// removed, the deepest first, so their parents can follow. The source folder itself stays (a card, an inbox is used again).
+    /// </summary>
+    private static void RemoveEmptyFolders(string sourceFolder, IEnumerable<string> left)
+    {
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceFolder));
+        var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var folder in left)
+        {
+            for (var path = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+                 path.Length > root.Length && path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+                 path = Path.GetDirectoryName(path)!)
+            {
+                candidates.Add(path);
+            }
+        }
+
+        foreach (var folder in candidates.OrderByDescending(path => path.Length))
+        {
+            try
+            {
+                var entries = new DirectoryInfo(folder).GetFileSystemInfos();
+                if (entries.All(entry => entry is FileInfo && MediaFormats.IsSystemLeftover(entry.Name)))
+                {
+                    foreach (var entry in entries)
+                    {
+                        entry.Attributes = FileAttributes.Normal;
+                        entry.Delete();
+                    }
+
+                    Directory.Delete(folder);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Info($"Import: the empty folder {folder} stays ({ex.Message})");
+            }
+        }
     }
 
     private static IEnumerable<FileInfo> Enumerate(string folder)

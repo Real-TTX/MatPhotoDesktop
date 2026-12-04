@@ -301,19 +301,36 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         return _client.EmptyTrashAsync(RemoteId, cancellationToken);
     }
 
-    public async Task<string> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, CancellationToken cancellationToken)
+    public async Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken)
     {
         EnsureWritable();
-        var media = await _client.UploadAsync(RemoteId, albumPath, sourcePath, cancellationToken);
-        var record = ToRecord(media);
+        var sidecars = FolderSource.SourceSidecars(sourcePath);
+        var upload = await _client.UploadAsync(RemoteId, albumPath, sourcePath, sidecars.FirstOrDefault(), keepDuplicate, cancellationToken);
+        var record = ToRecord(upload.Media);
         store.Upsert([record]);
+        if (upload.AlreadyThere)
+        {
+            // MatPhoto has this file already: nothing was written, the card keeps it
+            return new ImportedFile(record.Photo.Path, AlreadyThere: true);
+        }
+
         store.AddFolder(albumPath);
+
+        // a MatPhoto that knows no sidecar answers the photo without its marks: they go the usual way, so nothing of the sidecar is lost
+        if (sidecars.Count > 0 && XmpSidecar.Read(sourcePath) is { } wanted
+            && (!wanted.Marks.Equals(record.Photo.Marks) || !wanted.Develop.Equals(record.Develop)) && store.FindByPath(record.Photo.Path) is { } photo)
+        {
+            var written = await WriteMarksAsync([(photo, wanted.Marks, new DevelopEdit(record.Develop, wanted.Develop))], cancellationToken);
+            store.UpdateMarks(written);
+        }
+
         if (move)
         {
             File.Delete(sourcePath);
+            FolderSource.DeleteSourceSidecars(sourcePath, sidecars);
         }
 
-        return record.Photo.Path;
+        return new ImportedFile(record.Photo.Path);
     }
 
     public async Task<IReadOnlyList<PhotoCollection>> LoadCollectionsAsync(CancellationToken cancellationToken)
@@ -434,6 +451,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         Longitude = media.Longitude,
         Marks = media.Marks?.ToMarks() ?? PhotoMarks.Empty,
         RemoteId = media.Id,
+        ContentHash = ContentHash.IsHash(media.ContentHash) ? media.ContentHash : null,
     }, media.Develop ?? DevelopSettings.Default, PictureStamp(media));
 
     /// <summary>

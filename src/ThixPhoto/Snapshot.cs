@@ -37,6 +37,9 @@ internal static class Snapshot
     private const string DataFolder = @"C:\Users\Anna\AppData\Local\ThixPhoto";
     private const string CloudAddress = "https://cloud.example.com";
 
+    /// <summary>The folder of the card the import shows, on every machine.</summary>
+    private const string CardShownAs = @"E:\DCIM";
+
     private static readonly string[] Themes = ["light", "dark"];
 
     private static readonly string[] SettingsTabs = [SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.AiTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab];
@@ -45,7 +48,7 @@ internal static class Snapshot
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-albums", "main-album-form", "main-collections", "main-collection-form",
-        "main-import", "main-libraries", "main-library-form", "main-library-connection", "main-presets", "main-presets-export", "main-preset-form",
+        "main-import", "main-import-review", "main-libraries", "main-library-form", "main-library-connection", "main-presets", "main-presets-export", "main-preset-form",
         "main-export-preset-form", "main-trash",
         .. SettingsTabs.Select(tab => $"main-settings-{tab}"),
         "main-about", "main-folded", "toast",
@@ -224,6 +227,39 @@ internal static class Snapshot
         {
             Wait(ThumbnailService.GetThumbnailAsync(photo));
         }
+
+        // an import of this computer for "Zuletzt importiert"
+        AppStore.AddImportRun(new ImportRun
+        {
+            LibraryId = LibraryService.Current!.Id,
+            Date = Moment.LocalDateTime.AddDays(-3).AddHours(-2),
+            Source = CardShownAs,
+            Imported = 11,
+            Skipped = 2,
+            Albums = ["2025/2025.05.03 Wanderung im Harz", "2025/2025.09.20 Hochzeit Lena und Tom"],
+        }, 50);
+    }
+
+    /// <summary>
+    /// A card for the review of an import: the photos of the samples taken again (other files of the same days and places) and two the library has already.
+    /// </summary>
+    private static string CreateCard()
+    {
+        var card = Path.Combine(AppPaths.DataDirectory, "Karte");
+        var camera = Path.Combine(card, "DCIM", "100CANON");
+        Directory.CreateDirectory(camera);
+        var library = Path.Combine(AppPaths.DataDirectory, "Familienfotos");
+        var index = 0;
+        foreach (var file in CatalogService.Query(new PhotoQuery()).Items.Select(photo => Path.Combine(library, photo.Path)).Order(StringComparer.Ordinal))
+        {
+            var bytes = File.ReadAllBytes(file);
+            var again = index++ % 8 == 0 ? bytes : [.. bytes, .. "2"u8.ToArray()];
+            var target = Path.Combine(camera, Path.GetFileName(file));
+            File.WriteAllBytes(target, again);
+            File.SetLastWriteTime(target, File.GetLastWriteTime(file));
+        }
+
+        return card;
     }
 
     private static void RenderMainWindow(string folder, string theme, SnapshotReport report)
@@ -311,6 +347,12 @@ internal static class Snapshot
         window.ShowImport();
         Settle(window);
         Save(window, folder, $"main-import-{theme}.png", report);
+        var plan = Wait(ImportService.AnalyzeAsync(CreateCard()));
+        window.ImportPage.ShowPlan(plan with { SourceFolder = CardShownAs });
+        Wait(window.ImportPage.PicturesLoaded);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-import-review-{theme}.png", report);
+        window.ImportPage.ShowSources();
 
         window.ShowLibraries();
         Settle(window);

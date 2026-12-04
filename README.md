@@ -43,8 +43,11 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   **Kopie speichern** (ein JPEG „… (bearbeitet).jpg“ neben dem Original im Album) – beide unten im Panel „Bearbeiten“.
 - **RAW** (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 …), HEIC, AVIF, TIFF, JPEG XL, Videos. Auf Macs mit Intel-Prozessor liest ThixPhoto
   JPEG, PNG, WebP, GIF und BMP; RAW, HEIC und TIFF brauchen dort ImageMagick, das es für Intel-Macs nicht mehr gibt.
-- **Importieren** von Speicherkarte, Telefon oder Ordner: ThixPhoto schlägt die Alben vor (ein benannter Ordner ist ein Album, der
-  Rest geht nach Aufnahmetag), erkennt Fotos, die die Bibliothek schon hat, kopiert oder verschiebt.
+- **Importieren** von Speicherkarte, Telefon oder Ordner wie in MatPhoto: ThixPhoto schlägt die Alben vor – Fotos, die zeitlich und
+  örtlich nah sind, zusammen, benannt nach dem Ort (offline, Orte von GeoNames), ein benannter Ordner als ein Album, Bildschirmfotos
+  je Monat – mit Vorschaubildern; jede Gruppe in ein neues oder ein vorhandenes Album, neue Alben auch in einem anderen Album. Was die
+  Bibliothek schon hat, erkennt es am Inhalt, auch unter anderem Namen. Kopiert oder verschiebt (die Karte wird leer) mit XMP-Dateien
+  und Dateizeit; die letzten Importe stehen auf der Seite.
 - **Exportieren** als JPEG, PNG oder WebP mit Größe, Qualität, Dateinamen aus Platzhaltern und Wasserzeichen – Datum, Kamera und Ort
   gehen mit.
 - **Alben** (anlegen, umbenennen, löschen), **Sammlungen** (von Hand oder intelligent nach Regeln), **Papierkorb** der Bibliothek.
@@ -69,6 +72,8 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 | ![Betrachter](docs/images/main-viewer-dark.png) | ![Alben](docs/images/main-albums-light.png) |
 | **Bibliothek auf der NAS** | **Dunkel** |
 | ![Bibliothek](docs/images/main-library-connection-light.png) | ![Dunkel](docs/images/main-photos-dark.png) |
+| **Importieren: Alben nach Zeit und Ort** | **Zuletzt importiert** |
+| ![Import prüfen](docs/images/main-import-review-light.png) | ![Importieren](docs/images/main-import-light.png) |
 
 ## Installieren
 

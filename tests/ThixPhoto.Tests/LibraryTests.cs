@@ -191,54 +191,6 @@ public sealed class LibraryTests : IDisposable
     }
 
     [MagickFact]
-    public async Task The_import_suggests_albums_by_named_folder_and_by_day_and_skips_what_the_library_has()
-    {
-        var library = _data.Samples();
-        var card = _data.Samples("Karte");
-        await TestData.OpenFolderAsync(library);
-        var lisbon = Path.Combine(_data.Folder, "Telefon");
-        Directory.CreateDirectory(lisbon);
-        File.Copy(Path.Combine(card, "2026", "2026.03.08 Städtetrip Lissabon", "PXL_20260308_101500.jpg"), Path.Combine(lisbon, "PXL_20260308_101500.jpg"));
-        File.Copy(Path.Combine(card, "2025", "2025.09.20 Hochzeit Lena und Tom", "IMG_5310.JPG"), Path.Combine(lisbon, "IMG_9999.JPG"));
-
-        var plan = await ImportService.AnalyzeAsync(lisbon);
-        Assert.Equal(2, plan.FileCount);
-        Assert.Equal(1, plan.DuplicateCount);
-        var lisbonDay = plan.Groups.Single(group => group.Date == new DateOnly(2026, 3, 8));
-        Assert.Equal("2026/2026.03.08 Städtetrip Lissabon", lisbonDay.ExistingAlbumPath);
-        Assert.False(lisbonDay.Items.Single().IsSelected);
-
-        var wedding = plan.Groups.Single(group => group.Date == new DateOnly(2025, 9, 20));
-        var renamed = plan with { Groups = [.. plan.Groups.Select(group => group == wedding ? group with { Title = "Hochzeit Nachzügler", ExistingAlbumPath = "" } : group)] };
-        var result = await ImportService.RunAsync(renamed, move: false);
-
-        Assert.Equal(1, result.Imported);
-        Assert.Equal(["2025/2025.09.20 Hochzeit Nachzügler"], result.Albums.Where(album => album.Contains("Nachzügler", StringComparison.Ordinal)));
-        Assert.True(File.Exists(Path.Combine(library, "2025", "2025.09.20 Hochzeit Nachzügler", "IMG_9999.JPG")));
-        Assert.True(File.Exists(Path.Combine(lisbon, "IMG_9999.JPG")), "copying leaves the card as it is");
-        Assert.Equal(18, CatalogService.Count(PhotoScope.All));
-    }
-
-    [Fact]
-    public void A_named_folder_is_one_album_the_rest_goes_by_day()
-    {
-        ImportItem Item(string folder, DateTime taken) => new() { SourceFolder = folder, FileName = $"{taken:HHmmss}.jpg", TakenDate = taken };
-        var groups = ImportService.Suggest(
-        [
-            Item("2010 Urlaub Berlin/20100127", new DateTime(2010, 1, 27, 10, 0, 0)),
-            Item("2010 Urlaub Berlin/20100128", new DateTime(2010, 1, 28, 10, 0, 0)),
-            Item("DCIM/100CANON", new DateTime(2026, 5, 1, 9, 0, 0)),
-            Item("DCIM/100CANON", new DateTime(2026, 5, 1, 18, 0, 0)),
-            Item("DCIM/100CANON", new DateTime(2026, 5, 2, 9, 0, 0)),
-        ], []);
-
-        Assert.Equal(3, groups.Count);
-        var berlin = groups[0];
-        Assert.Equal(("Urlaub Berlin", new DateOnly(2010, 1, 1), 2), (berlin.Title, berlin.Date!.Value, berlin.Items.Count));
-        Assert.Equal([new DateOnly(2026, 5, 1), new DateOnly(2026, 5, 2)], groups.Skip(1).Select(group => group.Date!.Value));
-    }
-
-    [MagickFact]
     public async Task An_export_is_developed_resized_named_and_keeps_the_date_and_camera()
     {
         await TestData.OpenFolderAsync(_data.Samples(width: 1200));
