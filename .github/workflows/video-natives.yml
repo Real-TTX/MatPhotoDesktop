@@ -15,10 +15,6 @@ name: video-natives
 
 on:
   workflow_dispatch:
-  # TEMPORARY until the workflow is on dev: GitHub dispatches only workflows it knows, and it learns this one from a run on its branch.
-  push:
-    branches: [video-natives]
-    paths: [.github/workflows/video-natives.yml]
 
 permissions:
   contents: write
