@@ -57,6 +57,10 @@ public partial class App : Application
         }
 
         _desktop = desktop;
+
+        // every way the app ends cleanly – Beenden, Cmd+Q, logging off, shutting down – says so to the video crash guard: a video read meanwhile did not crash it
+        desktop.ShutdownRequested += (_, _) => Core.Video.VideoCrashGuard.CleanExit();
+        desktop.Exit += (_, _) => Core.Video.VideoCrashGuard.CleanExit();
         var args = desktop.Args ?? [];
 
         var selfTest = Array.IndexOf(args, SelfTest.Argument);

@@ -202,6 +202,55 @@ public sealed class VideoWindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Back_from_a_form_the_video_opens_again_hidden_it_pauses_and_full_screen_is_not_remembered()
+    {
+        var (window, video) = await OpenAsync();
+        window.ShowDevelop(video.Id, window.PhotosPage.Grid.Photos);
+        var page = await VideoPageAsync(window, video);
+
+        // a form over the view, and back
+        window.ShowAlbumForm(SamplePhotos.VideoAlbum);
+        await TestData.SettleAsync();
+        await TestData.UntilAsync(() => VideoController.OpenForTests == 0, "the player stopped under the form");
+        window.GoBack();
+        await TestData.UntilAsync(() => page.Player is { State: PlayerState.Ready } && _players.Count == 2, "the video opened again");
+
+        // to the tray while playing: it pauses
+        Press(page, Key.Space);
+        Assert.Equal(PlayerState.Playing, _players[^1].State);
+        window.Hide();
+        await TestData.SettleAsync();
+        Assert.Equal(PlayerState.Paused, _players[^1].State);
+        window.Show();
+        await TestData.SettleAsync();
+
+        // full screen is for the moment: the window starts again as it was
+        Press(page, Key.F11);
+        await TestData.SettleAsync();
+        Assert.NotEqual("FullScreen", SettingsService.Get().WindowMode);
+        Press(page, Key.F11);
+        await TestData.SettleAsync();
+        Assert.False(page.IsFullScreen);
+    }
+
+    [AvaloniaFact]
+    public async Task A_focused_timeline_keeps_its_arrows_and_a_focused_button_its_space()
+    {
+        var (window, video) = await OpenAsync();
+        window.ShowDevelop(video.Id, window.PhotosPage.Grid.Photos);
+        var page = await VideoPageAsync(window, video);
+        var player = _players[^1];
+
+        Press(page.Transport.Timeline, Key.Right);
+        Press(page.Transport.Volume, Key.Left);
+        Press(page.Transport.FrameForward, Key.Space);
+        await TestData.SettleAsync();
+        Assert.Same(page, window.CurrentPage);
+        Assert.Equal(video.Id, page.Video!.Id);
+        Assert.DoesNotContain("Play", player.Commands);
+    }
+
+    [AvaloniaFact]
     public async Task The_video_view_opens_in_light_and_dark()
     {
         var (window, video) = await OpenAsync();

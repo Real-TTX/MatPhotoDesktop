@@ -193,17 +193,24 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        FrameScaler (BGRA with the frame's matrix and range), VideoProbe (VideoFacts: display size = SAR applied, then the
                        file's rotation), VideoFrames (Read: the first frame at t − 1 ms or later, the last one behind the end, upright;
                        Strip: 60 frames in a sheet of ten columns, exact up to 5 min), VideoWork (a decode on a thread of its own with a
-                       watchdog: after the deadline the input is abandoned and the caller goes on; the thread frees its natives itself),
-                       VideoCrashGuard (`<data>/video-guard.txt` rewritten from memory while a video is decoded, deleted at a clean end; a
+                       watchdog: the deadline counts from the start, the opening included; after it the input is abandoned – also one opened only
+                       later – and the caller goes on; a cancel waits a moment for the thread before the slot goes back; the thread frees its natives itself),
+                       VideoCrashGuard (`<data>/video-guard.txt` rewritten from memory while a video is decoded, deleted at a clean end – Beenden,
+                       ShutdownRequested, Exit; nothing written after it; a
                        file left over counts its videos once, two counts = crashed: not decoded by itself again),
                        Playback/ (IVideoPlayer – commands return at once, events come on the player's thread –; FfmpegVideoPlayer, the ffplay
                        model: ONE thread demuxes, decodes and presents, the sound's played time is the master clock (OpenAL's
                        AL_SOFT_source_latency taken off), the wall clock (IPlaybackClock: WallClock, ManualClock) stands in without sound, a frame
                        1.5 frames late is dropped, seeks while dragging go to keyframes and only the latest counts, frame steps (back: the last
-                       frame before, from the keyframe before it), the range and the loop; it makes and frees every native object on its thread –
+                       frame before, from the keyframe before it), the range and the loop (its end comes when the clock reaches it, the sound cut
+                       to it); at most 2 s of sound wait (a picture that ended early does not pull the rest of the sound into memory); a sound track
+                       that ends before the picture hands over to the wall clock at once; the resampler is made again when the sound changes its
+                       layout midway; anything that goes wrong on its thread – also a subscriber that throws – ends the player in Failed, never the
+                       program; it makes and frees every native object on its thread –
                        StopAsync only asks and waits 2 s, a thread that hangs is given up and frees nothing under anyone; VideoFrame: a pool of
                        four BGRA frames the view gives back; IAudioOutput: OpenAlAudioOutput (OpenAL Soft by NativeLibrary from VideoSupport's
-                       folder, ONE device for the app, four buffers of 100 ms, ALC_EXT_disconnect → the wall clock) and NullAudioOutput (plays by
+                       folder, ONE device for the app, four buffers of 100 ms, ALC_EXT_disconnect → the wall clock; every AL call under the device's
+                       lock, an output of an earlier opening of the device (OpenAl.Generation) calls nothing) and NullAudioOutput (plays by
                        a clock: tests, no device); FakeVideoPlayer for the UI tests and the snapshots)
   Faces/               FaceEngine (the port of MatPhoto's: YuNet 640 × 640 + five points, the face onto the ArcFace template 112 × 112, SFace
                        128 numbers of length 1; Skia pixels; IFaceAnalyzer; ONNX Runtime 1.32 has no osx-x64 library: IsAvailable false
@@ -292,8 +299,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        crash guard while it opens; StripAsync – the seek strip, kept in libraries/<id>/strips; SystemPlayerFileAsync; Retry;
                        PlayerFactory/AvailableForTests for the UI tests and the snapshots), ThumbnailService.TrimThumbnails (after a scan: this computer's thumbnail cache loses what no photo shows any more; the
                        library's own cache on a share is never trimmed; the poster of a video of a folder library (VideoService.PosterAsync: the
-                       frame of the poster rule, the turn and mirror of the development, the facts into the index; a broken file is kept as
-                       failed until it changes, one that crashed ThixPhoto twice or the engine missing gives no poster) is made before the
+                       frame of the poster rule, the turn and mirror of the development, the facts into the index; a broken file – or anything the engine
+                       throws – is kept as failed until it changes; a share away or a read that does not answer keeps nothing (no failure, no
+                       poster) and is given up after two tries until the file changes or "Erneut versuchen"; a voice memo is not read again; one that crashed ThixPhoto twice or the engine missing gives no poster) is made before the
                        photos' gate behind a slot of its own – one for the grid, one for the page's poster –, keyed by KeyOf: `vp1|turn|mirror|
                        TrimStart|TrimEnd|PosterTime` as stored, so a second computer finds it without reading the video; its slots for making thumbnails and previews (SlotCount, FreeSlots) are taken and given back
                        on the thread pool (MakeAsync in Task.Run), never through the caller's thread – a continuation posted to a UI dispatcher that ended never ran its

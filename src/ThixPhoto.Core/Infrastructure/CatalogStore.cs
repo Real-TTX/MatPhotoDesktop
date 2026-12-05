@@ -1173,7 +1173,7 @@ internal sealed partial class CatalogStore : IDisposable
     private void Upgrade(int version)
     {
         AddColumn("ContentHash", "TEXT NULL");
-        var stamps = new List<(long Id, string Stamp)>();
+        var stamps = new List<(long Id, string Stamp, string? VideoEdit)>();
         using (var select = Connection.CreateCommand())
         {
             select.CommandText = "SELECT Id, Develop, Kind, VideoEdit FROM Photo WHERE Develop IS NOT NULL OR Kind = 1";
@@ -1181,21 +1181,26 @@ internal sealed partial class CatalogStore : IDisposable
             while (reader.Read())
             {
                 var develop = reader.IsDBNull(1) ? DevelopSettings.Default : Deserialize<DevelopSettings>(reader.GetString(1)) ?? DevelopSettings.Default;
+                var kind = (MediaKind)reader.GetInt32(2);
                 var edit = reader.IsDBNull(3) ? null : Deserialize<IndexedVideoEdit>(reader.GetString(3));
-                stamps.Add((reader.GetInt64(0), StampOf((MediaKind)reader.GetInt32(2), develop, edit?.Edit ?? VideoEdit.Empty)));
+                stamps.Add((reader.GetInt64(0), StampOf(kind, develop, edit?.Edit ?? VideoEdit.Empty), VideoEditJson(kind, edit?.Edit ?? VideoEdit.Empty, develop)));
             }
         }
 
         using var transaction = Connection.BeginTransaction();
         using var command = Connection.CreateCommand();
         command.Transaction = transaction;
-        command.CommandText = "UPDATE Photo SET EditStamp = $stamp WHERE Id = $id";
+        // the stamps, and for videos the column of their edit with the turn and mirror of the development (an index of before schema 6, or one an older
+        // ThixPhoto wrote meanwhile – it turned videos without knowing the column)
+        command.CommandText = "UPDATE Photo SET EditStamp = $stamp, VideoEdit = CASE WHEN Kind = 1 THEN $videoedit ELSE VideoEdit END WHERE Id = $id";
         var id = command.Parameters.Add("$id", SqliteType.Integer);
         var stamp = command.Parameters.Add("$stamp", SqliteType.Text);
+        var videoEdit = command.Parameters.Add("$videoedit", SqliteType.Text);
         foreach (var photo in stamps)
         {
             id.Value = photo.Id;
             stamp.Value = photo.Stamp;
+            videoEdit.Value = (object?)photo.VideoEdit ?? DBNull.Value;
             command.ExecuteNonQuery();
         }
 
@@ -1367,6 +1372,7 @@ internal sealed partial class CatalogStore : IDisposable
         string? Text(int index) => reader.IsDBNull(index) ? null : reader.GetString(index);
         double? Real(int index) => reader.IsDBNull(index) ? null : reader.GetDouble(index);
         var edit = Text(36) is { } editJson ? Deserialize<IndexedVideoEdit>(editJson) : null;
+        var facts = ReadFacts(Text(35), reader.GetInt64(6), reader.GetInt64(7));
         return new PhotoRecord
         {
             Id = reader.GetInt64(0),
@@ -1409,8 +1415,9 @@ internal sealed partial class CatalogStore : IDisposable
             PictureVersion = reader.IsDBNull(30) ? 0 : reader.GetInt64(31),
             SidecarUnread = reader.GetInt64(31) == SidecarUnread,
             ContentHash = Text(32),
-            DurationMs = reader.IsDBNull(34) ? null : reader.GetInt32(34),
-            Video = ReadFacts(Text(35), reader.GetInt64(6), reader.GetInt64(7)),
+            // the length is the facts' of the file as it is now (a server's own for a MatPhoto video, which has no facts of this computer)
+            DurationMs = facts is { Failed: false, DurationMs: > 0 } ? facts.DurationMs : facts is null && !reader.IsDBNull(30) && !reader.IsDBNull(34) ? reader.GetInt32(34) : null,
+            Video = facts,
             VideoEdit = edit?.Edit ?? VideoEdit.Empty,
             VideoRotation = edit?.Rotation ?? 0,
             VideoFlip = edit?.FlipHorizontal ?? false,

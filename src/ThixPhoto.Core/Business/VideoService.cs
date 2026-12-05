@@ -59,12 +59,13 @@ public static class VideoService
         LibraryService.RequireSession().Source.GetOriginalAsync(photo, cancellationToken);
 
     /// <summary>
-    /// The seek strip of a video (60 frames over its range, 90 px high): made once on a thread of its own with the crash guard and kept on this computer
-    /// (<c>libraries/&lt;id&gt;/strips</c>, never on the share – it is made quickly and only for the video shown). Null when it cannot be made.
+    /// The seek strip of a video over a range (60 frames, 90 px high): made once on a thread of its own with the crash guard and kept on this computer
+    /// (<c>libraries/&lt;id&gt;/strips</c>, never on the share – it is made quickly and only for the video shown; written atomically, a file that cannot be read
+    /// is made again). Null when it cannot be made.
     /// </summary>
-    public static async Task<StripSheet?> StripAsync(PhotoRecord photo, int durationMs, CancellationToken cancellationToken = default)
+    public static async Task<StripSheet?> StripAsync(PhotoRecord photo, int startMs, int endMs, CancellationToken cancellationToken = default)
     {
-        if (!IsAvailable || PlayerFactory is not null || durationMs <= 0)
+        if (!IsAvailable || PlayerFactory is not null || endMs <= startMs)
         {
             return null;
         }
@@ -75,15 +76,15 @@ public static class VideoService
             return null;
         }
 
-        var key = ThumbnailCache.Key(photo.Path, photo.Size, photo.Modified, "strip1", durationMs);
+        var key = ThumbnailCache.Key(photo.Path, photo.Size, photo.Modified, string.Create(CultureInfo.InvariantCulture, $"strip2|{startMs}|{endMs}"), StripCount);
         var folder = Path.Combine(AppPaths.LibraryDirectory(session.Library.Id), "strips");
         var sheetFile = Path.Combine(folder, key + ".jpg");
         var timesFile = Path.Combine(folder, key + ".txt");
         try
         {
-            if (File.Exists(sheetFile) && File.Exists(timesFile))
+            if (await Task.Run(() => ReadStrip(sheetFile, timesFile), cancellationToken) is { } kept)
             {
-                return await Task.Run(() => ReadStrip(sheetFile, timesFile), cancellationToken);
+                return kept;
             }
 
             var open = InputForTests?.Invoke(photo) ?? await session.Source.OpenVideoAsync(photo, null, cancellationToken);
@@ -91,30 +92,73 @@ public static class VideoService
             var strip = await VideoWork.RunAsync(open, input =>
             {
                 using var guard = VideoCrashGuard.Enter(libraryId, photo.Path);
-                return VideoFrames.Strip(input, durationMs);
+                return VideoFrames.Strip(input, startMs, endMs, StripCount);
             }, TimeSpan.FromSeconds(60), cancellationToken);
-            Directory.CreateDirectory(folder);
-            await File.WriteAllBytesAsync(sheetFile, ImageEncoder.Jpeg(strip.Sheet, 80), cancellationToken);
-            await File.WriteAllTextAsync(timesFile, string.Join(' ', strip.TimesMs.Prepend(strip.Columns).Prepend(strip.TileHeight).Prepend(strip.TileWidth)
-                .Select(value => value.ToString(CultureInfo.InvariantCulture))), cancellationToken);
+            await Task.Run(() =>
+            {
+                Directory.CreateDirectory(folder);
+                WriteAtomically(sheetFile, ImageEncoder.Jpeg(strip.Sheet, 80));
+                WriteAtomically(timesFile, System.Text.Encoding.UTF8.GetBytes(string.Join(' ', new[] { strip.TileWidth, strip.TileHeight, strip.Columns }
+                    .Concat(strip.TimesMs).Select(value => value.ToString(CultureInfo.InvariantCulture)))));
+            }, CancellationToken.None);
             return strip;
         }
-        catch (Exception exception) when (exception is VideoDecodeException or IOException or UnauthorizedAccessException or Platform.StorageException)
+        catch (Exception exception) when (exception is not OperationCanceledException)
         {
             Log.Warning($"Strip of {photo.Path}: {exception.Message}");
             return null;
         }
     }
 
+    /// <summary>The frames of a strip.</summary>
+    internal const int StripCount = 60;
+
+    /// <summary>A strip kept on this computer – null when there is none or it cannot be read (then both files go and it is made again).</summary>
     private static StripSheet? ReadStrip(string sheetFile, string timesFile)
     {
-        var numbers = File.ReadAllText(timesFile).Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(text => int.Parse(text, CultureInfo.InvariantCulture)).ToList();
-        if (numbers.Count < 4 || SKBitmap.Decode(sheetFile) is not { } sheet)
+        if (!File.Exists(sheetFile) || !File.Exists(timesFile))
         {
             return null;
         }
 
-        return new StripSheet(sheet, numbers[0], numbers[1], numbers[2], numbers[3..]);
+        try
+        {
+            var numbers = File.ReadAllText(timesFile).Split(' ', StringSplitOptions.RemoveEmptyEntries)
+                .Select(text => int.Parse(text, NumberStyles.None, CultureInfo.InvariantCulture)).ToList();
+            if (numbers.Count == 3 + StripCount && numbers[0] > 0 && numbers[1] > 0 && numbers[2] > 0 && SKBitmap.Decode(sheetFile) is { } sheet)
+            {
+                var rows = (StripCount + numbers[2] - 1) / numbers[2];
+                if (sheet.Width == numbers[0] * Math.Min(numbers[2], StripCount) && sheet.Height == numbers[1] * rows)
+                {
+                    return new StripSheet(sheet, numbers[0], numbers[1], numbers[2], numbers[3..]);
+                }
+
+                sheet.Dispose();
+            }
+        }
+        catch (Exception exception) when (exception is FormatException or OverflowException or IOException or UnauthorizedAccessException)
+        {
+            Log.Warning($"Strip {timesFile}: {exception.Message}");
+        }
+
+        try
+        {
+            File.Delete(sheetFile);
+            File.Delete(timesFile);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // made again over it
+        }
+
+        return null;
+    }
+
+    private static void WriteAtomically(string path, byte[] bytes)
+    {
+        var temporary = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
+        File.WriteAllBytes(temporary, bytes);
+        File.Move(temporary, path, overwrite: true);
     }
 
     /// <summary>The video crashed ThixPhoto twice while it was read: it is not decoded by itself again (the page offers "Erneut versuchen").</summary>
@@ -128,6 +172,7 @@ public static class VideoService
         if (session.Store.Find(id) is { Kind: MediaKind.Video } photo)
         {
             VideoCrashGuard.Forgive(session.Library.Id, photo.Path);
+            Timeouts.TryRemove(TimeoutKey(session, photo), out _);
             session.Store.ForgetVideoFacts(id);
         }
     }
@@ -140,36 +185,47 @@ public static class VideoService
     /// </summary>
     internal static async Task<byte[]?> PosterAsync(LibrarySession session, PhotoRecord photo, int edge, CancellationToken cancellationToken)
     {
-        if (!VideoSupport.IsAvailable || photo.Video is { Failed: true } || VideoCrashGuard.IsCrashed(session.Library.Id, photo.Path))
+        // a voice memo is known (its facts say so): no picture to read
+        if (!VideoSupport.IsAvailable || photo.Video is { Failed: true } or { HasVideo: false } || VideoCrashGuard.IsCrashed(session.Library.Id, photo.Path)
+            || TimedOutTooOften(session, photo))
         {
             return null;
         }
 
-        var open = InputForTests?.Invoke(photo) ?? await session.Source.OpenVideoAsync(photo, null, cancellationToken);
         var libraryId = session.Library.Id;
         var edit = photo.VideoEdit;
         SKBitmap? picture;
         VideoFacts facts;
         try
         {
+            var open = InputForTests?.Invoke(photo) ?? await session.Source.OpenVideoAsync(photo, null, cancellationToken);
             (picture, facts) = await VideoWork.RunAsync(open, input =>
             {
                 using var guard = VideoCrashGuard.Enter(libraryId, photo.Path);
                 return VideoFrames.Poster(input, read => edit.PosterMs(read.DurationMs), edge);
             }, Deadline, cancellationToken);
         }
-        catch (VideoDecodeException exception) when (!exception.IsStopped)
+        catch (VideoDecodeException exception) when (exception.IsStopped)
         {
-            Log.Warning($"Video {photo.Path}: {exception.Message}");
-            KeepFacts(session, photo, VideoFacts.Failure(exception.Message));
+            // a share away, a read that did not answer: nothing about the file – tried again, a few times
+            CountTimeout(session, photo);
+            Log.Warning($"Video {photo.Path}: {exception.Message} (tried again next time)");
             return null;
         }
-        catch (VideoDecodeException exception)
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Platform.StorageException or LibraryClosedException)
         {
             Log.Warning($"Video {photo.Path}: {exception.Message} (tried again next time)");
             return null;
         }
+        catch (Exception exception) when (exception is not OperationCanceledException)
+        {
+            // the engine could not read it: kept as broken until the file changes ("Erneut versuchen" reads it again)
+            Log.Warning($"Video {photo.Path}: {exception.GetType().Name}: {exception.Message}");
+            KeepFacts(session, photo, VideoFacts.Failure(exception.Message));
+            return null;
+        }
 
+        Timeouts.TryRemove(TimeoutKey(session, photo), out _);
         KeepFacts(session, photo, facts);
         if (picture is null)
         {
@@ -183,6 +239,19 @@ public static class VideoService
             return ImageEncoder.Jpeg(fitted, edge > 1000 ? 88 : 80);
         }
     }
+
+    /// <summary>A video whose reading did not answer this often is not read by itself again until its file changes or "Erneut versuchen".</summary>
+    internal const int TimeoutsToGiveUp = 2;
+
+    /// <summary>The reads that did not answer, per library, file, size and time (this run only).</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> Timeouts = new(StringComparer.Ordinal);
+
+    private static string TimeoutKey(LibrarySession session, PhotoRecord photo) =>
+        string.Create(CultureInfo.InvariantCulture, $"{session.Library.Id:N}|{photo.Path}|{photo.Size}|{photo.Modified.ToUnixTimeMilliseconds()}");
+
+    private static bool TimedOutTooOften(LibrarySession session, PhotoRecord photo) => Timeouts.GetValueOrDefault(TimeoutKey(session, photo)) >= TimeoutsToGiveUp;
+
+    private static void CountTimeout(LibrarySession session, PhotoRecord photo) => Timeouts.AddOrUpdate(TimeoutKey(session, photo), 1, (_, count) => count + 1);
 
     /// <summary>The facts into the index – of the file as it was read; a library closed meanwhile takes nothing (its next tile reads them again).</summary>
     private static void KeepFacts(LibrarySession session, PhotoRecord photo, VideoFacts facts)

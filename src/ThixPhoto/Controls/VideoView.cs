@@ -22,6 +22,9 @@ public sealed class VideoView : Panel
     private readonly WriteableBitmap?[] _buffers = new WriteableBitmap?[2];
     private int _next;
 
+    /// <summary>A poster this view owns (a preview made for it), disposed when another takes its place; the grid's cached ones are not its own.</summary>
+    private Bitmap? _ownPoster;
+
     public VideoView()
     {
         RenderOptions.SetBitmapInterpolationMode(_poster, BitmapInterpolationMode.HighQuality);
@@ -53,9 +56,17 @@ public sealed class VideoView : Panel
     /// <summary>The turn of the frames (the poster is upright and turned already).</summary>
     public RotateTransform? Rotation => (_turn.LayoutTransform as TransformGroup)?.Children.OfType<RotateTransform>().FirstOrDefault();
 
-    public void ShowPoster(Bitmap? poster)
+    /// <param name="owned">The view owns the poster: it disposes it when another one replaces it or the view is cleared.</param>
+    public void ShowPoster(Bitmap? poster, bool owned = false)
     {
+        var old = _ownPoster;
         _poster.Source = poster;
+        _ownPoster = owned ? poster : null;
+        if (old is not null && !ReferenceEquals(old, poster))
+        {
+            old.Dispose();
+        }
+
         _poster.IsVisible = _frame.Source is null;
     }
 
@@ -78,6 +89,8 @@ public sealed class VideoView : Panel
         var target = _buffers[_next];
         if (target is null || target.PixelSize != size)
         {
+            // the bitmap replaced is not on the screen (the other one is): it goes now
+            target?.Dispose();
             target = _buffers[_next] = new WriteableBitmap(size, new Vector(96, 96), PixelFormat.Bgra8888, AlphaFormat.Premul);
         }
 
@@ -104,7 +117,13 @@ public sealed class VideoView : Panel
     public void Clear()
     {
         _frame.Source = null;
-        _poster.Source = null;
+        ShowPoster(null);
+        for (var index = 0; index < _buffers.Length; index++)
+        {
+            _buffers[index]?.Dispose();
+            _buffers[index] = null;
+        }
+
         _poster.IsVisible = true;
         FrameTimeMs = -1;
     }

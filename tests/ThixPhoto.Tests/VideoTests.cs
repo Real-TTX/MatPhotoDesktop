@@ -283,7 +283,7 @@ public sealed class VideoTests : IDisposable
     public void The_strip_has_its_count_of_upright_frames_in_ten_columns()
     {
         using var input = VideoFixtures.Open("h264-rot-90.mp4");
-        using var strip = VideoFrames.Strip(input, 0, count: 25, height: 90);
+        using var strip = VideoFrames.Strip(input, 0, 0, count: 25, height: 90);
 
         Assert.Equal(25, strip.Count);
         Assert.Equal((51, 90), (strip.TileWidth, strip.TileHeight));
@@ -418,6 +418,46 @@ public sealed class VideoTests : IDisposable
         VideoCrashGuard.Forgive(library, path);
         VideoCrashGuard.ResetForTests();
         Assert.False(VideoCrashGuard.IsCrashed(library, path));
+
+        // after a clean end nothing is written any more (a decode that still starts then ends with the app)
+        VideoCrashGuard.CleanExit();
+        using (VideoCrashGuard.Enter(library, path))
+        {
+            Assert.False(File.Exists(Path.Combine(AppPaths.DataDirectory, "video-guard.txt")));
+        }
+    }
+
+    [VideoFact]
+    public async Task The_watchdog_counts_the_opening_and_gives_up_an_input_opened_after_it()
+    {
+        using var release = new ManualResetEventSlim();
+        VideoInput? late = null;
+        var started = DateTime.UtcNow;
+        await Assert.ThrowsAsync<VideoDecodeException>(() => VideoWork.RunAsync(() =>
+        {
+            // the opening of a file on a share that hangs
+            release.Wait();
+            return late = VideoFixtures.Open("h264-aac.mov");
+        }, VideoProbe.Read, TimeSpan.FromMilliseconds(200)));
+        Assert.True(DateTime.UtcNow - started < TimeSpan.FromSeconds(8));
+
+        release.Set();
+        for (var wait = 0; wait < 100 && late is null; wait++)
+        {
+            await Task.Delay(20);
+        }
+
+        Assert.NotNull(late);
+        Assert.True(late.IsStopped);
+    }
+
+    [VideoFact]
+    public void A_sound_that_changes_its_channels_midway_is_decoded_through()
+    {
+        // AC-3 5.1 for a second, then 2.0 (an MTS of a camcorder)
+        using var input = VideoFixtures.Open("ac3-layout-change.mts");
+        var (_, samples) = VideoFrames.ReadSound(input);
+        Assert.InRange(samples.Length / 2 / 48.0, 1700, 2200);
     }
 
     /// <summary>A stream that gives its first 4 KB and then hangs until released (a share that went away).</summary>

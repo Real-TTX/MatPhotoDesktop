@@ -516,6 +516,7 @@ public sealed class PhotoTile : Border
         if (PhotoImages.Cached(Photo) is { } cached)
         {
             _image.Source = cached;
+            _video.IsVisible = false;
             return;
         }
 

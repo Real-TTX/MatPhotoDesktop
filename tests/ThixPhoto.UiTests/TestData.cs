@@ -70,6 +70,7 @@ internal sealed class TestData : IDisposable
         Pages.PhotosPage.ReadDevelopForTests = null;
         VideoService.PlayerFactory = null;
         VideoService.AvailableForTests = null;
+        Pages.VideoPage.ResetSessionForTests();
         Core.Sources.MatPhotoClient.HandlerFactory = () => null;
         ThumbnailService.ClearMemory();
         Controls.PhotoImages.Clear();

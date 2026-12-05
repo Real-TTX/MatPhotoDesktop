@@ -61,6 +61,12 @@ public sealed class VideoPage : UserControl
     private WindowState _stateBeforeFullScreen;
     private int _loadVersion;
 
+    /// <summary>Cancels what the video shown started (the opening of its player, its strip, its poster): another video, leaving the page.</summary>
+    private CancellationTokenSource _loading = new();
+
+    /// <summary>A single click waits this long for a second one: a double click goes to full screen without playing first.</summary>
+    private readonly DispatcherTimer _clickTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
+
     public VideoPage()
     {
         _controller = new VideoController(_view);
@@ -87,15 +93,28 @@ public sealed class VideoPage : UserControl
         _rating.Changed += (_, rating) => _ = MarkAsync(ids => CatalogService.SetRatingAsync(ids, rating));
         _flag.Changed += (_, flag) => _ = MarkAsync(ids => CatalogService.SetFlagAsync(ids, flag));
         _label.Changed += (_, label) => _ = MarkAsync(ids => CatalogService.SetLabelAsync(ids, label));
+        _clickTimer.Tick += (_, _) =>
+        {
+            _clickTimer.Stop();
+            TogglePlay();
+        };
         _view.PointerPressed += (_, e) =>
         {
-            if (e.ClickCount == 2)
+            if (!e.GetCurrentPoint(_view).Properties.IsLeftButtonPressed)
             {
+                return;
+            }
+
+            // one click plays or pauses once it is clear it is not the first of two; two go to full screen and leave the playing as it was
+            if (e.ClickCount >= 2)
+            {
+                _clickTimer.Stop();
                 ToggleFullScreen();
             }
-            else if (e.GetCurrentPoint(_view).Properties.IsLeftButtonPressed)
+            else
             {
-                TogglePlay();
+                _clickTimer.Stop();
+                _clickTimer.Start();
             }
         };
         _view.SizeChanged += (_, _) => _controller.ViewResized(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
@@ -104,10 +123,30 @@ public sealed class VideoPage : UserControl
         {
             _main = Ui.MainOf(this);
             _main?.SetPhotoOnly(!_isFilmstripOpen);
+            if (_main is not null)
+            {
+                _main.PropertyChanged += OnWindowProperty;
+            }
+
+            // back from a page pushed over this one (a form): the video shown is opened again
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (_video is { } video && _controller.Player is null && Opening.IsCompleted && Message is null && IsOwnLibrary
+                    && TopLevel.GetTopLevel(this) is not null)
+                {
+                    Opening = ShowVideoAsync(CatalogService.Find(video.Id) ?? video);
+                }
+            });
         };
         DetachedFromVisualTree += (_, _) =>
         {
             LeaveFullScreen();
+            _clickTimer.Stop();
+            if (_main is not null)
+            {
+                _main.PropertyChanged -= OnWindowProperty;
+            }
+
             _main?.SetPhotoOnly(false);
             _main = null;
             Leave();
@@ -116,6 +155,14 @@ public sealed class VideoPage : UserControl
     }
 
     public PhotoRecord? Video => _video;
+
+    /// <summary>The session's sound as it starts (tests: one test's volume is not the next one's).</summary>
+    internal static void ResetSessionForTests()
+    {
+        _sessionMuted = false;
+        _sessionVolume = 1;
+        _isFilmstripOpen = true;
+    }
 
     internal VideoView View => _view;
 
@@ -165,7 +212,17 @@ public sealed class VideoPage : UserControl
     public void Leave()
     {
         _loadVersion++;
+        _loading.Cancel();
         _controller.Close();
+    }
+
+    /// <summary>The window went to the tray (or was hidden otherwise): the video pauses.</summary>
+    private void OnWindowProperty(object? sender, AvaloniaPropertyChangedEventArgs e)
+    {
+        if (e.Property == Visual.IsVisibleProperty && e.NewValue is false && _controller.Player is { State: PlayerState.Playing } player)
+        {
+            player.Pause();
+        }
     }
 
     // ---------------------------------------------------------------------------------------------------------------- layout
@@ -241,6 +298,10 @@ public sealed class VideoPage : UserControl
     private async Task ShowVideoAsync(PhotoRecord video)
     {
         var load = ++_loadVersion;
+        await _loading.CancelAsync();
+        _loading.Dispose();
+        _loading = new CancellationTokenSource();
+        var cancel = _loading.Token;
         _controller.Close();
         _video = video;
         _videoLibrary = LibraryService.Current?.Id;
@@ -301,18 +362,27 @@ public sealed class VideoPage : UserControl
         });
         try
         {
-            var poster = PhotoImages.PreviewAsync(video, CancellationToken.None);
-            await _controller.OpenAsync(video, progress);
+            var poster = PhotoImages.PreviewAsync(video, cancel);
+            await _controller.OpenAsync(video, progress, cancel);
             if (load != _loadVersion)
             {
                 return;
             }
 
             ShowState();
-            if (await poster is { } large && load == _loadVersion && !_view.ShowsFrame)
+            var large = await poster;
+            if (large is not null && load == _loadVersion && !_view.ShowsFrame)
             {
-                _view.ShowPoster(large);
+                _view.ShowPoster(large, owned: true);
             }
+            else
+            {
+                large?.Dispose();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // another video, or the page was left
         }
         catch (BusinessException exception)
         {
@@ -374,7 +444,7 @@ public sealed class VideoPage : UserControl
                 ShowNote("Kein Audiogerät – das Video läuft ohne Ton.");
             }
 
-            _ = ShowStripAsync(video, player.Range.EndMs);
+            _ = ShowStripAsync(video, player.Range.StartMs, player.Range.EndMs, _loading.Token);
         }
 
         var (start, end) = player.Range;
@@ -384,12 +454,23 @@ public sealed class VideoPage : UserControl
         _transport.ShowLoop(player.IsLooping);
     }
 
-    private async Task ShowStripAsync(PhotoRecord video, int durationMs)
+    private async Task ShowStripAsync(PhotoRecord video, int startMs, int endMs, CancellationToken cancellationToken)
     {
-        var strip = await VideoService.StripAsync(video, durationMs);
-        if (_video?.Id == video.Id)
+        try
         {
-            _transport.ShowStrip(strip);
+            var strip = await VideoService.StripAsync(video, startMs, endMs, cancellationToken);
+            if (_video?.Id == video.Id && !cancellationToken.IsCancellationRequested)
+            {
+                _transport.ShowStrip(strip);
+            }
+            else
+            {
+                strip?.Dispose();
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // another video, or the page was left
         }
     }
 
@@ -626,6 +707,13 @@ public sealed class VideoPage : UserControl
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {
         if (e.Source is TextBox || e.KeyModifiers.HasFlag(KeyModifiers.Alt))
+        {
+            return;
+        }
+
+        // a focused slider (the timeline, the volume) or button keeps its own keys: the arrows move it, Space and Enter press it
+        if (e.Source is RangeBase or Button or ToggleButton && e.Key is Key.Left or Key.Right or Key.Up or Key.Down or Key.Space or Key.Enter or Key.Home or Key.End
+                or Key.PageUp or Key.PageDown)
         {
             return;
         }

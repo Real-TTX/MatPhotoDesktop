@@ -74,6 +74,59 @@ public sealed class PlayerTests : IDisposable
     }
 
     [VideoFact]
+    public async Task The_end_of_the_range_comes_when_the_clock_reaches_it_not_a_frame_before()
+    {
+        var player = await OpenAsync("h264-aac.mov", new VideoEdit { TrimStartMs = 1000, TrimEndMs = 1500 });
+        player.Play();
+
+        // the last frame of the range (1.48 s) is on the screen before the clock reaches 1.5 s – the range is not over yet
+        await PlayForAsync(player, 490);
+        await Task.Delay(150);
+        Assert.Equal(PlayerState.Playing, player.State);
+        Assert.InRange(_frames.Max(), 1440, 1480);
+        await PlayForAsync(player, 200, until: () => player.State == PlayerState.Ended);
+        Assert.Equal(PlayerState.Ended, player.State);
+        Assert.Equal(1480, _frames.Max());
+    }
+
+    [VideoFact]
+    public async Task A_view_that_throws_or_leaves_while_playing_never_ends_the_player()
+    {
+        var player = new FfmpegVideoPlayer(() => VideoFixtures.Open("h264-aac.mov"), VideoEdit.Empty, _clock, () => new NullAudioOutput(_clock, hasDevice: true));
+        _players.Add(player);
+        var frames = 0;
+        EventHandler<VideoFrame> throwing = (_, _) =>
+        {
+            frames++;
+            throw new InvalidOperationException("a broken view");
+        };
+        player.FrameReady += throwing;
+        player.StateChanged += (_, _) => throw new InvalidOperationException("a broken view");
+        player.Open();
+        await WaitAsync(() => player.State == PlayerState.Ready);
+        player.Play();
+
+        // the view goes and comes back on another thread while frames are being shown
+        using var stop = new CancellationTokenSource();
+        var churn = Task.Run(() =>
+        {
+            EventHandler<VideoFrame> handler = (_, frame) => frame.Release();
+            while (!stop.IsCancellationRequested)
+            {
+                player.FrameReady += handler;
+                player.FrameReady -= handler;
+            }
+        });
+        await PlayForAsync(player, 1500);
+        await stop.CancelAsync();
+        await churn;
+
+        Assert.Equal(PlayerState.Playing, player.State);
+        Assert.False(player.Ended.IsCompleted);
+        Assert.True(frames > 10);
+    }
+
+    [VideoFact]
     public async Task The_loop_goes_back_to_the_start_of_the_range()
     {
         var player = await OpenAsync("h264-aac.mov", new VideoEdit { TrimStartMs = 1000, TrimEndMs = 1600 });
@@ -234,6 +287,11 @@ public sealed class PlayerTests : IDisposable
             Assert.True(played[^1] < IAudioOutput.Rate, $"played {played[^1]}");
             output.Flush();
             Assert.Equal(0, output.PlayedFrames);
+
+            // the device was opened again meanwhile: this output calls nothing any more (its ids may be another output's) and counts as lost
+            OpenAl.NewGenerationForTests();
+            output.Pump();
+            Assert.True(output.IsLost);
         }
     }
 

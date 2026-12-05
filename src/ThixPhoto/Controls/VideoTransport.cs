@@ -212,18 +212,25 @@ public sealed class VideoTransport : Border
     }
 
     /// <summary>The seek strip of the video (a frame over the timeline while the pointer is on it).</summary>
+    /// <remarks>The transport takes the strip: its sheet is disposed once it is a bitmap here, the bitmap before it too.</remarks>
     public void ShowStrip(StripSheet? strip)
     {
         _strip = strip;
+        _hover.IsOpen = false;
+        _hoverImage.Source = null;
+        _stripBitmap?.Dispose();
+        _stripBitmap = null;
         if (strip is null)
         {
-            _stripBitmap = null;
             return;
         }
 
         // the engine's sheet is BGRA, the bitmap of Avalonia is made from RGBA
-        using var rgba = strip.Sheet.Copy(SkiaSharp.SKColorType.Rgba8888);
-        _stripBitmap = PhotoImages.ToBitmap(rgba);
+        using (strip)
+        using (var rgba = strip.Sheet.Copy(SkiaSharp.SKColorType.Rgba8888))
+        {
+            _stripBitmap = PhotoImages.ToBitmap(rgba);
+        }
     }
 
     private void ShowMute()

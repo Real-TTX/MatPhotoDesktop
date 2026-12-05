@@ -21,7 +21,8 @@ internal static unsafe class OpenAl
     public const int Connected = 0x313;
     public const int DeviceSpecifier = 0x1005;
 
-    private static readonly Lock Gate = new();
+    /// <summary>The device's lock: every AL call of the outputs and the device's opening hold it.</summary>
+    internal static readonly Lock Gate = new();
     private static IntPtr _library;
     private static IntPtr _device;
     private static IntPtr _context;
@@ -64,6 +65,18 @@ internal static unsafe class OpenAl
 
     /// <summary>When the device was opened (Stopwatch ticks; the A/V sync report lines a device's recording up with it).</summary>
     public static long OpenedAt { get; private set; }
+
+    /// <summary>Counts the openings of the device: an output made on an earlier one makes no AL call (its ids may be another output's now).</summary>
+    public static int Generation { get; private set; }
+
+    /// <summary>As if the device had been opened again (tests: the outputs of before go quiet).</summary>
+    internal static void NewGenerationForTests()
+    {
+        lock (Gate)
+        {
+            Generation++;
+        }
+    }
 
     /// <summary>The name of the device (the log).</summary>
     public static string DeviceName { get; private set; } = "";
@@ -109,6 +122,7 @@ internal static unsafe class OpenAl
                     CanTellDisconnect = alcIsExtensionPresent(_device, disconnect) != 0;
                 }
 
+                Generation++;
                 OpenedAt = System.Diagnostics.Stopwatch.GetTimestamp();
                 DeviceName = Marshal.PtrToStringUTF8((IntPtr)alcGetString(_device, DeviceSpecifier)) ?? "";
                 _problem = null;
@@ -215,13 +229,15 @@ internal static unsafe class OpenAl
 /// The player's sound through OpenAL Soft: a source on the app's one device with four buffers of 100 ms, filled from a queue by <see cref="Pump"/>. What is
 /// heard (<see cref="PlayedFrames"/>) = the samples of the buffers played + the offset in the playing one − the device's latency
 /// (<c>AL_SOFT_source_latency</c>; about 200 ms over Bluetooth), so the picture waits for the sound, not for the samples handed over. All calls come from the
-/// player's thread.
+/// player's thread and hold the device's lock; an output of a device that was opened again since (<see cref="OpenAl.Generation"/>) makes no AL call any more –
+/// its source ids may be another player's now – and counts as lost.
 /// </summary>
 public sealed unsafe class OpenAlAudioOutput : IAudioOutput
 {
     private const int BufferFrames = IAudioOutput.Rate / 10;
     private const int BufferCount = 4;
 
+    private readonly int _generation;
     private readonly uint _source;
     private readonly uint[] _buffers = new uint[BufferCount];
     private readonly Queue<uint> _free = new();
@@ -240,6 +256,7 @@ public sealed unsafe class OpenAlAudioOutput : IAudioOutput
 
     private OpenAlAudioOutput()
     {
+        _generation = OpenAl.Generation;
         uint source;
         OpenAl.alGenSources(1, &source);
         _source = source;
@@ -255,7 +272,7 @@ public sealed unsafe class OpenAlAudioOutput : IAudioOutput
 
         if (OpenAl.alGetError() != 0)
         {
-            Dispose();
+            DisposeUnlocked();
             throw new InvalidOperationException("OpenAL could not make a source");
         }
     }
@@ -271,26 +288,34 @@ public sealed unsafe class OpenAlAudioOutput : IAudioOutput
     {
         get
         {
-            var played = _processedFrames;
-            if (_bufferFrames.Count > 0)
+            lock (OpenAl.Gate)
             {
-                if (OpenAl.alGetSourcedvSOFT is not null)
+                if (!Alive())
                 {
-                    var values = stackalloc double[2];
-                    OpenAl.alGetSourcedvSOFT(_source, OpenAl.SecOffsetLatencySoft, values);
-                    played += (long)((values[0] - values[1]) * IAudioOutput.Rate);
+                    return _lastPlayed;
                 }
-                else
-                {
-                    int offset;
-                    OpenAl.alGetSourcei(_source, OpenAl.SampleOffset, &offset);
-                    played += offset;
-                }
-            }
 
-            // never back: a latency that grows (a device that changed) holds the clock instead of moving it back
-            _lastPlayed = Math.Clamp(played, _lastPlayed, _queuedFrames);
-            return _lastPlayed;
+                var played = _processedFrames;
+                if (_bufferFrames.Count > 0)
+                {
+                    if (OpenAl.alGetSourcedvSOFT is not null)
+                    {
+                        var values = stackalloc double[2];
+                        OpenAl.alGetSourcedvSOFT(_source, OpenAl.SecOffsetLatencySoft, values);
+                        played += (long)((values[0] - values[1]) * IAudioOutput.Rate);
+                    }
+                    else
+                    {
+                        int offset;
+                        OpenAl.alGetSourcei(_source, OpenAl.SampleOffset, &offset);
+                        played += offset;
+                    }
+                }
+
+                // never back: a latency that grows (a device that changed) holds the clock instead of moving it back
+                _lastPlayed = Math.Clamp(played, _lastPlayed, _queuedFrames);
+                return _lastPlayed;
+            }
         }
     }
 
@@ -301,7 +326,10 @@ public sealed unsafe class OpenAlAudioOutput : IAudioOutput
     {
         try
         {
-            return OpenAl.EnsureDevice() ? new OpenAlAudioOutput() : null;
+            lock (OpenAl.Gate)
+            {
+                return OpenAl.EnsureDevice() ? new OpenAlAudioOutput() : null;
+            }
         }
         catch (InvalidOperationException exception)
         {
@@ -323,53 +351,56 @@ public sealed unsafe class OpenAlAudioOutput : IAudioOutput
 
     public void Pump()
     {
-        if (_disposed || IsLost)
+        lock (OpenAl.Gate)
         {
-            return;
-        }
-
-        if (Environment.TickCount64 - _lastCheck > 500)
-        {
-            _lastCheck = Environment.TickCount64;
-            if (!OpenAl.IsConnected())
+            if (!Alive() || IsLost)
             {
-                IsLost = true;
-                Log.Warning("Video: the sound device went away");
                 return;
             }
-        }
 
-        int processed;
-        OpenAl.alGetSourcei(_source, OpenAl.BuffersProcessed, &processed);
-        for (; processed > 0; processed--)
-        {
-            uint buffer;
-            OpenAl.alSourceUnqueueBuffers(_source, 1, &buffer);
-            _processedFrames += _bufferFrames.Dequeue();
-            _free.Enqueue(buffer);
-        }
-
-        while (_free.Count > 0 && _pending.Count > 0)
-        {
-            var frames = Fill();
-            var buffer = _free.Dequeue();
-            fixed (short* data = _chunk)
+            if (Environment.TickCount64 - _lastCheck > 500)
             {
-                OpenAl.alBufferData(buffer, OpenAl.FormatStereo16, data, frames * 4, IAudioOutput.Rate);
+                _lastCheck = Environment.TickCount64;
+                if (!OpenAl.IsConnected())
+                {
+                    IsLost = true;
+                    Log.Warning("Video: the sound device went away");
+                    return;
+                }
             }
 
-            OpenAl.alSourceQueueBuffers(_source, 1, &buffer);
-            _bufferFrames.Enqueue(frames);
-        }
-
-        if (_playing && _bufferFrames.Count > 0)
-        {
-            int state;
-            OpenAl.alGetSourcei(_source, OpenAl.SourceState, &state);
-            if (state != OpenAl.Playing)
+            int processed;
+            OpenAl.alGetSourcei(_source, OpenAl.BuffersProcessed, &processed);
+            for (; processed > 0 && _bufferFrames.Count > 0; processed--)
             {
-                // ran dry (or never started): on again with what is queued
-                OpenAl.alSourcePlay(_source);
+                uint buffer;
+                OpenAl.alSourceUnqueueBuffers(_source, 1, &buffer);
+                _processedFrames += _bufferFrames.Dequeue();
+                _free.Enqueue(buffer);
+            }
+
+            while (_free.Count > 0 && _pending.Count > 0)
+            {
+                var frames = Fill();
+                var buffer = _free.Dequeue();
+                fixed (short* data = _chunk)
+                {
+                    OpenAl.alBufferData(buffer, OpenAl.FormatStereo16, data, frames * 4, IAudioOutput.Rate);
+                }
+
+                OpenAl.alSourceQueueBuffers(_source, 1, &buffer);
+                _bufferFrames.Enqueue(frames);
+            }
+
+            if (_playing && _bufferFrames.Count > 0)
+            {
+                int state;
+                OpenAl.alGetSourcei(_source, OpenAl.SourceState, &state);
+                if (state != OpenAl.Playing)
+                {
+                    // ran dry (or never started): on again with what is queued
+                    OpenAl.alSourcePlay(_source);
+                }
             }
         }
     }
@@ -378,35 +409,51 @@ public sealed unsafe class OpenAlAudioOutput : IAudioOutput
     {
         _playing = true;
         Pump();
-        if (_bufferFrames.Count > 0)
+        lock (OpenAl.Gate)
         {
-            OpenAl.alSourcePlay(_source);
+            if (Alive() && _bufferFrames.Count > 0)
+            {
+                OpenAl.alSourcePlay(_source);
+            }
         }
     }
 
     public void Pause()
     {
         _playing = false;
-        OpenAl.alSourcePause(_source);
+        lock (OpenAl.Gate)
+        {
+            if (Alive())
+            {
+                OpenAl.alSourcePause(_source);
+            }
+        }
     }
 
     public void Flush()
     {
-        OpenAl.alSourceStop(_source);
-        int queued;
-        OpenAl.alGetSourcei(_source, OpenAl.BuffersQueued, &queued);
-        for (; queued > 0; queued--)
+        lock (OpenAl.Gate)
         {
-            uint buffer;
-            OpenAl.alSourceUnqueueBuffers(_source, 1, &buffer);
-            _free.Enqueue(buffer);
-        }
+            if (Alive())
+            {
+                OpenAl.alSourceStop(_source);
+                int queued;
+                OpenAl.alGetSourcei(_source, OpenAl.BuffersQueued, &queued);
+                for (; queued > 0; queued--)
+                {
+                    uint buffer;
+                    OpenAl.alSourceUnqueueBuffers(_source, 1, &buffer);
+                    _free.Enqueue(buffer);
+                }
 
-        OpenAl.alSourceRewind(_source);
-        _bufferFrames.Clear();
-        _pending.Clear();
-        _headOffset = 0;
-        _processedFrames = _queuedFrames = _lastPlayed = 0;
+                OpenAl.alSourceRewind(_source);
+            }
+
+            _bufferFrames.Clear();
+            _pending.Clear();
+            _headOffset = 0;
+            _processedFrames = _queuedFrames = _lastPlayed = 0;
+        }
     }
 
     public void SetVolume(float volume)
@@ -423,8 +470,34 @@ public sealed unsafe class OpenAlAudioOutput : IAudioOutput
 
     public void Dispose()
     {
+        lock (OpenAl.Gate)
+        {
+            DisposeUnlocked();
+        }
+    }
+
+    /// <summary>The device this output was made on is still the open one; else it is lost and calls nothing.</summary>
+    private bool Alive()
+    {
         if (_disposed)
         {
+            return false;
+        }
+
+        if (_generation != OpenAl.Generation)
+        {
+            IsLost = true;
+            return false;
+        }
+
+        return true;
+    }
+
+    private void DisposeUnlocked()
+    {
+        if (!Alive())
+        {
+            _disposed = true;
             return;
         }
 
@@ -438,7 +511,16 @@ public sealed unsafe class OpenAlAudioOutput : IAudioOutput
         }
     }
 
-    private void ApplyGain() => OpenAl.alSourcef(_source, OpenAl.Gain, _muted ? 0 : _volume * _volume);
+    private void ApplyGain()
+    {
+        lock (OpenAl.Gate)
+        {
+            if (Alive())
+            {
+                OpenAl.alSourcef(_source, OpenAl.Gain, _muted ? 0 : _volume * _volume);
+            }
+        }
+    }
 
     /// <summary>Up to 100 ms of the queue into <see cref="_chunk"/>; the frames copied.</summary>
     private int Fill()

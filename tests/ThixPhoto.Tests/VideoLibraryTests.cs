@@ -162,10 +162,16 @@ public sealed class VideoLibraryTests : IDisposable
         Assert.Null(memo.Video.VideoCodec);
         Assert.Equal(2000, memo.DurationMs);
 
-        // the file changed: read again
+        // known as a sound without a picture: not read again for its tile
+        var readsBefore = reads;
+        Assert.Null(await ThumbnailService.GetThumbnailAsync(memo));
+        Assert.Equal(readsBefore, reads);
+
+        // the file changed: read again (its length is gone with its facts until then)
         File.Copy(VideoFixtures.Path("h264-noaudio.mp4"), path, overwrite: true);
         await LibraryService.ScanAsync();
         Assert.Null(TestData.Photo("broken.mov").Video);
+        Assert.Null(TestData.Photo("broken.mov").DurationMs);
         Assert.NotNull(await ThumbnailService.GetThumbnailAsync(TestData.Photo("broken.mov")));
         Assert.False(TestData.Photo("broken.mov").Video!.Failed);
 
@@ -250,7 +256,134 @@ public sealed class VideoLibraryTests : IDisposable
         Assert.Equal("h264", video.Video?.VideoCodec);
     }
 
+    [VideoFact]
+    public async Task A_share_away_for_a_moment_keeps_nothing_and_an_error_of_the_engine_keeps_the_video_as_broken()
+    {
+        await OpenAsync(("h264-aac.mov", "nas.mov"));
+        var video = TestData.Photo("nas.mov");
+        var bytes = await File.ReadAllBytesAsync(VideoFixtures.Path("h264-aac.mov"));
+
+        // the share goes away after the first bytes: no failure kept, no poster kept (a wrong last frame would be the shared poster)
+        VideoService.InputForTests = _ => () => VideoInput.FromStream(new BrokenStream(bytes), "nas.mov");
+        Assert.Null(await ThumbnailService.GetThumbnailAsync(video));
+        Assert.Null(TestData.Photo("nas.mov").Video);
+        var cache = LibraryLayout.CacheDirectory(Folder);
+        Assert.True(!Directory.Exists(cache) || Directory.GetFiles(cache, "*.jpg", SearchOption.AllDirectories).Length == 0);
+
+        // back: the poster comes
+        VideoService.InputForTests = null;
+        Assert.NotNull(await ThumbnailService.GetThumbnailAsync(video));
+
+        // anything else that goes wrong in the engine keeps it as broken (not read again until it changes)
+        var other = await OpenAnotherAsync("h264-noaudio.mp4", "odd.mp4");
+        VideoService.InputForTests = _ => () => throw new InvalidOperationException("odd");
+        Assert.Null(await ThumbnailService.GetThumbnailAsync(other));
+        Assert.True(TestData.Photo("odd.mp4").Video!.Failed);
+    }
+
+    [VideoFact]
+    public async Task A_video_that_never_answers_is_given_up_after_two_tries_until_it_changes_or_is_tried_again()
+    {
+        await OpenAsync(("h264-aac.mov", "hangs.mov"));
+        var video = TestData.Photo("hangs.mov");
+        using var release = new ManualResetEventSlim();
+        var reads = 0;
+        VideoService.Deadline = TimeSpan.FromMilliseconds(200);
+        VideoService.InputForTests = _ =>
+        {
+            reads++;
+            return () => VideoInput.FromStream(new HangingStream(release), "hangs.mov");
+        };
+
+        for (var turn = 0; turn < 4; turn++)
+        {
+            Assert.Null(await ThumbnailService.GetThumbnailAsync(video));
+        }
+
+        Assert.Equal(VideoService.TimeoutsToGiveUp, reads);
+        Assert.Null(TestData.Photo("hangs.mov").Video);
+        Assert.Equal(ThumbnailService.SlotCount, ThumbnailService.FreeSlots);
+
+        VideoService.Retry(video.Id);
+        Assert.Null(await ThumbnailService.GetThumbnailAsync(video));
+        Assert.Equal(VideoService.TimeoutsToGiveUp + 1, reads);
+        release.Set();
+    }
+
+    [VideoFact]
+    public async Task A_poster_asked_for_with_an_older_record_is_made_and_kept_for_the_record_the_index_has()
+    {
+        var path = await OpenAsync(("h264-noaudio.mp4", "stale.mp4"));
+        var stale = TestData.Photo("stale.mp4");
+        XmpSidecar.Write(path, PhotoMarks.Empty, DevelopSettings.Default with { Rotation = 1 });
+        await LibraryService.ScanAsync();
+        var fresh = TestData.Photo("stale.mp4");
+
+        using var tile = SkiaSharp.SKBitmap.Decode(await ThumbnailService.GetThumbnailAsync(stale));
+        Assert.Equal((180, 320), (tile.Width, tile.Height));
+        var cache = LibraryLayout.CacheDirectory(Folder);
+        Assert.True(File.Exists(ThumbnailCache.PathOf(cache, ThumbnailService.KeyOf(fresh, ThumbnailCache.ThumbnailEdge, shared: true))));
+        Assert.False(File.Exists(ThumbnailCache.PathOf(cache, ThumbnailService.KeyOf(stale, ThumbnailCache.ThumbnailEdge, shared: true))));
+    }
+
+    [VideoFact]
+    public async Task The_strip_is_made_over_the_range_and_a_strip_that_cannot_be_read_is_made_again()
+    {
+        await OpenAsync(("h264-aac.mov", "strip.mov"));
+        var video = TestData.Photo("strip.mov");
+        using (var strip = await VideoService.StripAsync(video, 1000, 2000))
+        {
+            Assert.NotNull(strip);
+            Assert.Equal(VideoService.StripCount, strip.Count);
+            Assert.All(strip.TimesMs, time => Assert.InRange(time, 1000, 1999));
+        }
+
+        var folder = Path.Combine(AppPaths.LibraryDirectory(LibraryService.Current!.Id), "strips");
+        foreach (var file in Directory.GetFiles(folder, "*.txt"))
+        {
+            await File.WriteAllTextAsync(file, "12 x 3");
+        }
+
+        using var again = await VideoService.StripAsync(video, 1000, 2000);
+        Assert.NotNull(again);
+        Assert.Equal(VideoService.StripCount, again.Count);
+        Assert.Empty(Directory.GetFiles(folder, "*.tmp"));
+    }
+
+    [VideoFact]
+    public async Task An_index_upgraded_again_makes_the_turn_of_its_videos_again()
+    {
+        var path = await OpenAsync(("h264-noaudio.mp4", "turned.mp4"));
+        XmpSidecar.Write(path, PhotoMarks.Empty, DevelopSettings.Default with { Rotation = 3, FlipHorizontal = true });
+        await LibraryService.ScanAsync();
+        var library = LibraryService.Current!;
+        var index = Path.Combine(AppPaths.LibraryDirectory(library.Id), "index.db");
+        LibraryService.Close();
+
+        // an older ThixPhoto turned it without knowing the column, and set the version back
+        using (var connection = new SqliteConnection($"Data Source={index};Pooling=false"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = "UPDATE Photo SET VideoEdit = NULL; PRAGMA user_version = 5";
+            command.ExecuteNonQuery();
+        }
+
+        await LibraryService.OpenAsync(library.Id);
+        var video = TestData.Photo("turned.mp4");
+        Assert.Equal((3, true), (video.VideoRotation, video.VideoFlip));
+        Assert.NotEqual("", video.EditStamp);
+    }
+
     private string Folder => Path.Combine(_data.Folder, "Bibliothek");
+
+    /// <summary>One more fixture into the open library (scanned).</summary>
+    private async Task<PhotoRecord> OpenAnotherAsync(string fixture, string name)
+    {
+        File.Copy(VideoFixtures.Path(fixture), Path.Combine(Folder, "2024", "2024.06.01 Videos", name));
+        await LibraryService.ScanAsync();
+        return TestData.Photo(name);
+    }
 
     /// <summary>Copies fixtures into an album of a new folder library and opens it; the path of the first copy.</summary>
     private async Task<string> OpenAsync(params (string Fixture, string Name)[] files)
@@ -272,6 +405,20 @@ public sealed class VideoLibraryTests : IDisposable
         bitmap.Erase(SkiaSharp.SKColors.CornflowerBlue);
         using var image = SkiaSharp.SKImage.FromBitmap(bitmap);
         return image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray();
+    }
+
+    /// <summary>A stream that gives its first 4 KB, then fails as a share that went away does.</summary>
+    private sealed class BrokenStream(byte[] bytes) : MemoryStream(bytes)
+    {
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (Position >= 4096)
+            {
+                throw new IOException("Der Netzwerkpfad wurde nicht gefunden.");
+            }
+
+            return base.Read(buffer, offset, Math.Min(count, (int)(4096 - Position)));
+        }
     }
 
     /// <summary>A stream whose reads hang until released (a share that went away).</summary>

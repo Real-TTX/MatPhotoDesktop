@@ -96,14 +96,23 @@ public partial class MainWindow : MatWindow
         Sidebar.Current = PhotoSidebar.AllKey;
         PageHost.Content = _photos;
 
-        PlacementChanged += (_, placement) => SettingsService.Remember(current => current with
+        PlacementChanged += (_, placement) =>
         {
-            WindowX = placement.X,
-            WindowY = placement.Y,
-            WindowWidth = placement.Width,
-            WindowHeight = placement.Height,
-            WindowMode = placement.Mode.ToString(),
-        });
+            // the full screen of a video is for the moment: the window starts again where it was before it
+            if (placement.Mode == MatWindowMode.FullScreen && _video.IsValueCreated && _video.Value.IsFullScreen)
+            {
+                return;
+            }
+
+            SettingsService.Remember(current => current with
+            {
+                WindowX = placement.X,
+                WindowY = placement.Y,
+                WindowWidth = placement.Width,
+                WindowHeight = placement.Height,
+                WindowMode = placement.Mode.ToString(),
+            });
+        };
 
         WireForms();
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);

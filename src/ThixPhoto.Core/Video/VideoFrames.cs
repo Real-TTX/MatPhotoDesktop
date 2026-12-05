@@ -94,10 +94,11 @@ public static unsafe class VideoFrames
     }
 
     /// <summary>
-    /// <paramref name="count"/> frames spread over <paramref name="durationMs"/> (each the middle of its slice), <paramref name="height"/> pixels high, in one sheet
-    /// of ten columns – exact frames up to <see cref="ExactStripMs"/>, the keyframes near them beyond.
+    /// <paramref name="count"/> frames spread over the range <paramref name="startMs"/>–<paramref name="endMs"/> (each the middle of its slice; an end of 0: the
+    /// length of the video), <paramref name="height"/> pixels high, in one sheet of ten columns – exact frames up to <see cref="ExactStripMs"/>, the keyframes
+    /// near them beyond.
     /// </summary>
-    public static StripSheet Strip(VideoInput input, int durationMs, int count = 60, int height = 90)
+    public static StripSheet Strip(VideoInput input, int startMs, int endMs, int count = 60, int height = 90)
     {
         VideoSupport.EnsureAvailable();
         count = Math.Max(1, count);
@@ -108,7 +109,9 @@ public static unsafe class VideoFrames
         }
 
         var facts = reader.Facts;
-        var duration = durationMs > 0 ? durationMs : facts.DurationMs;
+        var end = endMs > 0 ? endMs : facts.DurationMs;
+        var start = Math.Clamp(startMs, 0, Math.Max(0, end - 1));
+        var duration = end - start;
         var tileHeight = Math.Max(2, height);
         var tileWidth = Math.Max(2, (int)Math.Round(tileHeight * (double)Math.Max(1, facts.Width) / Math.Max(1, facts.Height)));
         const int columns = 10;
@@ -122,8 +125,15 @@ public static unsafe class VideoFrames
         var exact = duration <= ExactStripMs;
         for (var index = 0; index < count; index++)
         {
-            var at = (int)((index + 0.5) * duration / count);
-            var frame = FrameAt(reader, at, exact);
+            var at = start + (int)((index + 0.5) * duration / count);
+
+            // the frame on the screen at that time (never one behind the range)
+            if (at > 0)
+            {
+                reader.SeekTo(at);
+            }
+
+            var frame = exact ? DecodeShownAt(reader, at) : DecodeTo(reader, at, exact: false);
             if (frame is null)
             {
                 times[index] = at;
@@ -208,6 +218,30 @@ public static unsafe class VideoFrames
         }
 
         return DecodeTo(reader, ms, exact);
+    }
+
+    /// <summary>After a seek: the frame a player shows at <paramref name="ms"/> – the last one whose time is not after it (the first one when all are).</summary>
+    internal static AVFrame* DecodeShownAt(MediaReader reader, double ms)
+    {
+        AVFrame* shown = null;
+        while (reader.NextVideoFrame() is var frame && frame is not null)
+        {
+            var time = reader.TimeMs(frame);
+            if (shown is not null && !double.IsNaN(time) && time > ms)
+            {
+                MediaReader.Free(frame);
+                break;
+            }
+
+            MediaReader.Free(shown);
+            shown = frame;
+            if (!double.IsNaN(time) && time > ms)
+            {
+                break;
+            }
+        }
+
+        return shown;
     }
 
     /// <summary>After a seek: the first frame at <c>ms − 1</c> or later (exact) or the next one; the last frame when the time is behind it.</summary>

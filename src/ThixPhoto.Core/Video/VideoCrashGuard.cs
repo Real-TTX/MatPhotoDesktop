@@ -21,6 +21,9 @@ public static class VideoCrashGuard
     private static Dictionary<string, int>? _crashes;
     private static string? _directory;
 
+    /// <summary>The app is ending cleanly: nothing is written into the guard any more (a decode still running then ends with the app).</summary>
+    private static bool _exited;
+
     private static string GuardFile => Path.Combine(AppPaths.DataDirectory, "video-guard.txt");
 
     private static string CrashFile => Path.Combine(AppPaths.DataDirectory, "video-crashes.txt");
@@ -31,6 +34,11 @@ public static class VideoCrashGuard
         var key = Key(libraryId, path);
         lock (Gate)
         {
+            if (_exited)
+            {
+                return new Entry(null);
+            }
+
             EnsureLoaded();
             Active[key] = Active.GetValueOrDefault(key) + 1;
             WriteGuard();
@@ -67,6 +75,7 @@ public static class VideoCrashGuard
     {
         lock (Gate)
         {
+            _exited = true;
             Active.Clear();
             try
             {
@@ -87,6 +96,7 @@ public static class VideoCrashGuard
             Active.Clear();
             _crashes = null;
             _directory = null;
+            _exited = false;
         }
     }
 
@@ -166,7 +176,7 @@ public static class VideoCrashGuard
         }
     }
 
-    private sealed class Entry(string key) : IDisposable
+    private sealed class Entry(string? key) : IDisposable
     {
         private bool _disposed;
 
@@ -180,6 +190,11 @@ public static class VideoCrashGuard
                 }
 
                 _disposed = true;
+                if (key is null || _exited)
+                {
+                    return;
+                }
+
                 if (Active.TryGetValue(key, out var count))
                 {
                     if (count <= 1)

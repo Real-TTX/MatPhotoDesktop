@@ -36,6 +36,7 @@ internal sealed unsafe class MediaReader : IDisposable
     private AVCodecContext* _audioCodec;
     private AVFrame* _decoded;
     private SwrContext* _resampler;
+    private (int Channels, int Order, ulong Mask, int Format, int Rate) _resamplerInput;
     private AVFilterGraph* _graph;
     private AVFilterContext* _graphSource;
     private AVFilterContext* _graphSink;
@@ -46,6 +47,7 @@ internal sealed unsafe class MediaReader : IDisposable
     private long _startTime;
     private bool _eof;
     private double _nextAudioMs;
+    private double _queuedAudioMs;
 
     public MediaReader(VideoInput input, bool withAudio = false, int threads = 1)
     {
@@ -74,7 +76,16 @@ internal sealed unsafe class MediaReader : IDisposable
     public double FrameMs => Facts.FrameRate > 0 ? 1000 / Facts.FrameRate : 40;
 
     /// <summary>The sound decoded so far and not taken yet.</summary>
-    public bool TryTakeAudio(out AudioChunk chunk) => _audio.TryDequeue(out chunk!);
+    public bool TryTakeAudio(out AudioChunk chunk)
+    {
+        if (!_audio.TryDequeue(out chunk!))
+        {
+            return false;
+        }
+
+        _queuedAudioMs -= chunk.EndMs - chunk.StartMs;
+        return true;
+    }
 
     public int QueuedAudioChunks => _audio.Count;
 
@@ -82,18 +93,22 @@ internal sealed unsafe class MediaReader : IDisposable
     /// The next video frame in order (the caller frees it with <see cref="Free"/>), or null at the end. Sound read on the way is decoded into the audio queue
     /// when the reader was opened with sound.
     /// </summary>
-    public AVFrame* NextVideoFrame()
+    public AVFrame* NextVideoFrame(double maxQueuedAudioMs = double.PositiveInfinity)
     {
         while (_videoFrames.Count == 0)
         {
-            if (!ReadPacket())
+            if (_queuedAudioMs >= maxQueuedAudioMs || !ReadPacket())
             {
+                // the sound waiting is enough (not the end: AtEnd tells), or the end
                 return null;
             }
         }
 
         return (AVFrame*)_videoFrames.Dequeue();
     }
+
+    /// <summary>Everything was read and every frame taken (a null of <see cref="NextVideoFrame"/> is the end, not a full sound queue).</summary>
+    public bool AtEnd => _eof && _videoFrames.Count == 0;
 
     /// <summary>Reads on until some sound was decoded (an audio-only file); false at the end.</summary>
     public bool ReadAudio()
@@ -223,7 +238,13 @@ internal sealed unsafe class MediaReader : IDisposable
             throw new VideoDecodeException($"{_input.Name}: reading was stopped ({what})", isStopped: true);
         }
 
-        throw new VideoDecodeException($"{_input.Name}: {what}: {(_input.ReadError is { } read ? read.Message : ErrorText(result))}");
+        if (_input.ReadError is { } read)
+        {
+            // the share went away for a moment: nothing about the file (tried again later, never kept as broken)
+            throw new VideoDecodeException($"{_input.Name}: {what}: {read.Message}", isStopped: true);
+        }
+
+        throw new VideoDecodeException($"{_input.Name}: {what}: {ErrorText(result)}");
     }
 
     private void Open(bool withAudio, int threads)
@@ -320,13 +341,43 @@ internal sealed unsafe class MediaReader : IDisposable
             ffmpeg.av_channel_layout_default(&context->ch_layout, channels);
         }
 
-        AVChannelLayout stereo;
-        ffmpeg.av_channel_layout_default(&stereo, 2);
-        SwrContext* resampler = null;
-        Check(ffmpeg.swr_alloc_set_opts2(&resampler, &stereo, AVSampleFormat.AV_SAMPLE_FMT_S16, AudioRate, &context->ch_layout, context->sample_fmt,
-            context->sample_rate, 0, null), "resampler");
-        _resampler = resampler;
-        Check(ffmpeg.swr_init(_resampler), "resampler");
+        OpenResampler(&context->ch_layout, context->sample_fmt, context->sample_rate);
+    }
+
+    /// <summary>The resampler for sound of this layout, format and rate (made again when a stream changes them midway: AC-3 going 5.1 ↔ 2.0 in an MTS).</summary>
+    private void OpenResampler(AVChannelLayout* layout, AVSampleFormat format, int rate)
+    {
+        if (_resampler is not null)
+        {
+            var old = _resampler;
+            ffmpeg.swr_free(&old);
+            _resampler = null;
+        }
+
+        AVChannelLayout source;
+        if (layout->nb_channels == 0 || layout->order == AVChannelOrder.AV_CHANNEL_ORDER_UNSPEC)
+        {
+            ffmpeg.av_channel_layout_default(&source, Math.Max(1, layout->nb_channels));
+        }
+        else
+        {
+            Check(ffmpeg.av_channel_layout_copy(&source, layout), "channel layout");
+        }
+
+        try
+        {
+            AVChannelLayout stereo;
+            ffmpeg.av_channel_layout_default(&stereo, 2);
+            SwrContext* resampler = null;
+            Check(ffmpeg.swr_alloc_set_opts2(&resampler, &stereo, AVSampleFormat.AV_SAMPLE_FMT_S16, AudioRate, &source, format, rate, 0, null), "resampler");
+            _resampler = resampler;
+            Check(ffmpeg.swr_init(_resampler), "resampler");
+            _resamplerInput = (source.nb_channels, (int)source.order, source.u.mask, (int)format, rate);
+        }
+        finally
+        {
+            ffmpeg.av_channel_layout_uninit(&source);
+        }
     }
 
     private VideoFacts ReadFacts(int videoIndex, int audioIndex)
@@ -463,9 +514,10 @@ internal sealed unsafe class MediaReader : IDisposable
         var result = ffmpeg.av_read_frame(_format, _packet);
         if (result < 0)
         {
-            if (result != ffmpeg.AVERROR_EOF && _input.IsStopped)
+            if (_input.IsStopped || _input.ReadError is not null)
             {
-                Check(result, "read");
+                // stopped, or the file could not be read on (a share away): never taken for the end – a wrong last frame would become the poster
+                Check(result == ffmpeg.AVERROR_EOF ? -5 : result, "read");
             }
 
             // the end – or a broken tail, which ends the video there: what the decoders hold comes out
@@ -616,6 +668,17 @@ internal sealed unsafe class MediaReader : IDisposable
             {
                 var pts = _decoded->best_effort_timestamp != ffmpeg.AV_NOPTS_VALUE ? _decoded->best_effort_timestamp : _decoded->pts;
                 var start = pts != ffmpeg.AV_NOPTS_VALUE ? ToMs(pts, timeBase) : _nextAudioMs;
+                var layout = _decoded->ch_layout;
+                var sameLayout = layout.order == AVChannelOrder.AV_CHANNEL_ORDER_UNSPEC
+                    ? layout.nb_channels == _resamplerInput.Channels
+                    : (layout.nb_channels, (int)layout.order, layout.u.mask) == (_resamplerInput.Channels, _resamplerInput.Order, _resamplerInput.Mask);
+                var changed = !sameLayout || _decoded->format != _resamplerInput.Format || _decoded->sample_rate != _resamplerInput.Rate;
+                if (changed && layout.nb_channels > 0 && _decoded->sample_rate > 0)
+                {
+                    // the sound changed its layout, format or rate midway: a resampler for it (the old one would read planes that are not there)
+                    OpenResampler(&_decoded->ch_layout, (AVSampleFormat)_decoded->format, _decoded->sample_rate);
+                }
+
                 var capacity = ffmpeg.swr_get_out_samples(_resampler, _decoded->nb_samples);
                 if (capacity <= 0)
                 {
@@ -651,6 +714,7 @@ internal sealed unsafe class MediaReader : IDisposable
                 if (chunk.Frames > 0)
                 {
                     _audio.Enqueue(chunk);
+                    _queuedAudioMs += chunk.EndMs - chunk.StartMs;
                 }
             }
             finally
@@ -688,5 +752,6 @@ internal sealed unsafe class MediaReader : IDisposable
         }
 
         _audio.Clear();
+        _queuedAudioMs = 0;
     }
 }

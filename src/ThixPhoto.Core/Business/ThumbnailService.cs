@@ -196,14 +196,21 @@ public static class ThumbnailService
                 return new PhotoPicture(made, IsStandIn: false);
             }
 
-            // the index may know newer facts than the record of the grid (a failure of another tile)
-            var known = session.Store.Find(photo.Id) is { } fresh && fresh.Size == photo.Size && fresh.Modified == photo.Modified ? fresh : photo;
+            // the index may know newer than the record of the grid (a failure found by another tile, an edit): the poster is made AND kept for that record –
+            // never a picture of one edit under the key of another
+            var known = session.Store.Find(photo.Id) is { } fresh && fresh.Path == photo.Path ? fresh : photo;
+            var knownKey = KeyOf(known, edge, shared);
+            if (knownKey != key && ThumbnailCache.Read(cache, knownKey) is { } kept)
+            {
+                return new PhotoPicture(kept, IsStandIn: false);
+            }
+
             if (await VideoService.PosterAsync(session, known, edge, cancellationToken) is not { } bytes)
             {
                 return null;
             }
 
-            ThumbnailCache.Write(cache, key, bytes);
+            ThumbnailCache.Write(cache, knownKey, bytes);
             if (!shared)
             {
                 TrimPreviews(cache);
@@ -211,9 +218,10 @@ public static class ThumbnailService
 
             return new PhotoPicture(bytes, IsStandIn: false);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or Video.VideoDecodeException or LibraryClosedException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            Log.Warning($"Poster of {photo.Path}: {ex.Message}");
+            // whatever it was, a tile without a poster – never a slot lost or an error out of the grid
+            Log.Warning($"Poster of {photo.Path}: {ex.GetType().Name}: {ex.Message}");
             return null;
         }
         finally

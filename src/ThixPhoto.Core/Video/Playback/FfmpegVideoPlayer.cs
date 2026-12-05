@@ -48,7 +48,9 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
 
     /// <summary>The sound ran out before the picture (a shorter sound track): the wall clock plays on until the next seek.</summary>
     private bool _audioDry;
-    private double? _drySince;
+
+    /// <summary>The time of the frame shown last (the end waits until its duration has passed).</summary>
+    private double _lastShownMs;
     private double _wallBaseMs;
     private double _wallStartSeconds;
     private int _shown;
@@ -172,12 +174,12 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
                 }
             }
         }
-        catch (Exception exception) when (exception is VideoDecodeException or BusinessException or InvalidOperationException or IOException
-                                              or UnauthorizedAccessException or NotSupportedException or DllNotFoundException)
+        catch (Exception exception)
         {
+            // whatever went wrong on this thread ends this player, never the program (an exception that leaves a thread ends the process)
             if (!_stop)
             {
-                Log.Warning($"Video: {exception.Message}");
+                Log.Warning($"Video: {exception.GetType().Name}: {exception.Message}");
                 Error = Facts?.VideoCodec is { } codec ? $"ThixPhoto kann dieses Video nicht abspielen ({CodecName(codec)})." : "ThixPhoto kann dieses Video nicht abspielen.";
                 SetState(PlayerState.Failed);
             }
@@ -334,7 +336,7 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
                     }
                 }
 
-                StateChanged?.Invoke(this, EventArgs.Empty);
+                RaiseStateChanged();
                 break;
             case CommandKind.Mute:
                 _muted = command.A != 0;
@@ -346,7 +348,7 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
                 break;
             case CommandKind.Loop:
                 _loop = command.A != 0;
-                StateChanged?.Invoke(this, EventArgs.Empty);
+                RaiseStateChanged();
                 break;
             case CommandKind.View:
                 _view = (Math.Clamp(command.A, 16, MaxEdge), Math.Clamp(command.B, 16, MaxEdge));
@@ -396,22 +398,16 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
             _audio.Dispose();
             _audio = null;
             NoAudioDevice = true;
-            StateChanged?.Invoke(this, EventArgs.Empty);
+            RaiseStateChanged();
         }
 
-        if (UsesAudioClock && _audio!.QueuedFrames <= 0 && reader.QueuedAudioChunks == 0)
+        if (UsesAudioClock && _audio!.QueuedFrames <= 0 && reader.QueuedAudioChunks == 0 && (_eof || _pending.Count > 0))
         {
-            _drySince ??= _clock.Seconds;
-            if (_clock.Seconds - _drySince > 0.25 || _eof)
-            {
-                _wallBaseMs = ClockMs();
-                _wallStartSeconds = _clock.Seconds;
-                _audioDry = true;
-            }
-        }
-        else
-        {
-            _drySince = null;
+            // the sound ended (the end of its track, a sound shorter than the picture) while the picture goes on: at once on with the wall clock
+            // from where the sound stopped
+            _wallBaseMs = ClockMs();
+            _wallStartSeconds = _clock.Seconds;
+            _audioDry = true;
         }
 
         var now = ClockMs();
@@ -424,24 +420,23 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
                 return;
             }
 
-            StateChanged?.Invoke(this, EventArgs.Empty);
+            RaiseStateChanged();
             _wake.Wait(40);
             return;
         }
 
         if (_pending.Count == 0)
         {
-            if (_eof)
+            // no frame waiting: the last one stays while its duration and the sound play out (the end of the file, or the sound goes on longer)
+            _position = (int)Math.Clamp(Math.Max(_position, Math.Min(now, _lastShownMs + FrameMs)), _range.Start, _range.End);
+            var heard = _audio is { QueuedFrames: > 0, IsLost: false } && UsesAudioClock;
+            if (_eof && !heard && now >= Math.Min(_range.End, _lastShownMs + FrameMs) - 1)
             {
-                if (_audio is { QueuedFrames: > 0 } && !_audio.IsLost)
-                {
-                    _wake.Wait(20);
-                    return;
-                }
-
                 EndOfRange();
+                return;
             }
 
+            _wake.Wait(10);
             return;
         }
 
@@ -454,7 +449,16 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
 
         if (time >= _range.End - 1)
         {
-            EndOfRange();
+            // the next frame is behind the range: the last one stays until the clock reaches the end (the range's sound plays to its end)
+            if (now >= _range.End - 1)
+            {
+                EndOfRange();
+            }
+            else
+            {
+                _wake.Wait(TimeSpan.FromMilliseconds(Math.Clamp(_range.End - now, 1, 10)));
+            }
+
             return;
         }
 
@@ -484,22 +488,38 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
         }
     }
 
-    /// <summary>Decodes ahead: a few frames, and sound for half a second.</summary>
+    /// <summary>
+    /// Decodes ahead: a few frames, and sound for half a second – never more than two seconds of sound waiting (a picture that ended long before its sound
+    /// does not pull the whole rest of the sound into memory).
+    /// </summary>
     private void Refill()
     {
         var reader = _reader!;
-        while (!_eof && !_stop && (_pending.Count < 3 || (_audio is not null && _audio.QueuedFrames < IAudioOutput.Rate / 2 && _pending.Count < 12)))
+        while (!_eof && !_stop)
         {
+            var wantsPicture = reader.HasVideo && _pending.Count < 3;
+            var wantsSound = _audio is not null && _audio.QueuedFrames < IAudioOutput.Rate / 2 && _pending.Count < 12;
+            if ((!wantsPicture && !wantsSound) || _audio?.QueuedFrames > IAudioOutput.Rate * 2)
+            {
+                break;
+            }
+
             if (reader.HasVideo)
             {
-                var frame = reader.NextVideoFrame();
-                if (frame is null)
+                var frame = reader.NextVideoFrame(maxQueuedAudioMs: 1000);
+                if (frame is not null)
+                {
+                    _pending.Enqueue((IntPtr)frame);
+                }
+                else if (reader.AtEnd)
                 {
                     _eof = true;
                 }
                 else
                 {
-                    _pending.Enqueue((IntPtr)frame);
+                    // sound enough for now (the picture is behind it, or has ended)
+                    TakeSound();
+                    break;
                 }
             }
             else if (!reader.ReadAudio())
@@ -508,10 +528,6 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
             }
 
             TakeSound();
-            if (!reader.HasVideo && (_audio is null || _audio.QueuedFrames >= IAudioOutput.Rate / 2))
-            {
-                break;
-            }
         }
 
         TakeSound();
@@ -523,13 +539,16 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
         var reader = _reader!;
         while (reader.TryTakeAudio(out var chunk))
         {
-            if (_audio is null || chunk.EndMs <= _range.Start)
+            if (_audio is null || chunk.EndMs <= _range.Start || chunk.StartMs >= _range.End)
             {
                 continue;
             }
 
+            // the range's sound ends with the range
+            var samples = chunk.EndMs <= _range.End ? chunk.Samples
+                : chunk.Samples[..Math.Min(chunk.Samples.Length, (int)Math.Round((_range.End - chunk.StartMs) * IAudioOutput.Rate / 1000) * 2)];
             _audioBaseMs ??= chunk.StartMs;
-            _audio.Queue(chunk.Samples);
+            _audio.Queue(samples);
         }
     }
 
@@ -558,7 +577,6 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
         _audioStale = false;
         _eof = false;
         _audioDry = false;
-        _drySince = null;
         reader.AudioFloorMs = exact ? ms : double.NegativeInfinity;
         if (ms > 0 || _position > 0 || _shown > 0)
         {
@@ -570,7 +588,7 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
             reader.AudioFloorMs = ms;
             _position = ms;
             _wallBaseMs = ms;
-            StateChanged?.Invoke(this, EventArgs.Empty);
+            RaiseStateChanged();
             return;
         }
 
@@ -709,17 +727,29 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
     private void Present(AVFrame* frame, double time)
     {
         _position = (int)Math.Round(time);
-        if (FrameReady is null || !_poolFree.Wait(100) || !_pool.TryTake(out var target))
+        _lastShownMs = time;
+
+        // read once: the view may unsubscribe between here and the end (its page left while playing)
+        var handler = FrameReady;
+        if (handler is null || !_poolFree.Wait(100))
         {
-            // the view has not given its frames back (it is gone or busy): this one is not shown
+            // nobody looks, or the view has not given its frames back (it is gone or busy): this one is not shown
             _dropped++;
-            StateChanged?.Invoke(this, EventArgs.Empty);
+            RaiseStateChanged();
+            return;
+        }
+
+        if (!_pool.TryTake(out var target))
+        {
+            _poolFree.Release();
+            _dropped++;
             return;
         }
 
         var facts = Facts!;
         var (width, height) = MediaReader.DisplaySize(frame->width, frame->height, facts.SarNum, facts.SarDen);
-        var (viewWidth, viewHeight) = facts.FileQuarters % 2 == 1 ? (_view.Height, _view.Width) : _view;
+        // the view asks for the size of the frame as it comes (unturned): it turns it itself
+        var (viewWidth, viewHeight) = _view;
         var scale = Math.Min(1, Math.Min(viewWidth / (double)width, viewHeight / (double)height));
         scale = Math.Min(scale, MaxEdge / (double)Math.Max(width, height));
         target.Resize(Math.Max(2, (int)Math.Round(width * scale)), Math.Max(2, (int)Math.Round(height * scale)));
@@ -731,7 +761,29 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
         }
 
         _shown++;
-        FrameReady.Invoke(this, target);
+        try
+        {
+            handler.Invoke(this, target);
+        }
+        catch (Exception exception)
+        {
+            // a broken subscriber never ends the player; the frame goes back to the pool
+            target.Release();
+            Log.Warning($"Video: a frame was not taken: {exception.Message}");
+        }
+    }
+
+    /// <summary>Tells the subscribers the state changed; one that throws is logged, never the end of the player.</summary>
+    private void RaiseStateChanged()
+    {
+        try
+        {
+            StateChanged?.Invoke(this, EventArgs.Empty);
+        }
+        catch (Exception exception)
+        {
+            Log.Warning($"Video: a state change was not taken: {exception.Message}");
+        }
     }
 
     private void ReturnFrame(VideoFrame frame)
@@ -751,7 +803,7 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
     private void SetState(PlayerState state)
     {
         _state = state;
-        StateChanged?.Invoke(this, EventArgs.Empty);
+        RaiseStateChanged();
     }
 
     /// <summary>A codec as people know it (<c>H.263</c>, <c>AMR-NB</c>).</summary>

@@ -44,6 +44,11 @@ head -c $(( $(stat -c %s truncated-full.mov) * 6 / 10 )) truncated-full.mov > tr
 rm truncated-full.mov
 # 13 an empty file
 : > empty.mp4
+# 14 MTS whose AC-3 sound changes from 5.1 to 2.0 midway (two transport streams one after the other)
+$F -f lavfi -i testsrc2=s=160x90:r=25:d=1 -f lavfi -i "sine=f=440:sample_rate=48000:d=1" -filter_complex "[1:a]pan=5.1|c0=c0|c1=c0|c2=c0|c3=c0|c4=c0|c5=c0[a]" -map 0:v -map "[a]" -c:v libx264 -preset veryfast -crf 34 -pix_fmt yuv420p -c:a ac3 -b:a 96k -f mpegts a.ts
+$F -f lavfi -i testsrc2=s=160x90:r=25:d=1 -f lavfi -i "sine=f=660:sample_rate=48000:d=1" -map 0:v -map 1:a -c:v libx264 -preset veryfast -crf 34 -pix_fmt yuv420p -c:a ac3 -ac 2 -b:a 64k -output_ts_offset 1 -f mpegts b.ts
+cat a.ts b.ts > ac3-layout-change.mts
+rm a.ts b.ts
 chmod 644 *
 sha256sum $(ls | grep -v make.sh | grep -v SHA256SUMS | grep -v probe.txt) > SHA256SUMS
 for f in *.3gp *.avi *.mov *.mp4 *.wmv *.mts *.webm; do
