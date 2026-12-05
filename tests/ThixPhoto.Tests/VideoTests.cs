@@ -51,8 +51,8 @@ public sealed class VideoTests : IDisposable
         Assert.Contains("zlib-LICENSE", names);
         Assert.Contains("FFmpeg.AutoGen-LICENSE", names);
         Assert.All(VideoLicenses.Texts(), license => Assert.True(license.Text.Length > 200, license.Name));
-        Assert.Equal("video-natives-n9.1-2", VideoLicenses.ReleaseTag);
-        Assert.EndsWith("/releases/tag/video-natives-n9.1-2", VideoLicenses.ReleaseUrl, StringComparison.Ordinal);
+        Assert.Equal("video-natives-n9.1-3", VideoLicenses.ReleaseTag);
+        Assert.EndsWith("/releases/tag/video-natives-n9.1-3", VideoLicenses.ReleaseUrl, StringComparison.Ordinal);
         Assert.Contains("THIXPHOTO_VIDEO_LIBS", VideoLicenses.Notice, StringComparison.Ordinal);
         Assert.Contains("LGPL 2.1", VideoLicenses.Notice, StringComparison.Ordinal);
     }

@@ -193,8 +193,8 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   `VideoSupport` loads them lazily from `THIXPHOTO_VIDEO_LIBS=<folder>`, then `<data>/video-libs/`, then the shipped ones (the single-file
   extraction folder, the program's folder, `runtimes/<rid>/native` beside it) – a person may replace them with a compatible build of their own
   (LGPL; Über says so). The licence texts (`natives/LICENSES`, FFmpeg.AutoGen's MIT in `Resources/Licenses`) are embedded in ThixPhoto.Core and
-  shown under Über with the link to the release (`VideoLicenses`). The build has no 3GP writer (configure calls it `tgp`, the build asked for
-  `3gp`): `VideoRemux` writes a 3GP copy with the QuickTime writer then – add `tgp` to `natives/build.sh` at the next rebuild.
+  shown under Über with the link to the release (`VideoLicenses`). The build has the 3GP writer since video-natives-n9.1-3 (configure calls it `tgp`; n9.1-2 asked for
+  `3gp` and lacked it): `VideoRemux` still falls back to the QuickTime writer when a build has none.
   **Rules:** never ship a third-party build (DevEnvy, Homebrew, pyav-ffmpeg, BtbN): a release requires `"origin": "own"` and `built` at most
   **90 days** old (the release guard of `desktop.yml`; other channels only warn) – rebuild for every FFmpeg point release of the pinned major
   and at least every 90 days. **Never delete a `video-natives-*` release** a shipped version links to (Über links its source there).

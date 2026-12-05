@@ -13,7 +13,7 @@ public static class VideoLicenses
 
     private static readonly Lazy<(string Tag, string Ffmpeg, string OpenAl)> Manifest = new(ReadManifest);
 
-    /// <summary>The tag of the GitHub release the natives come from (<c>video-natives-n9.1-2</c>).</summary>
+    /// <summary>The tag of the GitHub release the natives come from (<c>video-natives-n9.1-3</c>).</summary>
     public static string ReleaseTag => Manifest.Value.Tag;
 
     /// <summary>The release with the libraries, their build script and the unmodified sources it built them from.</summary>
