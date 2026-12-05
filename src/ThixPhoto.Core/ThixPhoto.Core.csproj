@@ -29,6 +29,8 @@
     -->
     <EmbeddedResource Include="Resources/Geo/cities.tsv.gz" LogicalName="ThixPhoto.Core.Resources.Geo.cities.tsv.gz" />
     <EmbeddedResource Include="Resources/Geo/countries.tsv" LogicalName="ThixPhoto.Core.Resources.Geo.countries.tsv" />
+    <!-- The sample video (CLIP0001.3GP of SamplePhotos.Write(withVideo: true), the snapshots, the self test): the same bytes as the fixture h263-amr.3gp. -->
+    <EmbeddedResource Include="Resources/Video/sample.3gp" LogicalName="ThixPhoto.Core.Resources.Video.sample.3gp" />
   </ItemGroup>
 
   <ItemGroup>

@@ -805,6 +805,16 @@ public sealed class DevelopPage : UserControl
         }
 
         var record = CatalogService.Find(photo.Id) ?? photo;
+        if (record.Kind == MediaKind.Video)
+        {
+            // a video of the filmstrip: the video view takes this place (the same list), what was changed here is written
+            if (Ui.MainOf(this) is { } main && IsOwnLibrary)
+            {
+                main.ShowItem(record.Id, _photos, replace: true);
+            }
+
+            return;
+        }
 
         // (MatPhoto is asked for the photo: the index takes its answer, so the record is found again; what the library cannot confirm now comes from the index)
         var reading = await DevelopService.ReadAsync(record.Id);
@@ -2145,55 +2155,4 @@ public sealed class DevelopPage : UserControl
 
     /// <summary>The photo developed (at its full size, or as a preview), with the settings it was developed with.</summary>
     private sealed record DevelopedPicture(Bitmap Bitmap, DevelopSettings Settings);
-
-    /// <summary>A photo in the filmstrip.</summary>
-    private sealed class FilmstripTile : Border
-    {
-        private readonly PhotoRecord _photo;
-        private readonly Image _image = new() { Stretch = Stretch.UniformToFill };
-        private CancellationTokenSource? _loading;
-
-        public FilmstripTile(PhotoRecord photo)
-        {
-            _photo = photo;
-            Width = 64;
-            Height = 64;
-            CornerRadius = new CornerRadius(6);
-            ClipToBounds = true;
-            Child = _image;
-            this.Use(BackgroundProperty, "Mat.Surface2");
-            AutomationProperties.SetName(this, photo.FileName);
-            ToolTip.SetTip(this, photo.FileName);
-        }
-
-        protected override async void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-        {
-            base.OnAttachedToVisualTree(e);
-            _image.Source = PhotoImages.Cached(_photo);
-            if (_image.Source is not null)
-            {
-                return;
-            }
-
-            var loading = _loading = new CancellationTokenSource();
-            try
-            {
-                var bitmap = await PhotoImages.ThumbnailAsync(_photo, loading.Token);
-                if (!loading.IsCancellationRequested)
-                {
-                    _image.Source = bitmap;
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                // scrolled away
-            }
-        }
-
-        protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-        {
-            _loading?.Cancel();
-            base.OnDetachedFromVisualTree(e);
-        }
-    }
 }

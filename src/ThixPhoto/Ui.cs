@@ -56,6 +56,31 @@ internal static class Ui
     public static MatIcon TurnIcon(bool right, double size) =>
         new() { Icon = TurnIconName, Size = size, RenderTransform = right ? null : new ScaleTransform(-1, 1) };
 
+    /// <summary>
+    /// The icons of the video page MatDesktop's sprite does not have (its "volume" is a disk): Lucide/Feather-style strokes on the 24 grid, put among the
+    /// application's resources as <c>MatIcon.&lt;name&gt;</c> the first time one is used – the MatDesktop copy is never edited.
+    /// </summary>
+    private static readonly Dictionary<string, string> VideoIconPaths = new()
+    {
+        ["video-sound"] = "M11 5 L6 9 L2 9 L2 15 L6 15 L11 19 Z M15.54 8.46 A5 5 0 0 1 15.54 15.54 M19.07 4.93 A10 10 0 0 1 19.07 19.07",
+        ["video-mute"] = "M11 5 L6 9 L2 9 L2 15 L6 15 L11 19 Z M23 9 L17 15 M17 9 L23 15",
+        ["video-loop"] = "M17 1 L21 5 L17 9 M3 11 L3 9 A4 4 0 0 1 7 5 L21 5 M7 23 L3 19 L7 15 M21 13 L21 15 A4 4 0 0 1 17 19 L3 19",
+        ["video-fullscreen"] = "M8 3 L5 3 A2 2 0 0 0 3 5 L3 8 M21 8 L21 5 A2 2 0 0 0 19 3 L16 3 M3 16 L3 19 A2 2 0 0 0 5 21 L8 21 M16 21 L19 21 A2 2 0 0 0 21 19 L21 16",
+        ["video-frame-back"] = "M19 20 L9 12 L19 4 Z M5 19 L5 5",
+        ["video-frame-forward"] = "M5 4 L15 12 L5 20 Z M19 5 L19 19",
+    };
+
+    /// <summary>An icon of the video page (<see cref="VideoIconPaths"/>).</summary>
+    public static MatIcon VideoIcon(string name, double size = 18)
+    {
+        if (Application.Current is { } app && !app.Resources.ContainsKey("MatIcon." + name) && VideoIconPaths.TryGetValue(name, out var path))
+        {
+            app.Resources["MatIcon." + name] = Geometry.Parse(path);
+        }
+
+        return new MatIcon { Icon = name, Size = size };
+    }
+
     /// <summary>Ctrl on Windows, Cmd on macOS: the modifier of the app's own shortcuts.</summary>
     public static KeyModifiersName CommandKey => OperatingSystem.IsMacOS() ? new("⌘", Avalonia.Input.KeyModifiers.Meta) : new("Strg", Avalonia.Input.KeyModifiers.Control);
 

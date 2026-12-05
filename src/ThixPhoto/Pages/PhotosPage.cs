@@ -427,7 +427,7 @@ public sealed class PhotosPage : UserControl
         var count = _grid.SelectedIds.Count;
         var canWrite = LibraryService.CanWrite;
         _selectionText.Text = _grid.Photos.Count == 0 ? "" : count == 0 ? $"{Formats.Count(_grid.Photos.Count)} Fotos" : $"{Formats.Count(count)} von {Formats.Count(_grid.Photos.Count)} ausgewählt";
-        _develop.IsEnabled = _grid.Current is { Kind: MediaKind.Photo };
+        _develop.IsEnabled = _grid.Current is not null;
         _export.IsEnabled = count > 0;
         _describe.IsVisible = AiService.CanDescribe || _describing is not null;
         _describe.IsEnabled = _describing is not null || (count > 0 && canWrite);
@@ -436,16 +436,8 @@ public sealed class PhotosPage : UserControl
         _panel.Show(_grid.SelectedPhotos, _grid.Current);
     }
 
-    private void OpenDevelop(PhotoRecord photo)
-    {
-        if (photo.Kind != MediaKind.Photo)
-        {
-            ShowMessage("Videos werden nicht entwickelt – öffne sie mit dem Player des Systems.", InfoSeverity.Info);
-            return;
-        }
-
-        Ui.MainOf(this)?.ShowDevelop(photo.Id, [.. _grid.Photos.Where(each => each.Kind == MediaKind.Photo)]);
-    }
+    /// <summary>A photo opens in the photo view, a video in the video view (it says there when this computer cannot play it); both step through every item.</summary>
+    private void OpenDevelop(PhotoRecord photo) => Ui.MainOf(this)?.ShowDevelop(photo.Id, [.. _grid.Photos]);
 
     // ---------------------------------------------------------------------------------------------------------------- actions
 

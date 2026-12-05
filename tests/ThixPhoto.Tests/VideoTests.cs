@@ -70,6 +70,11 @@ public sealed class VideoTests : IDisposable
             Assert.Equal(hash, Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(VideoFixtures.Path(name)))));
             Assert.True(new FileInfo(VideoFixtures.Path(name)).Length <= 300 * 1024, name);
         }
+
+        // the sample video of the app is the fixture h263-amr.3gp
+        var sample = Path.Combine(_data.Folder, "sample", ThixPhoto.Core.Business.SamplePhotos.VideoName);
+        ThixPhoto.Core.Business.SamplePhotos.WriteVideo(sample);
+        Assert.Equal(File.ReadAllBytes(VideoFixtures.Path("h263-amr.3gp")), File.ReadAllBytes(sample));
     }
 
     // ---- loading -----------------------------------------------------------------------------------------------------

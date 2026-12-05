@@ -47,7 +47,7 @@ internal static class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-albums", "main-album-form", "main-people", "main-person", "main-collections", "main-collection-form",
+        "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-video", "main-albums", "main-album-form", "main-people", "main-person", "main-collections", "main-collection-form",
         "main-import", "main-import-review", "main-libraries", "main-library-form", "main-library-connection", "main-presets", "main-presets-export", "main-preset-form",
         "main-export-preset-form", "main-trash",
         .. SettingsTabs.Select(tab => $"main-settings-{tab}"),
@@ -200,6 +200,47 @@ internal static class Snapshot
         window.Close();
     }
 
+    /// <summary>
+    /// The video view: the sample video of the hike paused on its first frame, the transport bar, the facts – drawn by the engine (without a sound device); a
+    /// computer without the video libraries skips it.
+    /// </summary>
+    private static void RenderVideo(MainWindow window, string folder, string theme, SnapshotReport report)
+    {
+        if (!VideoService.IsAvailable)
+        {
+            report.Skipped.Add(($"main-video-{theme}.png", $"no video engine here ({VideoService.UnavailableReason}); THIXPHOTO_VIDEO_LIBS=<folder>"));
+            return;
+        }
+
+        VideoService.PlayerFactory = photo =>
+        {
+            var file = Path.Combine(AppPaths.DataDirectory, "Familienfotos", photo.Path.Replace('/', Path.DirectorySeparatorChar));
+            return new Core.Video.Playback.FfmpegVideoPlayer(() => Core.Video.VideoInput.FromFile(file), photo.VideoEdit,
+                audio: () => new Core.Video.Playback.NullAudioOutput(Core.Video.Playback.WallClock.Instance, hasDevice: true));
+        };
+        try
+        {
+            window.ShowPhotos(PhotoScope.All);
+            Settle(window, waitLonger: true);
+            var video = window.PhotosPage.Grid.Photos.First(photo => photo.Kind == MediaKind.Video);
+            window.ShowDevelop(video.Id, window.PhotosPage.Grid.Photos);
+            Wait(window.VideoPage.Opening);
+            for (var round = 0; round < 100 && !(window.VideoPage.View.ShowsFrame && window.VideoPage.Player?.State == Core.Video.Playback.PlayerState.Ready); round++)
+            {
+                Settle(window);
+            }
+
+            Settle(window, waitLonger: true);
+            Save(window, folder, $"main-video-{theme}.png", report);
+            window.GoBack();
+            Settle(window);
+        }
+        finally
+        {
+            VideoService.PlayerFactory = null;
+        }
+    }
+
     /// <summary>The sample library "Familienfotos" (opened, read, its thumbnails made), two collections and two libraries that stay closed.</summary>
     private static void CreateSamples()
     {
@@ -208,7 +249,7 @@ internal static class Snapshot
         // the local AI as it is usually set up: Ollama with a model that sees pictures and one for the search by meaning
         AiService.Save(new AiSettings { IsEnabled = true, VisionModel = "gemma3:12b", EmbeddingModel = "embeddinggemma", DescribesImports = true });
         var folder = Path.Combine(AppPaths.DataDirectory, "Familienfotos");
-        SamplePhotos.Write(folder, withPeople: true);
+        SamplePhotos.Write(folder, withPeople: true, withVideo: true);
         Wait(SamplePhotos.CreateLibraryAsync(folder, "Familienfotos"));
         Wait(FaceService.WaitForBackgroundAsync());
         LibraryService.Save(new LibraryInput { Name = "Archiv auf der NAS", Kind = LibraryKind.NetworkShare, ShareAddress = @"\\nas\fotos\Archiv", UserName = "anna" });
@@ -331,6 +372,7 @@ internal static class Snapshot
         Save(window, folder, $"main-viewer-{theme}.png", report);
         develop.ShowPanels(panel: true, filmstrip: true);
         Settle(window);
+        RenderVideo(window, folder, theme, report);
 
         window.ShowAlbums();
         Settle(window);

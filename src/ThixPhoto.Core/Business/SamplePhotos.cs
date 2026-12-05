@@ -39,9 +39,16 @@ public static class SamplePhotos
     /// <summary>
     /// Writes the sample library into <paramref name="folder"/> (which may exist; the photos there are replaced). <paramref name="withPeople"/>: drawn people on the
     /// photos of the wedding, Christmas and Lisbon, named in their sidecars as MWG face regions (Lena, Tom, Oma Hilde) – the snapshots of the pages Personen.
+    /// <paramref name="withVideo"/>: <see cref="VideoName"/> (3 s of H.263 + AMR, synthetic) in the hike in the Harz – the snapshots of the video view and the
+    /// UI tests of videos; the other tests count 17 photos.
     /// </summary>
-    public static void Write(string folder, int width = 1500, bool withPeople = false)
+    public static void Write(string folder, int width = 1500, bool withPeople = false, bool withVideo = false)
     {
+        if (withVideo)
+        {
+            WriteVideo(Path.Combine(folder, VideoAlbum.Replace('/', Path.DirectorySeparatorChar), VideoName));
+        }
+
         Directory.CreateDirectory(folder);
         for (var index = 0; index < Scenes.Length; index++)
         {
@@ -65,6 +72,24 @@ public static class SamplePhotos
         }
 
         Directory.CreateDirectory(Path.Combine(folder, "2026", "2026.06.01 Neues Album"));
+    }
+
+    /// <summary>The sample video's album and name.</summary>
+    public const string VideoAlbum = "2025/2025.05.03 Wanderung im Harz";
+
+    public const string VideoName = "CLIP0001.3GP";
+
+    /// <summary>The sample video (a copy of the shared fixture h263-amr.3gp) written to <paramref name="path"/>, dated in the hike.</summary>
+    public static void WriteVideo(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using (var resource = typeof(SamplePhotos).Assembly.GetManifestResourceStream("ThixPhoto.Core.Resources.Video.sample.3gp")!)
+        using (var file = File.Create(path))
+        {
+            resource.CopyTo(file);
+        }
+
+        File.SetLastWriteTime(path, new DateTime(2025, 5, 3, 12, 5, 0));
     }
 
     /// <summary>Creates (or opens) a library "Beispielfotos" on the samples in <paramref name="folder"/> and opens it with a full scan.</summary>

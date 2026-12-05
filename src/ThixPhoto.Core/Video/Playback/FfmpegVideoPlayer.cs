@@ -22,6 +22,7 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
     private readonly VideoEdit _edit;
     private readonly IPlaybackClock _clock;
     private readonly Func<IAudioOutput?> _audioFactory;
+    private readonly Func<IDisposable>? _guard;
     private readonly ConcurrentQueue<Command> _commands = new();
     private readonly SemaphoreSlim _wake = new(0);
     private readonly ConcurrentBag<VideoFrame> _pool = [];
@@ -58,8 +59,10 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
     /// <param name="edit">The edit: its range is played, and its sound is left out when it removes it.</param>
     /// <param name="clock">The wall clock (tests: <see cref="ManualClock"/>).</param>
     /// <param name="audio">Makes the sound output on the player's thread (null or an exception: none – the wall clock plays).</param>
-    public FfmpegVideoPlayer(Func<VideoInput> open, VideoEdit edit, IPlaybackClock? clock = null, Func<IAudioOutput?>? audio = null)
+    /// <param name="guard">Held while the video is opened (the crash guard).</param>
+    public FfmpegVideoPlayer(Func<VideoInput> open, VideoEdit edit, IPlaybackClock? clock = null, Func<IAudioOutput?>? audio = null, Func<IDisposable>? guard = null)
     {
+        _guard = guard;
         _open = open;
         _edit = edit;
         _clock = clock ?? WallClock.Instance;
@@ -145,7 +148,11 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
     {
         try
         {
-            OpenOnThread();
+            using (_guard?.Invoke())
+            {
+                OpenOnThread();
+            }
+
             while (!_stop)
             {
                 RunCommands();

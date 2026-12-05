@@ -13,3 +13,6 @@ Dockerfile text eol=lf
 # The shared video fixtures: the same bytes in MatPhoto (SHA256SUMS)
 tests/ThixPhoto.Tests/Fixtures/Video/** binary
 tests/ThixPhoto.Tests/Fixtures/Video/*.sh text eol=lf
+
+# the sample video (a copy of the fixture h263-amr.3gp)
+src/ThixPhoto.Core/Resources/Video/* binary

@@ -27,6 +27,7 @@ public partial class MainWindow : MatWindow
 {
     private readonly PhotosPage _photos = new();
     private readonly Lazy<DevelopPage> _develop = new(() => new DevelopPage());
+    private readonly Lazy<VideoPage> _video = new(() => new VideoPage());
     private readonly Lazy<AlbumsPage> _albums = new(() => new AlbumsPage());
     private readonly Lazy<AlbumForm> _albumForm = new(() => new AlbumForm());
     private readonly Lazy<PeoplePage> _people = new(() => new PeoplePage());
@@ -155,6 +156,8 @@ public partial class MainWindow : MatWindow
 
     public DevelopPage DevelopPage => _develop.Value;
 
+    public VideoPage VideoPage => _video.Value;
+
     /// <summary>The photo view, if it was ever shown, still writes a change (the end of a UI test waits for it before the library closes).</summary>
     internal bool IsSavingForTests => _develop.IsValueCreated && _develop.Value.IsSaving;
 
@@ -230,10 +233,20 @@ public partial class MainWindow : MatWindow
             await _develop.Value.LeaveAsync();
         }
 
+        if (changes && _video.IsValueCreated)
+        {
+            _video.Value.Leave();
+        }
+
         await LibraryService.OpenAsync(id);
         if (changes && _develop.IsValueCreated)
         {
             LeavePhotoView(_develop.Value);
+        }
+
+        if (changes && _video.IsValueCreated)
+        {
+            LeavePhotoView(_video.Value);
         }
 
         return changes;
@@ -330,11 +343,34 @@ public partial class MainWindow : MatWindow
 
     // ---------------------------------------------------------------------------------------------------------------- pages on top
 
-    /// <summary>The develop view of a photo; the filmstrip shows <paramref name="photos"/>.</summary>
-    public void ShowDevelop(long photoId, IReadOnlyList<PhotoRecord> photos)
+    /// <summary>The develop view of a photo – or the video view of a video; the filmstrip shows <paramref name="photos"/> (photos and videos).</summary>
+    public void ShowDevelop(long photoId, IReadOnlyList<PhotoRecord> photos) => ShowItem(photoId, photos, replace: false);
+
+    /// <summary>
+    /// The view of an item of a list: a photo in the photo view, a video in the video view. <paramref name="replace"/>: stepping from one view into the other
+    /// replaces it (going back leads where the view was opened from).
+    /// </summary>
+    public void ShowItem(long id, IReadOnlyList<PhotoRecord> items, bool replace)
     {
-        Push(_develop.Value);
-        _develop.Value.Load(photoId, photos);
+        var item = items.FirstOrDefault(each => each.Id == id) ?? CatalogService.Find(id);
+        Control page = item?.Kind == MediaKind.Video ? _video.Value : _develop.Value;
+        if (replace && PageHost.Content is Pages.DevelopPage or Pages.VideoPage)
+        {
+            PageHost.Content = page;
+        }
+        else
+        {
+            Push(page);
+        }
+
+        if (page is Pages.VideoPage video)
+        {
+            video.Load(id, items);
+        }
+        else
+        {
+            _develop.Value.Load(id, items);
+        }
     }
 
     /// <summary>The form of an album (<paramref name="path"/>), or of a new one – at "Oberste Ebene" or inside <paramref name="parent"/>.</summary>
@@ -455,8 +491,8 @@ public partial class MainWindow : MatWindow
         }
     }
 
-    /// <summary>The photo view of a library that is no longer open goes: shown, the grid takes its place; under a form, going back leads past it.</summary>
-    private void LeavePhotoView(DevelopPage develop)
+    /// <summary>The photo or video view of a library that is no longer open goes: shown, the grid takes its place; under a form, going back leads past it.</summary>
+    private void LeavePhotoView(Control develop)
     {
         if (PageHost.Content == develop)
         {
@@ -640,6 +676,9 @@ public partial class MainWindow : MatWindow
             case DevelopPage develop:
                 develop.ShowMessage(message, severity);
                 break;
+            case VideoPage video:
+                video.ShowMessage(message, severity);
+                break;
             case SettingsPage settings:
                 settings.ShowMessage(message, severity);
                 break;
@@ -705,7 +744,7 @@ public partial class MainWindow : MatWindow
                 e.Handled = true;
                 _ = RescanAsync();
                 break;
-            case Key.Escape when OwnedWindows.Count == 0 && PageHost.Content is not Pages.DevelopPage { IsCropping: true }
+            case Key.Escape when OwnedWindows.Count == 0 && PageHost.Content is not Pages.DevelopPage { IsCropping: true } and not Pages.VideoPage { IsFullScreen: true }
                                  && (_history.Count > 0 || PageHost.Content is not Pages.PhotosPage):
                 e.Handled = true;
                 GoBack();
@@ -791,7 +830,7 @@ public partial class MainWindow : MatWindow
             item.Click += async (_, _) =>
             {
                 // the library that is open already keeps the photo view as it is
-                if (await OpenLibraryAsync(id) || PageHost.Content is not Pages.DevelopPage)
+                if (await OpenLibraryAsync(id) || PageHost.Content is not (Pages.DevelopPage or Pages.VideoPage))
                 {
                     ShowPhotos(PhotoScope.All);
                 }

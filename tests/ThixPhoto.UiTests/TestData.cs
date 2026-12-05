@@ -68,6 +68,8 @@ internal sealed class TestData : IDisposable
         Pages.DevelopPage.DevelopForTests = null;
         Pages.DevelopPage.DevelopFullForTests = null;
         Pages.PhotosPage.ReadDevelopForTests = null;
+        VideoService.PlayerFactory = null;
+        VideoService.AvailableForTests = null;
         Core.Sources.MatPhotoClient.HandlerFactory = () => null;
         ThumbnailService.ClearMemory();
         Controls.PhotoImages.Clear();
@@ -99,11 +101,14 @@ internal sealed class TestData : IDisposable
     /// <summary>What the folder dialog answers (null: cancelled).</summary>
     public string? PickedFolder { get; set; }
 
-    /// <summary>The sample photos as the open library "Familienfotos" (<paramref name="withPeople"/>: Lena, Tom and Oma Hilde named in the sidecars).</summary>
-    public async Task<string> OpenSamplesAsync(bool withPeople = false)
+    /// <summary>
+    /// The sample photos as the open library "Familienfotos" (<paramref name="withPeople"/>: Lena, Tom and Oma Hilde named in the sidecars; <paramref name="withVideo"/>:
+    /// the sample video CLIP0001.3GP in the hike).
+    /// </summary>
+    public async Task<string> OpenSamplesAsync(bool withPeople = false, bool withVideo = false)
     {
         var folder = Path.Combine(Folder, "Familienfotos");
-        SamplePhotos.Write(folder, 480, withPeople);
+        SamplePhotos.Write(folder, 480, withPeople, withVideo);
         var library = LibraryService.Save(new LibraryInput { Name = "Familienfotos", Kind = LibraryKind.Folder, FolderPath = folder });
         await LibraryService.OpenAsync(library.Id);
         await LibraryService.ScanAsync();
@@ -165,10 +170,10 @@ internal sealed class TestData : IDisposable
         }
 
         var unfinished = new List<Exception>();
-        if (!WaitForWork(() => SlotsBack() && !Windows.OfType<MainWindow>().Any(window => window.IsSavingForTests)))
+        if (!WaitForWork(() => SlotsBack() && !Windows.OfType<MainWindow>().Any(window => window.IsSavingForTests) && Controls.VideoController.OpenForTests == 0))
         {
             var lost = SlotsBack() ? 0 : LoseSlots();
-            unfinished.Add(new TimeoutException($"The work the windows of the test started still ran {WorkLimit.TotalSeconds:0} s after it (slots of the previews not back: {lost})"));
+            unfinished.Add(new TimeoutException($"The work the windows of the test started still ran {WorkLimit.TotalSeconds:0} s after it (slots of the previews not back: {lost}, players open: {Controls.VideoController.OpenForTests})"));
         }
 
         Windows.Clear();
@@ -183,6 +188,8 @@ internal sealed class TestData : IDisposable
         Pages.DevelopPage.DevelopForTests = null;
         Pages.DevelopPage.DevelopFullForTests = null;
         Pages.PhotosPage.ReadDevelopForTests = null;
+        VideoService.PlayerFactory = null;
+        VideoService.AvailableForTests = null;
         CloudSyncService.Stop();
         Database.Close();
         ThumbnailService.ClearMemory();

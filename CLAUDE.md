@@ -79,7 +79,8 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     sound's clock, the range and its end, the loop, frame steps also with VFR, a seek while playing and a keyframe seek while dragging, fifty openings and
     stops, a stop from its own event, a stop while a read hangs, no sound device, sound only, OpenAL through its `null` driver – `ALSOFT_DRIVERS=null`);
     `VideoSyncReport` only with `THIXPHOTO_VIDEO_SYNC=<folder>` and alone (OpenAL's `wave` driver records what is played; the report compares the
-    flash frames of `h263-amr.3gp` handed to the view with its beeps – run it after changing the player; `THIXPHOTO_VIDEO_SAMPLE=<file>` plays one more). The **shared video fixtures** are in `tests/ThixPhoto.Tests/Fixtures/Video` with
+    flash frames of `h263-amr.3gp` handed to the view with its beeps – run it after changing the player; `THIXPHOTO_VIDEO_SAMPLE=<file>` plays one more; `THIXPHOTO_VIDEO_DEVICE=<file>` plays a file through this computer's real sound device and
+    writes `<file>.device-report.txt`). The **shared video fixtures** are in `tests/ThixPhoto.Tests/Fixtures/Video` with
     `SHA256SUMS` (synthetic, made by its `make.sh` in a throwaway `linuxserver/ffmpeg` container on ve-docker-2 – never Docker Desktop here;
     MatPhoto copies the same bytes; never commit real videos). No internet, no accounts.
   - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
@@ -107,18 +108,22 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     until MatPhoto read it; the same while MatPhoto cannot be reached)),
     every page light/dark); `PeopleWindowTests`: the people of the sidecars as cards (named first, the most photos first), a person renamed into
     the XMP files, a face ticked and "Nicht diese Person", the grid with the person filter and back to the person, a name another person has joining
-    them.
+    them; `VideoWindowTests` (`FakeVideoPlayer` through `VideoService.PlayerFactory`, never a sound device): the tile's length, Enter opening the video
+    view, the keys and the transport bar, stepping photo → video → photo in one list (the view replaced, going back to the grid), full screen and Esc,
+    a library switch stopping the player, a video that cannot be played and no engine ("Mit dem Player des Systems öffnen"), no sound device and a
+    turned file, light/dark; with `[VideoFact]` the real engine: the poster in the grid and the real player with a `ManualClock` drawing into the view.
   `THIXPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
   changing the engine or a look.
   Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`; after a test the token store stays in memory and
   `AppPaths` points to a folder of the tests, never back to the real one, so work that ends late writes nothing real). `SamplePhotos` (Core) draws 17 photos in five
-  albums with EXIF (dates, cameras, places) and marks/developments: tests, self test and snapshots use it.
+  albums with EXIF (dates, cameras, places) and marks/developments: tests, self test and snapshots use it; `withVideo: true` adds `CLIP0001.3GP`
+  (the embedded `Resources/Video/sample.3gp`, the same bytes as the fixture `h263-amr.3gp`) to the hike (snapshots, video UI tests).
   **The end of a UI test** (Avalonia.Headless gives every test a dispatcher of its own and shuts it down after it): `TestApp` clears the
   thread's synchronization context before each test (Avalonia kept the one of a test whose end went wrong, and every await of the next test
   went to that dead dispatcher – the hours-long hangs on the macOS runner) and collects every error on the dispatcher instead of letting it
   out (thrown during the shutdown, it stopped it halfway). `TestData` closes the windows `WindowAsync` showed – also after a failed test –,
   waits (running the dispatcher, at most 30 s) until their saves and the previews being made have ended (`MainWindow.IsSavingForTests`,
-  `ThumbnailService.FreeSlots`) before the library closes, fails the test with what the dispatcher collected, and fails the next test when work of
+  `ThumbnailService.FreeSlots` – the posters' slots too –, `VideoController.OpenForTests == 0`: every player stopped) before the library closes, fails the test with what the dispatcher collected, and fails the next test when work of
   the one before broke after it or a preview slot was lost (once: the tests after it count without that slot). `LibraryClosedException` is not an error there, as in the app. A test waits for the
   end of what it started (e.g. the library form: the grid back, not only `LibraryService.Current`) before it closes the window.
   **CI:** the test steps stop a test that hangs after 10 minutes (`--blame-hang-timeout`, a full dump) and the step after 30;
@@ -126,9 +131,12 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   and Avalonia's dispatchers into the log.
 - **Snapshots:** `dotnet run --project src/ThixPhoto -- --snapshot docs/images` draws every window headless (light, dark) from the
   sample library "Familienfotos" (+ a NAS and a MatPhoto library that stay closed, two collections) with pinned clock 12.11.2026 14:32,
-  version 1.0.0, computer ANNA-PC (the samples with drawn people named in their sidecars: `SamplePhotos.Write(withPeople: true)`): `setup-*`,
+  version 1.0.0, computer ANNA-PC (the samples with drawn people named in their sidecars and the sample video: `SamplePhotos.Write(withPeople: true,
+  withVideo: true)`): `setup-*`,
   `main-{photos,album,favorites,develop,albums,album-form,people,person,collections,collection-form,import,
-  import-review,libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`,
+  import-review,libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,video,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`
+  (`main-video`: the sample video paused on its first frame, drawn by the engine without a sound device – skipped without the natives, so run the
+  snapshots with `THIXPHOTO_VIDEO_LIBS`),
   `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`).
 - `ThixPhoto.exe --self-test <report>` checks the published (trimmed) program (JSON, SQLite, Skia, Magick, EXIF, XMP, develop,
   export, ONNX Runtime and a name of an MWG region becoming a person, token store, shortcuts, every window); CI runs it after every Windows publish.
@@ -280,7 +288,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        for the photo first, so "Entwicklung kopieren" and the photo view never start from a reading the server replaced;
                        GetToCopyAsync for the copy: a BusinessException while MatPhoto is offline or answers `developRead` false; ReadAsync for
                        the photo view: DevelopReading with a Doubt when the library cannot confirm it – the index stands in, no preset of it),
-                       ThumbnailService.TrimThumbnails (after a scan: this computer's thumbnail cache loses what no photo shows any more; the
+                       VideoService (PosterAsync for the tiles; CreatePlayerAsync – the player reading where the library has the video, in the
+                       crash guard while it opens; StripAsync – the seek strip, kept in libraries/<id>/strips; SystemPlayerFileAsync; Retry;
+                       PlayerFactory/AvailableForTests for the UI tests and the snapshots), ThumbnailService.TrimThumbnails (after a scan: this computer's thumbnail cache loses what no photo shows any more; the
                        library's own cache on a share is never trimmed; the poster of a video of a folder library (VideoService.PosterAsync: the
                        frame of the poster rule, the turn and mirror of the development, the facts into the index; a broken file is kept as
                        failed until it changes, one that crashed ThixPhoto twice or the engine missing gives no poster) is made before the
@@ -314,7 +324,16 @@ src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, t
                        group with its thumbnail strip, places, date, name, "Wohin"; "Neue Alben in"; duplicates and unreadable files folded), TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
                        rows; a video's tile: its poster, its length where "RAW" goes, the play icon while it has no poster), PhotoSidebar (albums dragged onto albums: AlbumPathFormat, CanMoveAlbum, CanDragAlbum, AlbumDropped), PageFrame, EntryList (ChosenKey: the row chosen on screen – one a search hid stays unchosen; an entry that left the list itself stays chosen until AlbumsPage.FollowAlbum/Choose names its new key after a move), DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
                        that open and close), PhotoStage (fit/zoom/pan, before | after divider), CropOverlay (the crop frame on the
-                       photo), LookGallery, MarkEditors, PhotoImages, …). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to
+                       photo), LookGallery, MarkEditors, PhotoImages, VideoView (the poster upright, then the player's frames turned by the file's
+                       and the person's quarters, mirrored after the turn, in two WriteableBitmaps taking turns), VideoController (the player of
+                       the page: its events posted to the UI with only the newest frame and one change waiting, never invoked; Close stops it on
+                       the thread pool), VideoTransport (Abspielen/Pause, the time, the Zeitleiste with a frame of the strip while hovering,
+                       Einzelbild zurück/vor, Schleife, Lautstärke, Ton aus/an, Vollbild), FilmstripTile (photos and videos with a play badge),
+                       …). VideoPage is the video view (MainWindow.ShowItem routes by kind: a video there, a photo in the photo view; stepping
+                       from one into the other replaces the view in the same list; the poster at once, the first frame of the range, keys Space/K,
+                       J/L, , ., Home/End, M, ← →, F, F11 or a double click Vollbild – Esc ends it first –, the marks; no engine, a video it cannot
+                       read or one that crashed ThixPhoto: the message with "Mit dem Player des Systems öffnen" / "Erneut versuchen"; no sound
+                       device: a note; a sound without a picture: "Nur Ton"). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to
                        its library id and to a version that changes in the same step as the photo – develops, marks and answers of the assistant
                        compare it; its saves run one at a time, each from what was written last, and what one brings back counts only for its
                        photo; a switch of the library through the window takes the view away, choosing the open one changes nothing; cropping is modal and keeps frame and
@@ -332,7 +351,7 @@ docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what Mat
 
 ## Rules
 
-- **Video engine:** every FFmpeg/OpenAL call runs on a thread ThixPhoto owns (the player's thread, a VideoWork thread), never on the UI thread and
+- **Video engine:** UI tests never open a sound device (`NullAudioOutput`, `FakeVideoPlayer`); every FFmpeg/OpenAL call runs on a thread ThixPhoto owns (the player's thread, a VideoWork thread), never on the UI thread and
   never in a callback the UI waits for; whatever native an engine object allocates is freed by the thread that uses it (a thread given up on leaks,
   it never frees under another one). Change the video format and the poster rule together with MatPhoto, like `DevelopEngine`.
 - **The files are the truth.** The index (`CatalogStore`) is a cache per computer; never put a database on the share. Every write to a

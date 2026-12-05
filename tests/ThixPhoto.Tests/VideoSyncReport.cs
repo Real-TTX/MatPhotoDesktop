@@ -60,6 +60,26 @@ public sealed class VideoSyncReport
         Assert.All(offsets, offset => Assert.InRange(offset, -80, 80));
     }
 
+    /// <summary>
+    /// The real sound device of this computer – only with <c>THIXPHOTO_VIDEO_DEVICE=&lt;video file&gt;</c> and alone: the player plays the file through OpenAL's
+    /// default device by the real clock; the report says which device, whether the sound's clock ran (what the device took) and the picture's drift.
+    /// </summary>
+    [VideoFact]
+    public async Task The_sound_device_of_this_computer_plays_a_video()
+    {
+        if (Environment.GetEnvironmentVariable("THIXPHOTO_VIDEO_DEVICE") is not { Length: > 0 } file)
+        {
+            return;
+        }
+
+        Environment.SetEnvironmentVariable("ALSOFT_DRIVERS", null);
+        var report = new StringBuilder();
+        var started = Stopwatch.GetTimestamp();
+        await PlayAsync(file, report);
+        report.AppendLine(CultureInfo.InvariantCulture, $"device \"{OpenAl.DeviceName}\", problem {OpenAlAudioOutput.Problem ?? "none"}, wall {Stopwatch.GetElapsedTime(started).TotalSeconds:0.00} s");
+        await File.WriteAllTextAsync(Path.ChangeExtension(file, ".device-report.txt"), report.ToString());
+    }
+
     private static double Ms(long timestamp) => timestamp * 1000.0 / Stopwatch.Frequency;
 
     private static async Task<List<(double Wall, int Media)>> PlayAsync(string file, StringBuilder report)
