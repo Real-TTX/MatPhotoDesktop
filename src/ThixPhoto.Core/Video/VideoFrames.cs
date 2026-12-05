@@ -207,6 +207,12 @@ public static unsafe class VideoFrames
             reader.SeekTo(ms);
         }
 
+        return DecodeTo(reader, ms, exact);
+    }
+
+    /// <summary>After a seek: the first frame at <c>ms − 1</c> or later (exact) or the next one; the last frame when the time is behind it.</summary>
+    internal static AVFrame* DecodeTo(MediaReader reader, double ms, bool exact)
+    {
         AVFrame* last = null;
         while (reader.NextVideoFrame() is var frame && frame is not null)
         {

@@ -75,7 +75,11 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     a phone's SAR, the turn of the sidecar, the poster key (turn, mirror, range, poster – never the sound or the length), Lightroom's values on a
     video not "bearbeitet", a poster of this computer's cache surviving the trimming and a second computer using the shared one without reading the
     video, a broken file and a voice memo, a video that crashed ThixPhoto twice, thirty videos that hang never taking a photo's slot and giving their
-    own back, an index set back to schema 5 by an older ThixPhoto). The **shared video fixtures** are in `tests/ThixPhoto.Tests/Fixtures/Video` with
+    own back, an index set back to schema 5 by an older ThixPhoto), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`: frames in order by the
+    sound's clock, the range and its end, the loop, frame steps also with VFR, a seek while playing and a keyframe seek while dragging, fifty openings and
+    stops, a stop from its own event, a stop while a read hangs, no sound device, sound only, OpenAL through its `null` driver – `ALSOFT_DRIVERS=null`);
+    `VideoSyncReport` only with `THIXPHOTO_VIDEO_SYNC=<folder>` and alone (OpenAL's `wave` driver records what is played; the report compares the
+    flash frames of `h263-amr.3gp` handed to the view with its beeps – run it after changing the player; `THIXPHOTO_VIDEO_SAMPLE=<file>` plays one more). The **shared video fixtures** are in `tests/ThixPhoto.Tests/Fixtures/Video` with
     `SHA256SUMS` (synthetic, made by its `make.sh` in a throwaway `linuxserver/ffmpeg` container on ve-docker-2 – never Docker Desktop here;
     MatPhoto copies the same bytes; never commit real videos). No internet, no accounts.
   - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
@@ -183,7 +187,16 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        Strip: 60 frames in a sheet of ten columns, exact up to 5 min), VideoWork (a decode on a thread of its own with a
                        watchdog: after the deadline the input is abandoned and the caller goes on; the thread frees its natives itself),
                        VideoCrashGuard (`<data>/video-guard.txt` rewritten from memory while a video is decoded, deleted at a clean end; a
-                       file left over counts its videos once, two counts = crashed: not decoded by itself again)
+                       file left over counts its videos once, two counts = crashed: not decoded by itself again),
+                       Playback/ (IVideoPlayer – commands return at once, events come on the player's thread –; FfmpegVideoPlayer, the ffplay
+                       model: ONE thread demuxes, decodes and presents, the sound's played time is the master clock (OpenAL's
+                       AL_SOFT_source_latency taken off), the wall clock (IPlaybackClock: WallClock, ManualClock) stands in without sound, a frame
+                       1.5 frames late is dropped, seeks while dragging go to keyframes and only the latest counts, frame steps (back: the last
+                       frame before, from the keyframe before it), the range and the loop; it makes and frees every native object on its thread –
+                       StopAsync only asks and waits 2 s, a thread that hangs is given up and frees nothing under anyone; VideoFrame: a pool of
+                       four BGRA frames the view gives back; IAudioOutput: OpenAlAudioOutput (OpenAL Soft by NativeLibrary from VideoSupport's
+                       folder, ONE device for the app, four buffers of 100 ms, ALC_EXT_disconnect → the wall clock) and NullAudioOutput (plays by
+                       a clock: tests, no device); FakeVideoPlayer for the UI tests and the snapshots)
   Faces/               FaceEngine (the port of MatPhoto's: YuNet 640 × 640 + five points, the face onto the ArcFace template 112 × 112, SFace
                        128 numbers of length 1; Skia pixels; IFaceAnalyzer; ONNX Runtime 1.32 has no osx-x64 library: IsAvailable false
                        there), FaceGrouping (MatPhoto's rule: the person of the most alike face ≥ 0.42, else 3 faces ≥ 0.47 make a person without
