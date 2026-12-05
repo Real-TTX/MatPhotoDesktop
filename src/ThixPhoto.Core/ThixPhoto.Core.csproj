@@ -31,6 +31,13 @@
     <EmbeddedResource Include="Resources/Geo/countries.tsv" LogicalName="ThixPhoto.Core.Resources.Geo.countries.tsv" />
     <!-- The sample video (CLIP0001.3GP of SamplePhotos.Write(withVideo: true), the snapshots, the self test): the same bytes as the fixture h263-amr.3gp. -->
     <EmbeddedResource Include="Resources/Video/sample.3gp" LogicalName="ThixPhoto.Core.Resources.Video.sample.3gp" />
+    <!--
+      The licences of the video natives (FFmpeg, OpenAL Soft, zlib and what OpenAL Soft and the Windows build bring along) and of FFmpeg.AutoGen, shipped inside
+      the program (the Windows exe, the .app on macOS) and shown under Über; the manifest of the natives release names its tag (the source).
+    -->
+    <EmbeddedResource Include="../../natives/LICENSES/*" LogicalName="ThixPhoto.Core.Licenses.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Resources/Licenses/*" LogicalName="ThixPhoto.Core.Licenses.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../natives/video-natives.json" LogicalName="ThixPhoto.Core.video-natives.json" />
   </ItemGroup>
 
   <ItemGroup>

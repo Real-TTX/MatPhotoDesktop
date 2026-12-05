@@ -37,7 +37,7 @@
             </Border>
             <TextBlock TextWrapping="Wrap" LineHeight="21"
                        Text="ThixPhoto verwaltet deine Fotos wie ein Fotoarchiv und entwickelt sie wie Lightroom – ohne Katalog, den nur ein Computer lesen kann: Die Fotos liegen in lesbaren Album-Ordnern (Jahr/Datum Name), Bewertungen, Markierungen, Stichwörter und Entwicklungen stehen in XMP-Dateien daneben. Eine Bibliothek kann ein Ordner auf diesem Computer sein, eine Freigabe auf der NAS (mehrere Computer sehen dieselbe Bibliothek) oder MatPhoto. Mit der ThixCloud haben alle deine Computer dieselben Bibliotheken und Vorgaben." />
-            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto">
+            <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
               <TextBlock Text="Kanal" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Column="1" x:Name="ChannelText" Margin="0,3" />
               <TextBlock Grid.Row="3" Text="Build" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
@@ -46,13 +46,31 @@
               <TextBlock Grid.Row="1" Grid.Column="1" x:Name="SystemText" Margin="0,3" TextWrapping="Wrap" />
               <TextBlock Grid.Row="2" Text="Daten" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <SelectableTextBlock Grid.Row="2" Grid.Column="1" x:Name="DataText" Margin="0,3" TextWrapping="Wrap" />
+              <TextBlock Grid.Row="4" Text="Video" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
+              <SelectableTextBlock Grid.Row="4" Grid.Column="1" x:Name="VideoText" Margin="0,3" TextWrapping="Wrap" />
             </Grid>
             <TextBlock Text="© Matthias Schmoldt. Gestaltung und Symbole: MatDesign (Symbole: Lucide, ISC-Lizenz). Avalonia, SkiaSharp, Microsoft.Data.Sqlite und .NET (MIT), Magick.NET mit ImageMagick und LibRaw (Apache 2.0 / LGPL), MetadataExtractor (Apache 2.0), SQLite (gemeinfrei). Ortsnamen beim Import: GeoNames (geonames.org, CC BY 4.0)." TextWrapping="Wrap" Theme="{StaticResource MatText.Faint}" />
+            <!-- the video natives (LGPL): what they are, where their source is, how to replace them; the licence texts ship inside the program -->
+            <SelectableTextBlock x:Name="VideoLicenseText" TextWrapping="Wrap" Theme="{StaticResource MatText.Faint}" />
+            <StackPanel x:Name="LicensePanel" Spacing="8" IsVisible="False">
+              <ComboBox x:Name="LicenseChoice" MinWidth="260" SelectionChanged="OnLicenseChosen" />
+              <Border Background="{DynamicResource Mat.Surface2}" CornerRadius="{DynamicResource Mat.RadiusLg}" Padding="12">
+                <ScrollViewer MaxHeight="320" HorizontalScrollBarVisibility="Auto">
+                  <SelectableTextBlock x:Name="LicenseText" FontFamily="Consolas,Menlo,monospace" FontSize="{DynamicResource Mat.FontSizeSm}" />
+                </ScrollViewer>
+              </Border>
+            </StackPanel>
           </StackPanel>
         </Border>
         <controls:ActionBar>
           <Button Click="OnGitHubClick">
             <controls:IconLabel Icon="external" Text="Projekt auf GitHub" />
+          </Button>
+          <Button x:Name="LicenseButton" Click="OnLicensesClick">
+            <controls:IconLabel Icon="file-text" Text="Lizenztexte" />
+          </Button>
+          <Button Click="OnVideoSourceClick">
+            <controls:IconLabel Icon="external" Text="Quelltext der Video-Bibliotheken" />
           </Button>
           <Button Click="OnBackClick">
             <controls:IconLabel Icon="back" Text="Zurück" />

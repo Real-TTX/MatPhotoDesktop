@@ -19,6 +19,8 @@ public partial class AboutPage : UserControl
         ChannelText.Text = AppInfo.Channel switch { "release" => "Release (stabil)", "nightly" => "Nightly (Vorschau)", _ => "Lokaler Build" };
         SystemText.Text = $"{RuntimeInformation.OSDescription} ({UpdateService.PlatformKey}), .NET {Environment.Version}";
         DataText.Text = AppPaths.DataDirectory;
+        VideoText.Text = Core.Video.VideoLicenses.InUse();
+        VideoLicenseText.Text = Core.Video.VideoLicenses.Notice;
         AttachedToVisualTree += (_, _) =>
         {
             PageMessage.Hide();
@@ -69,6 +71,30 @@ public partial class AboutPage : UserControl
     }
 
     private void OnGitHubClick(object? sender, RoutedEventArgs e) => Ui.OpenExternal($"https://github.com/{AppInfo.Repository}");
+
+    /// <summary>The release of the video natives: the libraries, their build script and the sources they were built from.</summary>
+    private void OnVideoSourceClick(object? sender, RoutedEventArgs e) => Ui.OpenExternal(Core.Video.VideoLicenses.ReleaseUrl);
+
+    /// <summary>Shows (or hides) the licence texts shipped inside the program, one at a time.</summary>
+    private void OnLicensesClick(object? sender, RoutedEventArgs e)
+    {
+        if (LicenseChoice.ItemCount == 0)
+        {
+            _licenses = Core.Video.VideoLicenses.Texts();
+            LicenseChoice.ItemsSource = _licenses.Select(license => license.Name).ToList();
+            LicenseChoice.SelectedIndex = 0;
+        }
+
+        LicensePanel.IsVisible = !LicensePanel.IsVisible;
+    }
+
+    private IReadOnlyList<(string Name, string Text)> _licenses = [];
+
+    private void OnLicenseChosen(object? sender, SelectionChangedEventArgs e) =>
+        LicenseText.Text = LicenseChoice.SelectedIndex >= 0 && LicenseChoice.SelectedIndex < _licenses.Count ? _licenses[LicenseChoice.SelectedIndex].Text : "";
+
+    /// <summary>The names of the licence texts (tests).</summary>
+    internal IReadOnlyList<string> LicenseNames => [.. Core.Video.VideoLicenses.Texts().Select(license => license.Name)];
 
     private void OnBackClick(object? sender, RoutedEventArgs e)
     {

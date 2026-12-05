@@ -4,6 +4,10 @@ name: desktop
 #   main  -> release : <major>.<minor>.<run number>-<date>   e.g. 0.1.42-20261115
 #   dev   -> nightly : nightly-<run number>-<date>          e.g. nightly-43-20261115
 #   other -> local   : local-<date>                          (feature branches, pull requests: built and tested, never published)
+# Video natives (FFmpeg + OpenAL Soft, our own LGPL build): scripts/video-natives.sh fetches the release natives/video-natives.json names before the
+# restore; the tests require the engine (THIXPHOTO_REQUIRE_VIDEO), the self test of every published program checks it, the macOS apps are checked for
+# exactly the shipped libraries and a valid signature; a release needs natives of our own build ("origin": "own") at most 90 days old.
+# The arm64 app is tested on an Apple-Silicon runner (job macos-arm64) for a release, or when a manual run asks for it (input arm64).
 # The run number grows with every build of this workflow and is the build number the update check compares.
 #
 # Packages:
@@ -24,6 +28,7 @@ on:
       - 'tests/**'
       - 'branding/**'
       - 'scripts/**'
+      - 'natives/**'
       - 'ThixPhoto.slnx'
       - 'Directory.Build.props'
       - 'global.json'
@@ -35,11 +40,17 @@ on:
       - 'tests/**'
       - 'branding/**'
       - 'scripts/**'
+      - 'natives/**'
       - 'ThixPhoto.slnx'
       - 'Directory.Build.props'
       - 'global.json'
       - '.github/workflows/desktop.yml'
   workflow_dispatch:
+    inputs:
+      arm64:
+        description: 'Also test the arm64 app on an Apple-Silicon runner (always done for a release)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -53,6 +64,8 @@ env:
   DOTNET_VERSION: '10.0.x'
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
+  # the video tests run (skipped only without the natives, which CI always has); OpenAL plays through its null driver in the tests
+  THIXPHOTO_REQUIRE_VIDEO: '1'
 
 jobs:
   version:
@@ -95,6 +108,25 @@ jobs:
           } >> "$GITHUB_OUTPUT"
           printf '### ThixPhoto (Desktop)\n\n- version: `%s`\n- channel: `%s`\n' "$version" "$channel" >> "$GITHUB_STEP_SUMMARY"
 
+      # A release ships only video natives of our own build (never a third-party one) that are at most 90 days old: FFmpeg fixes decoder CVEs in
+      # its point releases, so the natives are built again (video-natives.yml) before a release when they are older. Other channels only warn.
+      - name: Release guard (video natives)
+        shell: bash
+        run: |
+          set -euo pipefail
+          origin=$(jq -r .origin natives/video-natives.json)
+          built=$(jq -r .built natives/video-natives.json)
+          tag=$(jq -r .tag natives/video-natives.json)
+          age=$(( ($(date -u +%s) - $(date -u -d "$built" +%s)) / 86400 ))
+          echo "video natives $tag: origin $origin, built $built ($age days ago)"
+          problem=""
+          [ "$origin" = own ] || problem="the video natives are not our own build (origin $origin)"
+          [ "$age" -le 90 ] || problem="the video natives are $age days old (more than 90): build them again (video-natives.yml)"
+          if [ -n "$problem" ]; then
+            if [ "${{ steps.ver.outputs.channel }}" = release ]; then echo "::error::$problem"; exit 1; fi
+            echo "::warning::$problem"
+          fi
+
   windows:
     needs: version
     runs-on: windows-latest
@@ -104,6 +136,11 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      # FFmpeg + OpenAL Soft of the release natives/video-natives.json names, SHA-256 checked, as the local package Thix.VideoNatives
+      - name: Video natives
+        shell: bash
+        run: scripts/video-natives.sh win-x64
 
       - name: Restore
         run: dotnet restore ThixPhoto.slnx
@@ -116,6 +153,8 @@ jobs:
       # dump of the test host (the step after it prints the stacks of every thread), the whole step after 30.
       - name: Test
         timeout-minutes: 30
+        env:
+          ALSOFT_DRIVERS: 'null'
         run: dotnet test ThixPhoto.slnx -c Release --no-build --logger GitHubActions --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type full --results-directory TestResults
 
       - name: Stacks of a hanging test
@@ -137,7 +176,7 @@ jobs:
         run: dotnet publish src/ThixPhoto/ThixPhoto.csproj -c Release -r win-x64 -o publish ${{ needs.version.outputs.props }}
 
       # The published program is trimmed: it checks itself (SelfTest.cs) – JSON, SQLite, Skia, ImageMagick, EXIF, XMP, a develop and an
-      # export, the token store, shortcuts (COM) and every window – before anybody downloads it.
+      # export, the token store, shortcuts (COM), the video engine (FFmpeg, OpenAL Soft, the video view) and every window – before anybody downloads it.
       - name: Self test of the published program
         shell: pwsh
         timeout-minutes: 8
@@ -173,6 +212,11 @@ jobs:
         with:
           dotnet-version: ${{ env.DOTNET_VERSION }}
 
+      # both architectures: the tests run as x64 here, the arm64 app gets its libraries too
+      - name: Video natives
+        shell: bash
+        run: scripts/video-natives.sh osx-x64 osx-arm64
+
       - name: Restore
         run: dotnet restore ThixPhoto.slnx
 
@@ -182,6 +226,8 @@ jobs:
       # The same tests as on Windows, here with the macOS defaults (Keychain, LaunchAgent, Finder); a hang is stopped and shown the same way.
       - name: Test
         timeout-minutes: 30
+        env:
+          ALSOFT_DRIVERS: 'null'
         run: dotnet test ThixPhoto.slnx -c Release --no-build --logger GitHubActions --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type full --results-directory TestResults
 
       - name: Stacks of a hanging test
@@ -210,14 +256,72 @@ jobs:
             scripts/package-macos.sh "publish/$rid" "$rid" "${{ needs.version.outputs.version }}" "${{ needs.version.outputs.build }}" artifacts
           done
 
+      # What is shipped: each app unpacked as an update unpacks it (ditto), exactly the video natives of its architecture beside the program
+      # (one architecture, @rpath, nothing but system libraries linked, minos 13.0, valid signatures), the whole app signed.
+      - name: Check the apps (video natives, signature)
+        shell: bash
+        run: |
+          set -euo pipefail
+          for arch in x64 arm64; do
+            rm -rf "check/$arch" && mkdir -p "check/$arch"
+            ditto -x -k "artifacts/ThixPhoto-macOS-$arch.zip" "check/$arch"
+            bash scripts/check-video-natives.sh "osx-$arch" "check/$arch/ThixPhoto.app/Contents/MacOS" --others-allowed
+            codesign --verify --deep --strict --verbose=2 "check/$arch/ThixPhoto.app"
+          done
+
+      # The x64 app checks itself on this Intel runner (in the runner's GUI session: it opens its windows), as the Windows program does.
+      - name: Self test of the x64 app
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          set +e
+          check/x64/ThixPhoto.app/Contents/MacOS/ThixPhoto --self-test "$PWD/self-test-x64.txt"
+          code=$?
+          if [ -f self-test-x64.txt ]; then cat self-test-x64.txt; else echo "no report written"; fi
+          exit $code
+
       - uses: actions/upload-artifact@v4
         with:
           name: macos
           path: artifacts/
           retention-days: 2
 
+  # The arm64 app on Apple Silicon (the macOS job builds it on Intel): its signature and its self test – the video natives of arm64 run only here.
+  # Always for a release; otherwise when a manual run asks for it (Apple-Silicon runners are often busy).
+  macos-arm64:
+    needs: [version, macos]
+    if: ${{ needs.version.outputs.channel == 'release' || inputs.arm64 }}
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: macos
+          path: artifacts
+
+      - name: Unpack and verify the arm64 app
+        shell: bash
+        run: |
+          set -euo pipefail
+          uname -m
+          mkdir -p check
+          ditto -x -k artifacts/ThixPhoto-macOS-arm64.zip check
+          codesign --verify --deep --strict --verbose=2 check/ThixPhoto.app
+
+      - name: Self test of the arm64 app
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          set +e
+          check/ThixPhoto.app/Contents/MacOS/ThixPhoto --self-test "$PWD/self-test-arm64.txt"
+          code=$?
+          if [ -f self-test-arm64.txt ]; then cat self-test-arm64.txt; else echo "no report written"; fi
+          exit $code
+
   publish:
-    needs: [version, windows, macos]
+    needs: [version, windows, macos, macos-arm64]
+    # macos-arm64 is skipped outside a release unless asked for; a release needs it
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.macos.result == 'success' && (needs.macos-arm64.result == 'success' || needs.version.outputs.channel != 'release') }}
     runs-on: ubuntu-latest
     steps:
       # installer.json: the install options (SETUP-08) go into the manifest as "installer" (ThixLauncher, ThixInstall)

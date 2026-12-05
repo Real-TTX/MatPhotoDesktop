@@ -156,10 +156,16 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   `main-{photos,album,favorites,develop,albums,album-form,people,person,collections,collection-form,import,
   import-review,libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,video,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`
   (`main-video`: the sample video paused on its first frame, drawn by the engine without a sound device – skipped without the natives, so run the
-  snapshots with `THIXPHOTO_VIDEO_LIBS`),
+  snapshots after `scripts/video-natives.sh`),
   `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`).
 - `ThixPhoto.exe --self-test <report>` checks the published (trimmed) program (JSON, SQLite, Skia, Magick, EXIF, XMP, develop,
-  export, ONNX Runtime and a name of an MWG region becoming a person, token store, shortcuts, every window); CI runs it after every Windows publish.
+  export, ONNX Runtime and a name of an MWG region becoming a person, token store, shortcuts, the video engine – FFmpeg 63 and LGPL, the licence
+  texts, the embedded sample probed, a frame and its sound decoded, its poster, the video view with the real player, OpenAL's device or "kein
+  Audiogerät" as a warning –, every window); CI runs it after every Windows publish, on the x64 app on the Intel macOS runner and on the arm64 app on
+  an Apple-Silicon runner (job `macos-arm64`: every release, or `gh workflow run desktop.yml --ref <branch> -f arm64=true`). What a platform
+  lacks (Magick/EXIF and ONNX Runtime on an Intel Mac, shortcuts and the setup off Windows) is said in the report, not failed. The macOS job also
+  unpacks both apps and checks their natives (`check-video-natives.sh … --others-allowed`) and signatures. A run on any branch but `main`/`dev`
+  is channel `local`: built and tested, never published.
 - **The towns of the import** (`src/ThixPhoto.Core/Resources/Geo`: towns of 15,000 people or more of GeoNames, CC BY 4.0 – About names it)
   are a COPY of MatPhoto's `src/MatPhoto/Resources/Geo` (made by its `scripts/geonames.js`): never edit them here; copy both files again
   when MatPhoto renews them, so both apps name albums after the same towns. `GeoPlaces` is a port of MatPhoto's.
@@ -173,13 +179,29 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   `Controls/PhotoSidebar` built from `MatNavItem`s because `MatNav` has no tree).
 - Icons: `cd tools && npm install && node logo.js && node render-icons.js` renders `branding/*.svg` into `branding/png` and
   `src/ThixPhoto/Assets` (accent `#B81F8A`, the same orchid MatPhoto wears).
-- **Video natives:** FFmpeg (avcodec/avformat/avutil/swscale/swresample + avfilter for bwdif) and OpenAL Soft come from our own LGPL build
-  (the natives workflow of T0, not ready yet) as the NuGet package `Thix.VideoNatives` in `natives/feed` (`scripts/video-natives.sh`,
-  git-ignored); `Directory.Build.props` references it only when `natives/feed/thix.videonatives.<VideoNativesVersion>.nupkg` is there (no NU1301
-  without it). `VideoSupport` loads them lazily from `THIXPHOTO_VIDEO_LIBS=<folder>`, then `<data>/video-libs/`, then the shipped ones (the
-  single-file extraction folder, the program's folder, `runtimes/<rid>/native` beside it). Locally: a folder with BtbN's `lgpl-shared` n9.x DLLs
-  (`avcodec-63.dll` …, `avfilter-12.dll`) and `OpenAL32.dll` (`soft_oal.dll` of the official `openal-soft-*-bin.zip`) in `THIXPHOTO_VIDEO_LIBS`.
-  Never ship DevEnvy, Homebrew or pyav-ffmpeg builds.
+- **Video natives:** FFmpeg n9.1 (avcodec-63, avformat-63, avutil-61, avfilter-12 for bwdif, swscale-10, swresample-7) and OpenAL Soft 1.25.2 (+ static
+  zlib) – seven libraries per RID (win-x64, osx-x64, osx-arm64) – come from OUR OWN LGPL build: `.github/workflows/video-natives.yml` runs
+  `natives/build.sh` (a minimal configure, unmodified source tarballs) and publishes the GitHub release `video-natives-<ffmpeg>-<run>` with the zips,
+  their `BUILD.txt`, the licences and the source tarballs. `natives/video-natives.json` pins the release (tag, `version` 9.1.0.<run>, SHA-256 per
+  RID, `origin`, `built`). `scripts/video-natives.sh <rid>…` downloads and checks the zips and packs `natives/Thix.VideoNatives.csproj` into the
+  local feed `natives/feed` (git-ignored: `download/`, `pkg/`, `feed/`); `Directory.Build.props` (`VideoNativesVersion` = the json's version)
+  references the package only when `natives/feed/Thix.VideoNatives.<version>.nupkg` is there – without it everything builds, videos are only not
+  available and `[VideoFact]` skips. Locally: `bash scripts/video-natives.sh win-x64` once, then build and test as usual
+  (`THIXPHOTO_REQUIRE_VIDEO=1 ALSOFT_DRIVERS=null dotnet test ThixPhoto.slnx`); CI does the same before its restore.
+  `scripts/check-video-natives.sh <rid> <folder> [--others-allowed]` checks a folder (a stage of the workflow, `ThixPhoto.app/Contents/MacOS`):
+  exactly the seven libraries, system imports only (Windows), one architecture, `@rpath`, minos 13.0, valid signatures (macOS).
+  `VideoSupport` loads them lazily from `THIXPHOTO_VIDEO_LIBS=<folder>`, then `<data>/video-libs/`, then the shipped ones (the single-file
+  extraction folder, the program's folder, `runtimes/<rid>/native` beside it) – a person may replace them with a compatible build of their own
+  (LGPL; Über says so). The licence texts (`natives/LICENSES`, FFmpeg.AutoGen's MIT in `Resources/Licenses`) are embedded in ThixPhoto.Core and
+  shown under Über with the link to the release (`VideoLicenses`). The build has no 3GP writer (configure calls it `tgp`, the build asked for
+  `3gp`): `VideoRemux` writes a 3GP copy with the QuickTime writer then – add `tgp` to `natives/build.sh` at the next rebuild.
+  **Rules:** never ship a third-party build (DevEnvy, Homebrew, pyav-ffmpeg, BtbN): a release requires `"origin": "own"` and `built` at most
+  **90 days** old (the release guard of `desktop.yml`; other channels only warn) – rebuild for every FFmpeg point release of the pinned major
+  and at least every 90 days. **Never delete a `video-natives-*` release** a shipped version links to (Über links its source there).
+  **Rebuild:** `gh workflow run video-natives.yml --ref <branch>` (inputs: see the workflow), then put the new tag, version, SHA-256, `built`
+  into `natives/video-natives.json` and `VideoNativesVersion` into `Directory.Build.props`. GitHub dispatches only workflows it knows from the
+  default branch: a workflow file not on `main` yet is made known by a temporary `push:` trigger on its own branch (`branches: [<branch>]`,
+  `paths: [.github/workflows/video-natives.yml]`), pushed once and removed again (as commits 153cfda / e8a2ff5 did).
 - `THIXPHOTO_DATA_DIR=<folder>` runs an own instance with its own data (and its own device id: a second "computer").
 - `scripts/package-macos.sh` builds `ThixPhoto.app`, the update zip and the dmg.
 

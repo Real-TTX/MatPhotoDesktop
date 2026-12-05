@@ -16,9 +16,11 @@ namespace ThixPhoto;
 /// <summary>
 /// "ThixPhoto.exe --self-test &lt;report file&gt;": the published program checks itself – everything trimming or single-file packaging could break silently: JSON of
 /// settings, sync and update manifest, SQLite (presets, the index of a library), the native imaging (Skia, ImageMagick with its EXIF, MetadataExtractor), the XMP
-/// sidecars, a develop and an export, the local AI (against a service in the process), the protected token store, Windows shortcuts (COM) and every window of the app with its bindings (from the sample photos). It
-/// runs in a fresh temporary data folder (Program sets it), never touches the user's data, writes a report and ends with exit code 0 (all passed) or 1. CI runs it
-/// on every Windows build.
+/// sidecars, a develop and an export, the local AI (against a service in the process), the protected token store, Windows shortcuts (COM), the video engine (FFmpeg
+/// and OpenAL Soft as shipped: the sample video probed, decoded, its poster, the video view) and every window of the app with its bindings (from the sample photos).
+/// It runs in a fresh temporary data folder (Program sets it), never touches the user's data, writes a report and ends with exit code 0 (all passed) or 1. CI runs it
+/// on every Windows build and on the macOS apps (x64 on its runner, arm64 on an Apple-Silicon runner); what a platform does not have (Magick and ONNX Runtime on an
+/// Intel Mac, shortcuts and the setup off Windows, a sound device on a runner) is said in the report, not failed.
 /// </summary>
 internal static class SelfTest
 {
@@ -83,21 +85,24 @@ internal static class SelfTest
         var samples = Path.Combine(AppPaths.DataDirectory, "Beispielfotos");
         await Check("library (imaging, EXIF, XMP, index)", async () =>
         {
-            SamplePhotos.Write(samples, width: 900);
+            SamplePhotos.Write(samples, width: 900, withVideo: true);
             await SamplePhotos.CreateLibraryAsync(samples);
-            var photos = CatalogService.Query(new PhotoQuery()).Items;
+            var photos = CatalogService.Query(new PhotoQuery()).Items.Where(item => item.Kind == MediaKind.Photo).ToList();
             Ensure(photos.Count == 17, $"{photos.Count} photos read instead of 17");
             var favourite = photos.First(photo => photo.FileName == "IMG_2047.JPG");
             Ensure(favourite.Marks is { Rating: 5, Flag: PhotoFlag.Pick, Label: ColorLabel.Green } && favourite.IsEdited, "the marks of the XMP file are missing");
-            Ensure(favourite.Camera == "Canon EOS R6" && favourite.Latitude is > 53 and < 54, "the EXIF of the photo is missing");
+
+            // the sample photos get their EXIF from ImageMagick, which has no library for Intel Macs
+            var exif = Core.Imaging.MagickSupport.IsAvailable;
+            Ensure(!exif || (favourite.Camera == "Canon EOS R6" && favourite.Latitude is > 53 and < 54), "the EXIF of the photo is missing");
             await CatalogService.SetRatingAsync([favourite.Id], 3);
             Ensure(XmpSidecar.Read(Path.Combine(samples, favourite.Path.Replace('/', Path.DirectorySeparatorChar)))?.Marks.Rating == 3, "the rating is not in the XMP file");
-            return $"{photos.Count} photos, {AlbumService.List().Count} albums";
+            return $"{photos.Count} photos, {AlbumService.List().Count} albums{(exif ? "" : ", no EXIF: no ImageMagick on this platform")}";
         });
 
         await Check("thumbnail, develop, looks, export", async () =>
         {
-            var photo = CatalogService.Query(new PhotoQuery()).Items.First(each => each.IsEdited);
+            var photo = CatalogService.Query(new PhotoQuery()).Items.First(each => each.IsEdited && each.Kind == MediaKind.Photo);
             var thumbnail = await ThumbnailService.GetThumbnailAsync(photo);
             Ensure(thumbnail is { Length: > 1000 }, "no thumbnail");
             var result = await DevelopService.RenderAsync(photo, DevelopService.Get(photo.Id) with { Exposure = 0.5 });
@@ -161,6 +166,49 @@ internal static class SelfTest
             return runtime;
         });
 
+        await Check("video (FFmpeg, OpenAL Soft)", async () =>
+        {
+            Ensure(Core.Video.VideoSupport.IsAvailable, $"the video engine is not there: {Core.Video.VideoSupport.Error}");
+            Ensure(Core.Video.VideoSupport.License.StartsWith("LGPL", StringComparison.Ordinal), $"licence {Core.Video.VideoSupport.License}");
+            var licences = Core.Video.VideoLicenses.Texts();
+            Ensure(licences.Any(licence => licence.Name == "FFmpeg-COPYING.LGPLv2.1") && licences.Any(licence => licence.Name == "OpenAL-Soft-COPYING"),
+                "the licence texts of the video natives are not in the program");
+
+            // the embedded sample (H.263 + AMR in 3GP): probed, a frame and the sound decoded – on a thread of the engine, never the UI's
+            var file = Path.Combine(AppPaths.DataDirectory, "sample.3gp");
+            await using (var resource = typeof(SamplePhotos).Assembly.GetManifestResourceStream("ThixPhoto.Core.Resources.Video.sample.3gp")!)
+            await using (var target = File.Create(file))
+            {
+                await resource.CopyToAsync(target);
+            }
+
+            var (facts, width, samples) = await Task.Run(() =>
+            {
+                using var probe = Core.Video.VideoInput.FromFile(file);
+                var read = Core.Video.VideoProbe.Read(probe);
+                using var input = Core.Video.VideoInput.FromFile(file);
+                using var frame = Core.Video.VideoFrames.Read(input, 1000, 0);
+                using var audio = Core.Video.VideoInput.FromFile(file);
+                var (_, sound) = Core.Video.VideoFrames.ReadSound(audio);
+                return (read, frame.Width, sound.Length);
+            });
+            Ensure(facts is { Failed: false, VideoCodec: "h263", AudioCodec: "amr_nb", DurationMs: > 2800 and < 3200 }, $"the sample was read as {facts.VideoCodec}/{facts.AudioCodec}, {facts.DurationMs} ms, {facts.Error}");
+            Ensure(width == 176, $"a frame of {width} px instead of 176");
+            Ensure(samples > 48000, $"{samples} samples of sound");
+
+            // the poster of the sample video of the library
+            var video = CatalogService.Query(new PhotoQuery()).Items.Single(item => item.Kind == MediaKind.Video);
+            var poster = await ThumbnailService.GetThumbnailAsync(video);
+            Ensure(poster is { Length: > 500 }, "no poster of the video");
+            Ensure(CatalogService.Find(video.Id)!.DurationMs is > 2800 and < 3200, "the length of the video is not in the index");
+
+            // the sound device: a runner has none – said, not failed
+            var device = await Task.Run(Core.Video.Playback.OpenAl.EnsureDevice);
+            var sound = device ? $"sound through \"{Core.Video.Playback.OpenAl.DeviceName}\"" : $"WARNING kein Audiogerät ({Core.Video.Playback.OpenAl.Problem})";
+            return $"FFmpeg {Core.Video.VideoSupport.Version} ({Core.Video.VideoSupport.License}) from {Core.Video.VideoSupport.LibraryFolder}, {licences.Count} licence texts, "
+                + $"{facts.Width}x{facts.Height} {facts.VideoCodec}/{facts.AudioCodec} {facts.DurationMs} ms, {samples} samples, poster {poster!.Length} bytes, {sound}";
+        });
+
         await Check("install options (installer.json, arguments)", () =>
         {
             Ensure(InstallerOptions.Config is { Autostart: not null, DesktopShortcut: not null, AutomaticUpdates: not null }, "installer.json not read");
@@ -194,12 +242,27 @@ internal static class SelfTest
             window.ShowFromTray();
             window.ShowPhotos(PhotoScope.All);
             await Settle(30);
-            Ensure(window.PhotosPage.Grid.Photos.Count == 17, $"the grid shows {window.PhotosPage.Grid.Photos.Count} photos");
-            window.PhotosPage.Grid.Select(window.PhotosPage.Grid.Photos[0].Id);
+            Ensure(window.PhotosPage.Grid.Photos.Count == 18, $"the grid shows {window.PhotosPage.Grid.Photos.Count} photos and videos instead of 18");
+            var firstPhoto = window.PhotosPage.Grid.Photos.First(item => item.Kind == MediaKind.Photo);
+            window.PhotosPage.Grid.Select(firstPhoto.Id);
             await Settle();
-            window.ShowDevelop(window.PhotosPage.Grid.Photos[0].Id, window.PhotosPage.Grid.Photos);
+            window.ShowDevelop(firstPhoto.Id, window.PhotosPage.Grid.Photos);
             await Settle(30);
             await window.DevelopPage.Rendering;
+            window.GoBack();
+            await Settle();
+
+            // the video view with the real player (no sound device on a runner: the wall clock)
+            var video = window.PhotosPage.Grid.Photos.Single(item => item.Kind == MediaKind.Video);
+            window.ShowDevelop(video.Id, window.PhotosPage.Grid.Photos);
+            await Settle(30);
+            await window.VideoPage.Opening;
+            for (var round = 0; round < 100 && !window.VideoPage.View.ShowsFrame && window.VideoPage.Message is null; round++)
+            {
+                await Settle(1);
+            }
+
+            Ensure(window.VideoPage.View.ShowsFrame, $"the video view shows no frame{(window.VideoPage.Message is { } message ? ": " + message : "")}");
             window.GoBack();
             await Settle();
             window.ShowPhotos(PhotoScope.Album, AlbumService.List()[0].Path);

@@ -43,6 +43,21 @@ public sealed class VideoTests : IDisposable
     }
 
     [Fact]
+    public void The_licences_of_the_video_natives_ship_inside_the_program_with_the_release_of_their_source()
+    {
+        var names = VideoLicenses.Texts().Select(license => license.Name).ToList();
+        Assert.Contains("FFmpeg-COPYING.LGPLv2.1", names);
+        Assert.Contains("OpenAL-Soft-COPYING", names);
+        Assert.Contains("zlib-LICENSE", names);
+        Assert.Contains("FFmpeg.AutoGen-LICENSE", names);
+        Assert.All(VideoLicenses.Texts(), license => Assert.True(license.Text.Length > 200, license.Name));
+        Assert.Equal("video-natives-n9.1-2", VideoLicenses.ReleaseTag);
+        Assert.EndsWith("/releases/tag/video-natives-n9.1-2", VideoLicenses.ReleaseUrl, StringComparison.Ordinal);
+        Assert.Contains("THIXPHOTO_VIDEO_LIBS", VideoLicenses.Notice, StringComparison.Ordinal);
+        Assert.Contains("LGPL 2.1", VideoLicenses.Notice, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void The_stamp_of_a_video_is_empty_unedited_and_changes_with_every_edit()
     {
         Assert.Equal("", VideoEdit.Empty.Stamp(0, false));

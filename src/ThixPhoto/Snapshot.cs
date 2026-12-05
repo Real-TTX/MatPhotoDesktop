@@ -454,6 +454,8 @@ internal static class Snapshot
             ? $"macOS 15.5 ({UpdateService.PlatformKey}), .NET 10.0.0"
             : $"Microsoft Windows 10.0.26100 ({UpdateService.PlatformKey}), .NET 10.0.0";
         about.DataText.Text = OperatingSystem.IsMacOS() ? "/Users/anna/Library/Application Support/ThixPhoto" : DataFolder;
+        about.VideoText.Text = "FFmpeg 9.1 (LGPL version 2.1 or later) – mitgeliefert";
+        about.VideoLicenseText.Text = Core.Video.VideoLicenses.NoticeFor(about.DataText.Text);
         Settle(window);
         Save(window, folder, $"main-about-{theme}.png", report);
 
