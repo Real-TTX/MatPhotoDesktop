@@ -59,12 +59,18 @@ internal interface IPhotoSource : IDisposable
     /// </summary>
     Task<string?> RenderVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// A file of the video the system's player can open: a folder library's file itself; MatPhoto's <c>play</c> (its H.264 rendition of a 3GP, else the
+    /// original), the original from a MatPhoto without the video API.
+    /// </summary>
+    Task<string> GetPlayableAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken);
+
     /// <summary>The library takes video edits (a MatPhoto older than the video API does not).</summary>
     bool CanEditVideos { get; }
 
     /// <summary>
     /// Where the video engine reads a video from: a function that opens it on the thread that reads it (engine rule 1). A folder library: the file itself,
-    /// read without blocking a move. MatPhoto: for now its original downloaded as for a photo (later: by range requests above 64 MB).
+    /// read without blocking a move. MatPhoto: its original – up to 64 MB downloaded once, above read through HTTP ranges (<see cref="HttpRangeStream"/>).
     /// </summary>
     Task<Func<VideoInput>> OpenVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken);
 

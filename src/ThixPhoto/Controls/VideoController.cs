@@ -36,11 +36,11 @@ public sealed class VideoController
     public IVideoPlayer? Player => _player;
 
     /// <summary>Opens the player of a video (the one before is closed); false when it could not be made (the message is the exception's).</summary>
-    public async Task OpenAsync(PhotoRecord video, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default)
+    public async Task OpenAsync(PhotoRecord video, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default, bool rendition = false)
     {
         Close();
         var version = ++_version;
-        var player = await VideoService.CreatePlayerAsync(video, progress, cancellationToken);
+        var player = await VideoService.CreatePlayerAsync(video, progress, cancellationToken, rendition);
         if (version != _version)
         {
             // another video (or none) was asked for meanwhile

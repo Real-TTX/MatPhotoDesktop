@@ -25,6 +25,9 @@ internal sealed class TestData : IDisposable
         AccessPolicy.UsePolicyReaderForTests(_ => false);
         CloudClient.HandlerForTests = null;
         MatPhotoClient.HandlerFactory = () => null;
+        MatPhotoClient.IdleTimeout = TimeSpan.FromSeconds(60);
+        MatPhotoSource.StreamAbove = 64L * 1024 * 1024;
+        MatPhotoSource.DownloadLimit = 2L * 1024 * 1024 * 1024;
         AiClient.HandlerFactory = () => null;
         AiService.ResetForTests();
         FaceService.WaitForBackgroundAsync().GetAwaiter().GetResult();

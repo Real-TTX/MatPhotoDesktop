@@ -212,7 +212,7 @@ internal static class Snapshot
             return;
         }
 
-        VideoService.PlayerFactory = photo =>
+        VideoService.PlayerFactory = (photo, _) =>
         {
             var file = Path.Combine(AppPaths.DataDirectory, "Familienfotos", photo.Path.Replace('/', Path.DirectorySeparatorChar));
             return new Core.Video.Playback.FfmpegVideoPlayer(() => Core.Video.VideoInput.FromFile(file), photo.VideoEdit,

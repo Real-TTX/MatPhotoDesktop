@@ -7,7 +7,9 @@ using ThixPhoto.Controls;
 using ThixPhoto.Core.Business;
 using ThixPhoto.Core.Models;
 using ThixPhoto.Core.Video.Playback;
+using ThixPhoto.Core.Sources;
 using ThixPhoto.Pages;
+using ThixPhoto.Tests;
 
 namespace ThixPhoto.UiTests;
 
@@ -326,7 +328,7 @@ public sealed class VideoWindowTests : IDisposable
         await _data.OpenSamplesAsync(withVideo: true);
         var clock = new ManualClock();
         FfmpegVideoPlayer? real = null;
-        VideoService.PlayerFactory = photo =>
+        VideoService.PlayerFactory = (photo, _) =>
         {
             var file = Path.Combine(_data.Folder, "Familienfotos", photo.Path.Replace('/', Path.DirectorySeparatorChar));
             // never a real sound device in a UI test
@@ -362,7 +364,7 @@ public sealed class VideoWindowTests : IDisposable
     {
         await _data.OpenSamplesAsync(withVideo: true);
         var clock = new ManualClock();
-        VideoService.PlayerFactory = photo =>
+        VideoService.PlayerFactory = (photo, _) =>
         {
             var file = Path.Combine(_data.Folder, "Familienfotos", photo.Path.Replace('/', Path.DirectorySeparatorChar));
             return new FfmpegVideoPlayer(() => Core.Video.VideoInput.FromFile(file), photo.VideoEdit, clock, () => new NullAudioOutput(clock, hasDevice: true));
@@ -388,6 +390,59 @@ public sealed class VideoWindowTests : IDisposable
         Assert.Equal("3 Fotos", Dialogs.ExportDialog.Counted(3, 0));
     }
 
+    [AvaloniaFact]
+    public async Task In_a_matphoto_library_a_video_the_engine_cannot_play_comes_from_its_rendition_and_an_older_matphoto_locks_the_edit()
+    {
+        var server = new FakeMatPhoto();
+        server.AddVideo("10", "2024/2024.06.01 Videos", "CLIP0001.3GP", new byte[4000], new MatPhotoVideoDto
+        {
+            DurationMs = 3000, Width = 176, Height = 144, FrameRate = 15, VideoCodec = "h263", AudioCodec = "amr_nb", Play = "browser",
+        });
+        Core.Sources.MatPhotoClient.HandlerFactory = () => server;
+        var library = LibraryService.Save(new LibraryInput
+        {
+            Name = "Familie",
+            Kind = LibraryKind.MatPhoto,
+            ServerUrl = "https://photo.example.com",
+            RemoteLibraryId = FakeMatPhoto.LibraryId,
+            AccountName = "anna@example.com",
+            Token = FakeMatPhoto.Token,
+        });
+        await LibraryService.OpenAsync(library.Id);
+        await LibraryService.ScanAsync();
+        VideoService.AvailableForTests = true;
+        var opened = new List<bool>();
+        VideoService.PlayerFactory = (photo, rendition) =>
+        {
+            opened.Add(rendition);
+            var player = new FakeVideoPlayer(Facts, photo.VideoEdit, rendition ? null : "Der Codec dieses Videos fehlt.");
+            _players.Add(player);
+            return player;
+        };
+        var window = await TestData.WindowAsync();
+        await TestData.UntilAsync(() => window.PhotosPage.Grid.Photos.Count == 4, "three photos and the video");
+        var video = window.PhotosPage.Grid.Photos.Single(item => item.Kind == MediaKind.Video);
+        Assert.Equal("0:03", Formats.VideoTime(video.ShownDurationMs ?? 0));
+
+        window.ShowDevelop(video.Id, window.PhotosPage.Grid.Photos);
+        await TestData.UntilAsync(() => opened.Count == 2 && window.VideoPage.Player is { State: PlayerState.Ready }, "the rendition's player");
+        var page = await VideoPageAsync(window, video);
+        Assert.Equal([false, true], opened);
+        Assert.Null(page.Message);
+        Assert.Null(page.EditPanel.LockedText);
+        Assert.Equal("Das Original bleibt unverändert. MatPhoto speichert die Änderungen.", VideoService.EditFooter(video));
+        window.GoBack();
+        await TestData.UntilAsync(() => VideoController.OpenForTests == 0, "the player stopped");
+
+        // a MatPhoto older than the video API: the panel says why it is locked
+        server.VideoApi = false;
+        server.EditFromElsewhere("10", each => each);
+        await LibraryService.PollAsync();
+        window.ShowDevelop(video.Id, window.PhotosPage.Grid.Photos);
+        page = await VideoPageAsync(window, video);
+        Assert.Equal("Zum Bearbeiten von Videos braucht MatPhoto ein Update.", page.EditPanel.LockedText);
+    }
+
     /// <summary>The samples with the sample video (its facts in the index as the engine would read them) and a window; the players are fakes.</summary>
     private async Task<(MainWindow Window, PhotoRecord Video)> OpenAsync(string? failure = null, VideoFacts? facts = null, bool noAudioDevice = false)
     {
@@ -395,7 +450,7 @@ public sealed class VideoWindowTests : IDisposable
         var video = CatalogService.Query(new PhotoQuery()).Items.Single(item => item.Kind == MediaKind.Video);
         LibraryService.RequireSession().Store.SetVideoFacts(video.Id, facts ?? Facts, video.Size, video.Modified);
         VideoService.AvailableForTests = true;
-        VideoService.PlayerFactory = photo =>
+        VideoService.PlayerFactory = (photo, _) =>
         {
             var player = new FakeVideoPlayer(facts ?? Facts, photo.VideoEdit, failure, noAudioDevice);
             _players.Add(player);

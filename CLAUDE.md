@@ -82,7 +82,13 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     cannot be read never written over, schema 6 → 7 reading the sidecars of videos again), the lossless copy and the export of videos
     (`VideoExportTests`: a 3GP stays a 3GP from its keyframe, the sound removed, the turn in the header (also on a file's own turn), an AVI and an MTS
     (→ MKV, its only keyframe found by going back), WMV/mirror/a turned AVI refused, "Kopie speichern" keeping date, place and marks but the flag,
-    "Standbild speichern" at the time of its frame, an export of originals and lossless copies – a folder library has no MatPhoto MP4), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`: frames in order by the
+    "Standbild speichern" at the time of its frame, an export of originals and lossless copies – a folder library has no MatPhoto MP4), videos of a
+    MatPhoto library (`MatPhotoVideoTests` against `FakeMatPhoto`'s videos: `video` of the answers in the index – the length, the edit, the turn
+    and mirror, also after a star and through the change feed –, `PUT …/video` with only what changed and `null` clearing the end, a range under
+    0.1 s refused here and MatPhoto's 400 with its field, a MatPhoto without the video API (or a PUT that is not there) locking the edit with
+    "Zum Bearbeiten von Videos braucht MatPhoto ein Update.", a Viewer, an original downloaded once by three callers and the downloads kept under their
+    limit, `play` and `render` through 202 and 422, `HttpRangeStream` keeping one response while reading on and failing as an IOException when the
+    server stops sending or the sign-in is gone; with `[VideoFact]` a large original read through ranges by the engine – a frame and a seek), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`: frames in order by the
     sound's clock, the range and its end, the loop, frame steps also with VFR, a seek while playing and a keyframe seek while dragging, fifty openings and
     stops, a stop from its own event, a stop while a read hangs, no sound device, sound only, OpenAL through its `null` driver – `ALSOFT_DRIVERS=null`);
     `VideoSyncReport` only with `THIXPHOTO_VIDEO_SYNC=<folder>` and alone (OpenAL's `wave` driver records what is played; the report compares the
@@ -119,7 +125,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     view, the keys and the transport bar, stepping photo → video → photo in one list (the view replaced, going back to the grid), full screen and Esc,
     a library switch stopping the player, a video that cannot be played and no engine ("Mit dem Player des Systems öffnen"), no sound device and a
     turned file, the panel "Bearbeiten" (I/O/T, a turn with the mirror on as seen, Ton entfernen, undo, a time typed – all into the XMP file),
-    light/dark; with `[VideoFact]` the real engine: the poster in the grid and the real player with a `ManualClock` drawing into the view.
+    in a MatPhoto library a video the engine cannot play opened from MatPhoto's rendition and the panel locked by an older MatPhoto, light/dark; with `[VideoFact]` the real engine: the poster in the grid and the real player with a `ManualClock` drawing into the view.
   `THIXPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
   changing the engine or a look.
   Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`; after a test the token store stays in memory and
@@ -264,7 +270,14 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        photo MatPhoto moved moves with its row); PollChangesAsync: CatalogStore.ApplyRemoteChanges moves rows by RemoteId in two
                        steps (swaps and chains keep every id, no second row); a feed that names an album the index does not know, deleted
                        photos or nothing at all brings `GET albums` again, so an album moved or trashed elsewhere leaves no empty album;
-                       HasFolderAsync asks `GET albums` before an album goes into a folder; RefusedFolderName: MatPhoto's CleanPath)
+                       HasFolderAsync asks `GET albums` before an album goes into a folder; RefusedFolderName: MatPhoto's CleanPath; videos (docs/MATPHOTO-API.md
+                       "Videos"): ONE mapping of every answer (MatPhotoSource.Map – a video's turn and mirror from its `video`, never a development),
+                       WriteVideoEditAsync = `PUT …/video` with the changed fields (VideoBody), CanEditVideos false once a video came without `video` or the
+                       PUT answered 404; originals downloaded once per file (DownloadOnceAsync: a lock per file, a `.part` of its own, the temporary folder
+                       under DownloadLimit, 2 GB), above StreamAbove (64 MB) read through HttpRangeStream (HEAD, one open `bytes=N-` response, a new
+                       one per seek back or far ahead, the idle timeout MatPhotoClient.IdleTimeout, every error an IOException); MatPhotoClient.DownloadAsync
+                       streams `original`, `play`, `render` without an overall timeout, waits through 202 (Retry-After, progress, 2 min without progress),
+                       turns 422 into its message; GetPlayableAsync (`play`) for the system player and the player's fallback, RenderVideoAsync (`render`))
   Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state, ImportRun – the import history of this computer, never
                        synced), CatalogStore (index.db per library: the index – a cache, rebuilt from the files; also the vectors of the
                        search by meaning and the content hashes: ContentHash, filled lazily by the import (WithSizes/SetContentHash) or
@@ -315,7 +328,7 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        "Standbild speichern" (a JPEG of the frame shown, turned, with the video's date + the time and place: Imaging/StillMetadata);
                        SaveEditAsync – one after the other per library, EnsureValid: a range of at least 0.1 s –, EditBlockedReason,
                        EditFooter; PosterAsync for the tiles; CreatePlayerAsync – the player reading where the library has the video, in the
-                       crash guard while it opens; StripAsync – the seek strip, kept in libraries/<id>/strips; SystemPlayerFileAsync; Retry;
+                       crash guard while it opens – or MatPhoto's rendition (`play`) after the engine could not play the original: HasRendition –; StripAsync – the seek strip, kept in libraries/<id>/strips; SystemPlayerFileAsync; Retry;
                        PlayerFactory/AvailableForTests for the UI tests and the snapshots), ThumbnailService.TrimThumbnails (after a scan: this computer's thumbnail cache loses what no photo shows any more; the
                        library's own cache on a share is never trimmed; the poster of a video of a folder library (VideoService.PosterAsync: the
                        frame of the poster rule, the turn and mirror of the development, the facts into the index; a broken file – or anything the engine

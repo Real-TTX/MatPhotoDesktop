@@ -14,7 +14,9 @@ namespace ThixPhoto.Tests;
 /// MatPhoto as ThixPhoto expects it (docs/MATPHOTO-API.md) in memory: the sign-in of a device with a code, one library with photos (one by one too), the
 /// change feed, marks and development, whether it could read a development (<c>developRead</c>), the version of the pictures and a picture it could not
 /// develop (<c>X-MatPhoto-Picture: undeveloped</c>), albums, moving, the trash and collections. A person "confirms" the code with <see cref="Approve"/>;
-/// another device changes a photo with <see cref="ChangeFromElsewhere"/>.
+/// another device changes a photo with <see cref="ChangeFromElsewhere"/>. Videos (<see cref="AddVideo"/>): their original with single ranges and <c>HEAD</c>,
+/// <c>video</c> in the answers (none from a MatPhoto older than the video API: <see cref="VideoApi"/>), <c>PUT …/video</c> with MatPhoto's rules, <c>play</c>
+/// and <c>render</c> – 202 while they are prepared, 422 when they fail.
 /// </summary>
 internal sealed class FakeMatPhoto : HttpMessageHandler
 {
@@ -46,6 +48,14 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
     /// <summary>The photos whose pictures the server cannot develop now: it sends them undeveloped, marked so.</summary>
     private readonly HashSet<string> _undeveloped = [];
+    /// <summary>The bytes of the originals of videos.</summary>
+    private readonly Dictionary<string, byte[]> _files = [];
+
+    /// <summary>The <c>video</c> of each video as the server keeps it (answered only while <see cref="VideoApi"/>).</summary>
+    private readonly Dictionary<string, MatPhotoVideoDto> _videos = [];
+
+    /// <summary>How often <c>play</c> / <c>render</c> of a video still answer 202 before the file.</summary>
+    private readonly Dictionary<string, int> _preparing = [];
     private readonly bool _tellsPictureVersion;
     private readonly bool _tellsDevelopRead;
     private bool _approved;
@@ -114,6 +124,68 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
     /// <summary>True: the server cannot be reached (every request fails as a connection that cannot be made).</summary>
     public bool IsDown { get; set; }
+
+    /// <summary>False: a MatPhoto older than the video API – no <c>video</c> and no <c>durationMs</c> in its answers, <c>PUT …/video</c>, <c>play</c> and <c>render</c> 404.</summary>
+    public bool VideoApi { get; set; } = true;
+
+    /// <summary>The bodies of PUT video, as sent.</summary>
+    public List<JsonObject> VideoBodies { get; } = [];
+
+    /// <summary>The ranges asked of originals (<c>bytes=N-</c>: N, null without a range), HEAD not counted.</summary>
+    public List<long?> Ranges { get; } = [];
+
+    /// <summary>Requests that came without the token.</summary>
+    public int WithoutToken { get; private set; }
+
+    /// <summary>How many times <c>play</c> and <c>render</c> answer 202 before the file (per video, counted down).</summary>
+    public int PrepareRounds { get; set; }
+
+    /// <summary>True: the rendition fails (<c>play</c> and <c>render</c> answer 422).</summary>
+    public bool RenditionFails { get; set; }
+
+    /// <summary>A video with these bytes as its original and the facts of <paramref name="video"/>.</summary>
+    public void AddVideo(string id, string album, string name, byte[] original, MatPhotoVideoDto video)
+    {
+        lock (_gate)
+        {
+            _files[id] = original;
+            _videos[id] = video;
+            _albums.Add(album);
+            Store(new MatPhotoMediaDto
+            {
+                Id = id,
+                AlbumPath = album,
+                FileName = name,
+                Kind = "video",
+                Size = original.Length,
+                Modified = new DateTimeOffset(2024, 6, 1, 10, 0, 0, TimeSpan.Zero),
+                TakenDate = new DateTime(2024, 6, 1, 10, 0, 0),
+                Width = video.Width,
+                Height = video.Height,
+                Marks = Marks(0),
+                Version = "v1",
+            });
+        }
+    }
+
+    /// <summary>The <c>video</c> the server keeps for a video.</summary>
+    public MatPhotoVideoDto Video(string id)
+    {
+        lock (_gate)
+        {
+            return _videos[id];
+        }
+    }
+
+    /// <summary>Another device edits a video.</summary>
+    public void EditFromElsewhere(string id, Func<MatPhotoVideoDto, MatPhotoVideoDto> change)
+    {
+        lock (_gate)
+        {
+            _videos[id] = change(_videos[id]);
+            Store(_media[id] with { Version = Guid.NewGuid().ToString("N") });
+        }
+    }
 
     public MatPhotoMediaDto Media(string id)
     {
@@ -250,6 +322,11 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
         if (request.Headers.Authorization?.Parameter != Token)
         {
+            lock (_gate)
+            {
+                WithoutToken++;
+            }
+
             return new HttpResponseMessage(HttpStatusCode.Unauthorized);
         }
 
@@ -326,6 +403,43 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                     return picture;
                 }
 
+                case ["media", var id, "original"] when _files.TryGetValue(id, out var file):
+                    return FileAnswer(request, file, "video/quicktime", null);
+                case ["media", var id, "play" or "render"] when VideoApi && _files.TryGetValue(id, out var file):
+                {
+                    if (RenditionFails)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
+                        {
+                            Content = JsonContent.Create(new { message = "Das Video konnte nicht umgewandelt werden.", field = parts[4] }, options: Json),
+                        };
+                    }
+
+                    var key = id + "|" + parts[4];
+                    var rounds = _preparing.TryGetValue(key, out var left) ? left : PrepareRounds;
+                    if (rounds > 0)
+                    {
+                        _preparing[key] = rounds - 1;
+                        var pending = new HttpResponseMessage(HttpStatusCode.Accepted)
+                        {
+                            Content = JsonContent.Create(new { state = "pending", phase = "convert", progress = (PrepareRounds - rounds + 1) * 100 / (PrepareRounds + 1), queue = 0 }, options: Json),
+                        };
+                        pending.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.Zero);
+                        return pending;
+                    }
+
+                    // the rendition: the original's bytes as an MP4 here (what counts is which file comes)
+                    var name = Path.GetFileNameWithoutExtension(_media[id].FileName) + " (bearbeitet).mp4";
+                    return FileAnswer(request, [.. file, .. System.Text.Encoding.ASCII.GetBytes(parts[4])], "video/mp4", parts[4] == "render" ? name : null);
+                }
+
+                case ["media", var id, "video"] when VideoApi && request.Method == HttpMethod.Put:
+                    return PutVideo(id, body!);
+                case ["media", var id, "develop"] when _files.ContainsKey(id) && VideoApi:
+                    return new HttpResponseMessage(HttpStatusCode.BadRequest)
+                    {
+                        Content = JsonContent.Create(new { message = "Videos werden über …/video bearbeitet.", field = "develop" }, options: Json),
+                    };
                 case ["media", var id, "thumb" or "preview" or "original"]:
                     return new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(Jpeg(_media[id].Width, _media[id].Height)) };
                 case ["media", var id, "marks" or "develop"] when _unreadable.Contains(id):
@@ -586,6 +700,120 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
     private static HttpResponseMessage Ok<T>(T value) => new(HttpStatusCode.OK) { Content = JsonContent.Create(value, options: Json) };
 
+    /// <summary>A file with a single range (<c>bytes=N-</c>, <c>bytes=N-M</c>) and <c>HEAD</c>, as MatPhoto serves its originals and renditions.</summary>
+    private HttpResponseMessage FileAnswer(HttpRequestMessage request, byte[] file, string type, string? attachment)
+    {
+        HttpResponseMessage answer;
+        if (request.Method == HttpMethod.Head)
+        {
+            answer = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent([]) };
+            answer.Content.Headers.ContentLength = file.Length;
+        }
+        else if (request.Headers.Range?.Ranges.SingleOrDefault() is { From: { } from } range)
+        {
+            Ranges.Add(from);
+            var to = Math.Min(range.To ?? file.Length - 1, file.Length - 1);
+            if (from >= file.Length)
+            {
+                return new HttpResponseMessage(HttpStatusCode.RequestedRangeNotSatisfiable);
+            }
+
+            answer = new HttpResponseMessage(HttpStatusCode.PartialContent) { Content = new ByteArrayContent(file[(int)from..(int)(to + 1)]) };
+            answer.Content.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(from, to, file.Length);
+        }
+        else
+        {
+            Ranges.Add(null);
+            answer = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(file) };
+        }
+
+        answer.Headers.AcceptRanges.Add("bytes");
+        answer.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(type);
+        if (attachment is not null)
+        {
+            answer.Content.Headers.ContentDisposition = new System.Net.Http.Headers.ContentDispositionHeaderValue("attachment") { FileName = attachment };
+        }
+
+        return answer;
+    }
+
+    /// <summary>
+    /// <c>PUT …/media/{id}/video</c> as MatPhoto: a field left out keeps its value, <c>null</c> clears only <c>trimEndMs</c> and <c>posterTimeMs</c>; 400 with the
+    /// field for a wrong value, a wrong type, a name twice, a photo; the merged edit must keep at least 0.1 s; a Viewer 403.
+    /// </summary>
+    private HttpResponseMessage PutVideo(string id, string body)
+    {
+        static HttpResponseMessage Invalid(string field) =>
+            new(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { message = "Dieser Wert ist nicht gültig.", field }, options: Json) };
+
+        if (!CanWrite)
+        {
+            return new HttpResponseMessage(HttpStatusCode.Forbidden);
+        }
+
+        if (!_media.TryGetValue(id, out var media))
+        {
+            return new HttpResponseMessage(HttpStatusCode.NotFound);
+        }
+
+        if (!_videos.TryGetValue(id, out var video))
+        {
+            return Invalid("video");
+        }
+
+        JsonObject change;
+        try
+        {
+            change = JsonNode.Parse(body, documentOptions: new JsonDocumentOptions { AllowDuplicateProperties = false })!.AsObject();
+        }
+        catch (JsonException)
+        {
+            return Invalid("video");
+        }
+
+        VideoBodies.Add(change);
+        foreach (var (name, value) in change)
+        {
+            switch (name)
+            {
+                case "trimStartMs" when value is JsonValue start && start.TryGetValue<int>(out var ms) && ms >= 0:
+                    video = video with { TrimStartMs = ms };
+                    break;
+                case "trimEndMs" when value is null:
+                    video = video with { TrimEndMs = null };
+                    break;
+                case "trimEndMs" when value is JsonValue end && end.TryGetValue<int>(out var ms):
+                    video = video with { TrimEndMs = ms };
+                    break;
+                case "posterTimeMs" when value is null:
+                    video = video with { PosterTimeMs = null };
+                    break;
+                case "posterTimeMs" when value is JsonValue poster && poster.TryGetValue<int>(out var ms) && ms >= 0:
+                    video = video with { PosterTimeMs = ms };
+                    break;
+                case "mute" when value is JsonValue mute && mute.TryGetValue<bool>(out var on):
+                    video = video with { Mute = on };
+                    break;
+                case "rotation" when value is JsonValue rotation && rotation.TryGetValue<int>(out var quarters) && quarters is >= 0 and <= 3:
+                    video = video with { Rotation = quarters };
+                    break;
+                case "flipHorizontal" when value is JsonValue flip && flip.TryGetValue<bool>(out var on):
+                    video = video with { FlipHorizontal = on };
+                    break;
+                default:
+                    return Invalid(name);
+            }
+        }
+
+        if (video.TrimEndMs is { } trimEnd && trimEnd < video.TrimStartMs + 100)
+        {
+            return Invalid("trimEndMs");
+        }
+
+        _videos[id] = video;
+        return Ok(Store(media with { Version = Guid.NewGuid().ToString("N") }));
+    }
+
     /// <summary>
     /// <c>POST …/media</c> as MatPhoto's upload: a file whose content the library has (SHA-256 and size) is not written again – the answer is the photo that has
     /// it, with <c>X-MatPhoto-Duplicate: true</c> – unless <c>duplicates=keep</c>; a <c>sidecar</c> after the file gives the new photo its marks and development.
@@ -694,9 +922,15 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
     /// <summary>Keeps a photo (it enters the change feed) with the version of its pictures: its development and how often its engine rendered it – not its marks.</summary>
     private MatPhotoMediaDto Store(MatPhotoMediaDto media)
     {
-        var picture = $"{media.Id}|{media.Size}|{(media.Develop is null ? "" : JsonSerializer.Serialize(media.Develop, Json))}|{_rendered.GetValueOrDefault(media.Id)}";
+        var video = VideoApi ? _videos.GetValueOrDefault(media.Id) : null;
+
+        // a video's tile changes with its turn, mirror, range and poster (never its sound)
+        var picture = $"{media.Id}|{media.Size}|{(media.Develop is null ? "" : JsonSerializer.Serialize(media.Develop, Json))}|{_rendered.GetValueOrDefault(media.Id)}"
+            + (video is null ? "" : $"|{video.Rotation}|{video.FlipHorizontal}|{video.TrimStartMs}|{video.TrimEndMs}|{video.PosterTimeMs}");
         media = media with
         {
+            Video = video,
+            DurationMs = video?.DurationMs,
             PictureVersion = _tellsPictureVersion ? Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(picture)))[..16] : null,
             DevelopRead = Told(media.Id),
         };

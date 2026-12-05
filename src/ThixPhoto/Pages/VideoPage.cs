@@ -62,6 +62,9 @@ public sealed partial class VideoPage : UserControl
     private WindowState _stateBeforeFullScreen;
     private int _loadVersion;
 
+    /// <summary>The player of MatPhoto's rendition was tried for the video shown.</summary>
+    private bool _triedRendition;
+
     /// <summary>Cancels what the video shown started (the opening of its player, its strip, its poster): another video, leaving the page.</summary>
     private CancellationTokenSource _loading = new();
 
@@ -383,6 +386,16 @@ public sealed partial class VideoPage : UserControl
         _status.Text = "Lädt …";
         _status.IsVisible = true;
         _view.ShowPoster(PhotoImages.Cached(video));
+        _triedRendition = false;
+        await OpenPlayerAsync(video, load, cancel, rendition: false);
+    }
+
+    /// <summary>
+    /// Opens the player of the video shown – of its original, or of MatPhoto's rendition (<c>play</c>) after the engine could not play the original – and the
+    /// larger poster meanwhile.
+    /// </summary>
+    private async Task OpenPlayerAsync(PhotoRecord video, int load, CancellationToken cancel, bool rendition)
+    {
         var progress = new Progress<WorkProgress>(step =>
         {
             if (load == _loadVersion && step.Total > 0)
@@ -392,8 +405,8 @@ public sealed partial class VideoPage : UserControl
         });
         try
         {
-            var poster = PhotoImages.PreviewAsync(video, cancel);
-            await _controller.OpenAsync(video, progress, cancel);
+            var poster = rendition ? Task.FromResult<Avalonia.Media.Imaging.Bitmap?>(null) : PhotoImages.PreviewAsync(video, cancel);
+            await _controller.OpenAsync(video, progress, cancel, rendition);
             if (load != _loadVersion)
             {
                 return;
@@ -441,6 +454,11 @@ public sealed partial class VideoPage : UserControl
         switch (player.State)
         {
             case PlayerState.Opening:
+                return;
+            case PlayerState.Failed when !_triedRendition && VideoService.HasRendition:
+                // the engine cannot play the original: MatPhoto's rendition of it
+                _triedRendition = true;
+                Opening = OpenPlayerAsync(video, _loadVersion, _loading.Token, rendition: true);
                 return;
             case PlayerState.Failed:
                 _status.IsVisible = false;

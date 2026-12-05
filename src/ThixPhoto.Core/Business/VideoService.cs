@@ -22,7 +22,7 @@ public static class VideoService
     internal static TimeSpan Deadline { get; set; } = VideoWork.BackgroundDeadline;
 
     /// <summary>Makes the player in place of the usual one (UI tests: <see cref="FakeVideoPlayer"/>; the snapshots: the engine without a sound device).</summary>
-    internal static Func<PhotoRecord, IVideoPlayer>? PlayerFactory { get; set; }
+    internal static Func<PhotoRecord, bool, IVideoPlayer>? PlayerFactory { get; set; }
 
     /// <summary>Says the engine is there or not in place of <see cref="VideoSupport"/> (UI tests).</summary>
     internal static bool? AvailableForTests { get; set; }
@@ -37,26 +37,38 @@ public static class VideoService
     /// The player of a video of the open library: it reads the file where the library has it (a folder library: the file itself; MatPhoto: its original,
     /// downloaded first as today), plays the range of the edit, leaves out the sound the edit removes, and stands in the crash guard while it opens.
     /// </summary>
-    public static async Task<IVideoPlayer> CreatePlayerAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
+    public static async Task<IVideoPlayer> CreatePlayerAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken,
+        bool rendition = false)
     {
         if (PlayerFactory is { } fake)
         {
-            return fake(photo);
+            return fake(photo, rendition);
         }
 
         VideoSupport.EnsureAvailable();
         var session = LibraryService.RequireSession();
-        var open = InputForTests?.Invoke(photo) ?? await session.Source.OpenVideoAsync(photo, progress, cancellationToken);
+        Func<VideoInput> open;
+        if (rendition)
+        {
+            // MatPhoto's rendition (play), after the engine could not play the original
+            var file = await session.Source.GetPlayableAsync(photo, progress, cancellationToken);
+            open = () => VideoInput.FromFile(file);
+        }
+        else
+        {
+            open = InputForTests?.Invoke(photo) ?? await session.Source.OpenVideoAsync(photo, progress, cancellationToken);
+        }
+
         var libraryId = session.Library.Id;
         return new FfmpegVideoPlayer(open, photo.VideoEdit, guard: () => VideoCrashGuard.Enter(libraryId, photo.Path));
     }
 
     /// <summary>
-    /// A file of the video the system's player can open ("Mit dem Player des Systems öffnen"): a folder library's file itself, MatPhoto's original downloaded
-    /// (later its H.264 rendition).
+    /// A file of the video the system's player can open ("Mit dem Player des Systems öffnen"): a folder library's file itself, MatPhoto's <c>play</c> (an H.264
+    /// MP4 of a 3GP every player knows; MatPhoto may prepare it first).
     /// </summary>
     public static Task<string> SystemPlayerFileAsync(PhotoRecord photo, CancellationToken cancellationToken = default) =>
-        LibraryService.RequireSession().Source.GetOriginalAsync(photo, cancellationToken);
+        LibraryService.RequireSession().Source.GetPlayableAsync(photo, null, cancellationToken);
 
     /// <summary>
     /// The seek strip of a video over a range (60 frames, 90 px high): made once on a thread of its own with the crash guard and kept on this computer
@@ -186,6 +198,12 @@ public static class VideoService
         LibraryService.RaiseChanged();
         return written;
     }
+
+    /// <summary>
+    /// The open library has a rendition of its videos to play when the engine cannot play an original (MatPhoto with the video API: <c>play</c>, an H.264 MP4 of
+    /// what browsers cannot play).
+    /// </summary>
+    public static bool HasRendition => LibraryService.Session is { Source: { MakesVideoPosters: false, CanEditVideos: true } };
 
     /// <summary>Why videos of the open library cannot be edited here although it can be changed (an older MatPhoto); null: they can.</summary>
     public static string? EditBlockedReason() =>

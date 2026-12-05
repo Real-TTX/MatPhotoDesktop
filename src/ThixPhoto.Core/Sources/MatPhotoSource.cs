@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -26,8 +27,19 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
 
     private static readonly string ColorNoiseReductionName = JsonNamingPolicy.CamelCase.ConvertName(nameof(DevelopSettings.ColorNoiseReduction));
 
+    private const string VideoUpdateMessage = "Zum Bearbeiten von Videos braucht MatPhoto ein Update.";
+
     private readonly MatPhotoClient _client = MatPhotoClient.Create(library.ServerUrl, token);
     private readonly string _downloads = Path.Combine(Path.GetTempPath(), "ThixPhoto", library.Id.ToString("N"));
+
+    /// <summary>One download of a file at a time (the tile, the player and an export may want the same original at once).</summary>
+    private readonly ConcurrentDictionary<string, SemaphoreSlim> _downloading = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether this MatPhoto has the video API (<c>video</c> in a video's answer): null until a video came, false once one came without it or <c>PUT …/video</c>
+    /// was not there.
+    /// </summary>
+    private bool? _videoApi;
 
     public Library Library { get; } = library;
 
@@ -50,7 +62,16 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         var remote = libraries.FirstOrDefault(item => item.Id == RemoteId)
             ?? throw new StorageException(StorageErrorKind.Unreachable, "Die Bibliothek gibt es in MatPhoto nicht mehr (oder sie ist nicht mehr freigegeben).");
         CanWrite = remote.CanWrite;
+
+        // what an earlier run left: half downloads, and the cache trimmed to its limit
+        await Task.Run(() => TrimDownloads(_downloads, keep: null), cancellationToken);
     }
+
+    /// <summary>Above this an original is read through ranges (<see cref="HttpRangeStream"/>) instead of being downloaded first (a test sets it lower).</summary>
+    internal static long StreamAbove { get; set; } = 64L * 1024 * 1024;
+
+    /// <summary>What the downloads of a library may take on this computer; the files read longest ago go first.</summary>
+    internal static long DownloadLimit { get; set; } = 2L * 1024 * 1024 * 1024;
 
     public async Task<ScanResult> ScanAsync(CatalogStore store, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
     {
@@ -128,33 +149,250 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         return true;
     }
 
-    public async Task<string> GetOriginalAsync(PhotoRecord photo, CancellationToken cancellationToken)
-    {
-        Directory.CreateDirectory(_downloads);
-        var path = Path.Combine(_downloads, $"{photo.RemoteId}-{photo.Size}{Path.GetExtension(photo.FileName)}");
-        if (!File.Exists(path))
-        {
-            var bytes = await _client.GetFileAsync(RemoteId, photo.RemoteId!, "original", cancellationToken);
-            await File.WriteAllBytesAsync(path, bytes, cancellationToken);
-        }
-
-        return path;
-    }
+    /// <summary>
+    /// The original downloaded into this computer's temporary folder (<c>&lt;id&gt;-&lt;size&gt;.&lt;ext&gt;</c>), once: streamed to disk through a file of its own,
+    /// one download per file at a time; the folder is kept under <see cref="DownloadLimit"/>.
+    /// </summary>
+    public Task<string> GetOriginalAsync(PhotoRecord photo, CancellationToken cancellationToken) =>
+        DownloadOnceAsync(photo, "original", _ => $"{photo.RemoteId}-{photo.Size}{Path.GetExtension(photo.FileName)}", null, cancellationToken);
 
     public bool MakesVideoPosters => false;
 
-    public bool CanEditVideos => false;
+    /// <summary>Until a video says otherwise, MatPhoto is taken to have the video API; an edit it does not know (404) switches editing off with its message.</summary>
+    public bool CanEditVideos => _videoApi != false;
 
-    public Task<string?> RenderVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+    /// <summary><c>render</c>: MatPhoto's frame-exact MP4 of the edit as it is now (kept per edit; MatPhoto may first prepare it – the progress says how far).</summary>
+    public async Task<string?> RenderVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (_videoApi == false)
+        {
+            throw new BusinessException("Als MP4 umwandeln kann MatPhoto erst nach einem Update.");
+        }
 
-    public Task<VideoEditWritten> WriteVideoEditAsync(CatalogStore store, PhotoRecord photo, VideoEditChange change, CancellationToken cancellationToken) =>
-        throw new BusinessException("Zum Bearbeiten von Videos braucht MatPhoto ein Update.");
+        var edit = photo.EditStamp.Length > 0 ? photo.EditStamp : "original";
+        try
+        {
+            return await DownloadOnceAsync(photo, "render", _ => $"{photo.RemoteId}-{photo.Size}-{edit}.mp4", progress, cancellationToken);
+        }
+        catch (StorageException ex) when (ex.IsNotFound)
+        {
+            // 404: a MatPhoto without the video API
+            throw new BusinessException("Als MP4 umwandeln kann MatPhoto erst nach einem Update.");
+        }
+    }
 
+    /// <summary>
+    /// A file the system's player opens: <c>play</c> – MatPhoto's H.264 rendition when the original is not one every player knows (a 3GP), else the original –;
+    /// the original from a MatPhoto without the video API.
+    /// </summary>
+    public async Task<string> GetPlayableAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
+    {
+        if (_videoApi == false)
+        {
+            return await GetOriginalAsync(photo, cancellationToken);
+        }
+
+        try
+        {
+            return await DownloadOnceAsync(photo, "play",
+                type => $"{photo.RemoteId}-{photo.Size}-play{(type == "video/mp4" ? ".mp4" : Path.GetExtension(photo.FileName))}", progress, cancellationToken);
+        }
+        catch (StorageException ex) when (ex.IsNotFound)
+        {
+            return await GetOriginalAsync(photo, cancellationToken);
+        }
+    }
+
+    /// <summary><c>PUT …/video</c> with the fields the view changed – checked first on what the index has, MatPhoto checks them on what it has.</summary>
+    public async Task<VideoEditWritten> WriteVideoEditAsync(CatalogStore store, PhotoRecord photo, VideoEditChange change, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        if (_videoApi == false)
+        {
+            throw new BusinessException(VideoUpdateMessage);
+        }
+
+        var (merged, _, _) = change.OnTo(store.VideoEditOf(photo.Id), photo.VideoRotation, photo.VideoFlip);
+        Business.VideoService.EnsureValid(merged);
+        var body = VideoBody(change);
+        MatPhotoMediaDto media;
+        try
+        {
+            media = await _client.PutVideoAsync(RemoteId, photo.RemoteId!, body, cancellationToken);
+        }
+        catch (StorageException ex) when (ex.IsNotFound)
+        {
+            // 404 for a video it has: a MatPhoto without the video API
+            _videoApi = false;
+            throw new BusinessException(VideoUpdateMessage);
+        }
+
+        if (media.Video is null)
+        {
+            _videoApi = false;
+            throw new BusinessException(VideoUpdateMessage);
+        }
+
+        var record = ToRecord(media);
+        store.PutAnswer(photo.Path, record);
+        return new VideoEditWritten(record.Photo.Marks, record.Develop, record.Photo.VideoEdit, record.SidecarModified);
+    }
+
+    /// <summary>
+    /// What the engine reads: an original up to <see cref="StreamAbove"/> downloaded once and read from disk, a larger one read where it is through HTTP ranges
+    /// (one open response, a new one per seek – nothing waits for the whole file).
+    /// </summary>
     public async Task<Func<VideoInput>> OpenVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
     {
-        // as today: the original downloaded, then played here (the stream above 64 MB comes with the MatPhoto-library work)
-        var path = await GetOriginalAsync(photo, cancellationToken);
-        return () => VideoInput.FromFile(path);
+        var cached = Path.Combine(_downloads, $"{photo.RemoteId}-{photo.Size}{Path.GetExtension(photo.FileName)}");
+        if (photo.Size <= StreamAbove || File.Exists(cached))
+        {
+            var path = await GetOriginalAsync(photo, cancellationToken);
+            return () => VideoInput.FromFile(path);
+        }
+
+        var address = _client.FileAddress(RemoteId, photo.RemoteId!, "original");
+        var first = await HttpRangeStream.OpenAsync(_client.Streaming, address, cancellationToken);
+        var name = photo.FileName;
+        var stream = first;
+        return () =>
+        {
+            // the first opening takes the stream asked for above, every other one (a player opened again) its own
+            var next = Interlocked.Exchange(ref stream, null) ?? HttpRangeStream.OpenAsync(_client.Streaming, address, CancellationToken.None).GetAwaiter().GetResult();
+            return VideoInput.FromStream(next, name);
+        };
+    }
+
+    /// <summary>
+    /// A file of a media downloaded once into the temporary folder of the library: one download per file at a time (a second caller waits and takes the
+    /// file), then the folder is trimmed to <see cref="DownloadLimit"/>.
+    /// </summary>
+    private async Task<string> DownloadOnceAsync(PhotoRecord photo, string kind, Func<string?, string> name, IProgress<WorkProgress>? progress,
+        CancellationToken cancellationToken)
+    {
+        Directory.CreateDirectory(_downloads);
+        var key = $"{photo.RemoteId}|{kind}";
+        var gate = _downloading.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            // a file of the same kind with any media type (play: MP4 or the original's)
+            var known = name(null);
+            var there = kind == "play"
+                ? Directory.EnumerateFiles(_downloads, Path.GetFileNameWithoutExtension(known) + ".*").FirstOrDefault(file => !file.EndsWith(".part", StringComparison.Ordinal))
+                : File.Exists(Path.Combine(_downloads, known)) ? Path.Combine(_downloads, known) : null;
+            if (there is null)
+            {
+                there = await _client.DownloadAsync(RemoteId, photo.RemoteId!, kind, type => Path.Combine(_downloads, name(type)), progress, cancellationToken);
+                await Task.Run(() => TrimDownloads(_downloads, there), CancellationToken.None);
+            }
+
+            Touch(there);
+            return there;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    /// <summary>
+    /// The temporary folder of a library under <see cref="DownloadLimit"/>: half downloads older than a day go, then the files read longest ago until the rest
+    /// fits – never <paramref name="keep"/>, a file in use stays.
+    /// </summary>
+    internal static void TrimDownloads(string folder, string? keep)
+    {
+        if (!Directory.Exists(folder))
+        {
+            return;
+        }
+
+        var files = new DirectoryInfo(folder).GetFiles().ToList();
+        foreach (var part in files.Where(file => file.Name.EndsWith(".part", StringComparison.Ordinal) && file.LastWriteTimeUtc < DateTime.UtcNow.AddDays(-1)).ToList())
+        {
+            if (DeleteQuietly(part))
+            {
+                files.Remove(part);
+            }
+        }
+
+        var total = files.Sum(file => file.Length);
+        foreach (var file in files.Where(file => !file.Name.EndsWith(".part", StringComparison.Ordinal)).OrderBy(file => file.LastAccessTimeUtc))
+        {
+            if (total <= DownloadLimit)
+            {
+                break;
+            }
+
+            var length = file.Length;
+            if (!string.Equals(file.FullName, keep is null ? null : Path.GetFullPath(keep), StringComparison.OrdinalIgnoreCase) && DeleteQuietly(file))
+            {
+                total -= length;
+            }
+        }
+    }
+
+    private static bool DeleteQuietly(FileInfo file)
+    {
+        try
+        {
+            file.Delete();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Marks a download as read now (the systems do not keep the time a file was read reliably).</summary>
+    private static void Touch(string file)
+    {
+        try
+        {
+            File.SetLastAccessTimeUtc(file, DateTime.UtcNow);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // it goes earlier
+        }
+    }
+
+    /// <summary>The body of <c>PUT …/video</c>: only what the view changed; <c>null</c> clears the end and the poster.</summary>
+    internal static JsonObject VideoBody(VideoEditChange change)
+    {
+        var body = new JsonObject();
+        if (change.Edit.TrimStartMs != change.FromEdit.TrimStartMs)
+        {
+            body["trimStartMs"] = change.Edit.TrimStartMs;
+        }
+
+        if (change.Edit.TrimEndMs != change.FromEdit.TrimEndMs)
+        {
+            body["trimEndMs"] = change.Edit.TrimEndMs;
+        }
+
+        if (change.Edit.PosterTimeMs != change.FromEdit.PosterTimeMs)
+        {
+            body["posterTimeMs"] = change.Edit.PosterTimeMs;
+        }
+
+        if (change.Edit.Mute != change.FromEdit.Mute)
+        {
+            body["mute"] = change.Edit.Mute;
+        }
+
+        if (change.Rotation != change.FromRotation)
+        {
+            body["rotation"] = ((change.Rotation % 4) + 4) % 4;
+        }
+
+        if (change.Flip != change.FromFlip)
+        {
+            body["flipHorizontal"] = change.Flip;
+        }
+
+        return body;
     }
 
     public async Task<ServerPicture?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken) =>
@@ -211,12 +449,24 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         foreach (var (photo, marks, develop) in changes)
         {
             var result = await _client.PutMarksAsync(RemoteId, photo.RemoteId!, marks, cancellationToken);
-            if (develop is not null && DevelopBody(result.Develop, develop) is { } body)
+            if (photo.Kind == MediaKind.Video)
+            {
+                // a video has no development in MatPhoto: a turn or mirror (the sidecar of an imported video) goes into its video edit
+                if (develop is not null && (develop.To.Rotation != develop.From.Rotation || develop.To.FlipHorizontal != develop.From.FlipHorizontal)
+                    && result.Video is { } video)
+                {
+                    var turn = new VideoEditChange(VideoEdit.Empty, develop.To.Rotation, develop.To.FlipHorizontal, VideoEdit.Empty, develop.From.Rotation,
+                        develop.From.FlipHorizontal);
+                    result = await _client.PutVideoAsync(RemoteId, photo.RemoteId!, VideoBody(turn), cancellationToken);
+                }
+            }
+            else if (develop is not null && DevelopBody(result.Develop, develop) is { } body)
             {
                 result = await _client.PutDevelopAsync(RemoteId, photo.RemoteId!, body, cancellationToken);
             }
 
-            written.Add((photo.Id, result.Marks?.ToMarks() ?? marks, result.Develop ?? DevelopSettings.Default, PictureStamp(result)));
+            var record = ToRecord(result);
+            written.Add((photo.Id, result.Marks?.ToMarks() ?? marks, record.Develop, record.SidecarModified));
         }
 
         return written;
@@ -445,7 +695,52 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         return body;
     }
 
-    private static (PhotoRecord Photo, DevelopSettings Develop, long SidecarModified) ToRecord(MatPhotoMediaDto media) => (new PhotoRecord
+    /// <summary>
+    /// A media of MatPhoto as the index keeps it – the one mapping of every answer (pages, the change feed, the answers to a change, one photo): a video's turn
+    /// and mirror come from its <c>video</c> (MatPhoto answers no development for a video), its edit and length too. A video without <c>video</c> tells a
+    /// MatPhoto older than the video API.
+    /// </summary>
+    private (PhotoRecord Photo, DevelopSettings Develop, long SidecarModified) ToRecord(MatPhotoMediaDto media)
+    {
+        if (media.Kind == "video")
+        {
+            _videoApi = media.Video is not null;
+        }
+
+        return Map(media);
+    }
+
+    internal static (PhotoRecord Photo, DevelopSettings Develop, long SidecarModified) Map(MatPhotoMediaDto media)
+    {
+        var video = media.Kind == "video" ? media.Video : null;
+        var develop = video is null ? media.Develop ?? DevelopSettings.Default
+            : DevelopSettings.Default with { Rotation = ((video.Rotation % 4) + 4) % 4, FlipHorizontal = video.FlipHorizontal };
+        var record = ToPhoto(media) with
+        {
+            DurationMs = media.DurationMs ?? video?.DurationMs,
+            VideoEdit = video is null ? VideoEdit.Empty : new VideoEdit
+            {
+                TrimStartMs = Math.Max(0, video.TrimStartMs),
+                TrimEndMs = video.TrimEndMs,
+                PosterTimeMs = video.PosterTimeMs,
+                Mute = video.Mute,
+            },
+            VideoRotation = develop.Rotation,
+            VideoFlip = develop.FlipHorizontal,
+            Video = video is null ? null : new VideoFacts
+            {
+                DurationMs = video.DurationMs ?? media.DurationMs ?? 0,
+                Width = video.Width,
+                Height = video.Height,
+                FrameRate = video.FrameRate,
+                VideoCodec = video.VideoCodec,
+                AudioCodec = video.AudioCodec,
+            },
+        };
+        return (record, develop, PictureStamp(media));
+    }
+
+    private static PhotoRecord ToPhoto(MatPhotoMediaDto media) => new()
     {
         Path = LibraryLayout.Join(media.AlbumPath, media.FileName),
         AlbumPath = media.AlbumPath,
@@ -469,7 +764,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         Marks = media.Marks?.ToMarks() ?? PhotoMarks.Empty,
         RemoteId = media.Id,
         ContentHash = ContentHash.IsHash(media.ContentHash) ? media.ContentHash : null,
-    }, media.Develop ?? DevelopSettings.Default, PictureStamp(media));
+    };
 
     /// <summary>
     /// The version of the server's pictures of a photo as a number for the index (<see cref="PhotoRecord.PictureVersion"/>; it only compares): a mark leaves it

@@ -571,6 +571,9 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 
     public Task<string?> RenderVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
 
+    public Task<string> GetPlayableAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken) =>
+        GetOriginalAsync(photo, cancellationToken);
+
     public Task<VideoEditWritten> WriteVideoEditAsync(CatalogStore store, PhotoRecord photo, VideoEditChange change, CancellationToken cancellationToken) =>
         Task.Run(() =>
         {

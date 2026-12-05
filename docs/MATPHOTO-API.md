@@ -52,7 +52,7 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
 | `GET libraries/{lib}/albums` | `[{ "path", "photoCount" }]` (also empty albums) |
 | `GET libraries/{lib}/media/{id}/thumb` | JPEG, long edge ≥ 480, **developed** (see below for a picture the server cannot develop now) |
 | `GET libraries/{lib}/media/{id}/preview` | JPEG, long edge ≥ 2048, **developed** |
-| `GET libraries/{lib}/media/{id}/original` | the original file (Range support welcome) |
+| `GET libraries/{lib}/media/{id}/original` | the original file, with a single `Range` and `HEAD` (ThixPhoto reads a video above 64 MB through ranges, see "Videos") |
 
 **Media**:
 
@@ -177,6 +177,64 @@ An upload (`POST …/media`) sends `file` before `sidecar` (an older MatPhoto ta
   `X-MatPhoto-Duplicate: true` (ThixPhoto counts it as "hatte die Bibliothek schon" and, when it moves, leaves it on the card).
   `keep`: the person chose a file the library has (Einstellungen › Doppelte Fotos überspringen off) – it is written as before, beside a
   file of the same name as `IMG_1 (2).jpg`.
+
+## Videos
+
+A video is a Media of `kind: "video"`. Its edit is the one of FORMAT.md ("Videos": `thixphoto:TrimStart`, `TrimEnd`, `PosterTime`,
+`Mute` in the sidecar, the turn and mirror of the development) – MatPhoto writes it into the same sidecar, so a folder library on the
+same NAS folder and a MatPhoto library see the same edit. Times are integer milliseconds from the first frame a player shows.
+
+**In the Media** (from MatPhoto with the video API on):
+
+- `"durationMs": 6040 | null` at the top (null: a photo, or not read yet);
+- `"video"`, `null` for a photo:
+
+```json
+"video": {
+  "durationMs": 6040, "width": 176, "height": 144, "frameRate": 15.0,
+  "videoCodec": "h263", "audioCodec": "amr_nb",
+  "trimStartMs": 1000, "trimEndMs": 4000, "posterTimeMs": 2500, "mute": true,
+  "rotation": 1, "flipHorizontal": false,
+  "play": "direct|browser|ready|pending|failed|none"
+}
+```
+
+- `audioCodec: null` means no sound. `width` and `height` are upright: the sample aspect ratio applied, then the file's own rotation –
+  before the person's turn.
+- `trimEndMs: null` = to the end, `posterTimeMs: null` = automatic (FORMAT.md's poster rule). A range shorter than 100 ms counts as
+  none; values beyond the duration are kept and applied when read (FORMAT.md's reading rules).
+- For a video `develop` is `null`: its turn and mirror live in `video` (`rotation` 0–3 quarter turns clockwise, `flipHorizontal`).
+  ThixPhoto takes them from there in every answer (pages, the change feed, the answers to `PUT …/marks` and `PUT …/video`, one photo) –
+  a star given to a video never loses its turn.
+- `version` changes with a video edit; `pictureVersion` only when the tile changes (turn, mirror, range, poster – never the sound).
+
+**Requests:**
+
+| Request | Answer |
+|---|---|
+| `PUT libraries/{lib}/media/{id}/video` `{ "trimStartMs"?, "trimEndMs"?, "posterTimeMs"?, "mute"?, "rotation"?, "flipHorizontal"? }` | the Media. A field **left out keeps** its value. **`null` clears** `trimEndMs` (to the end) and `posterTimeMs` (automatic) – `null` for any other field is a 400. MatPhoto merges the body onto what it has and checks the result. **400** `{ message, field }` for `trimStartMs < 0`, `trimEndMs < trimStartMs + 100`, `posterTimeMs < 0`, `rotation` not 0–3, a wrong type, a name twice, a photo (`field: "video"`). Viewer: **403** (Editor and up). Hidden or unknown: **404**. |
+| `PUT …/media/{id}/develop` on a video | **400** `{ "message": "Videos werden über …/video bearbeitet.", "field": "develop" }` |
+| `GET\|HEAD …/media/{id}/play` | **200**: the file, with a single `Range` and `HEAD` – the original with its MIME type when browsers play it (`direct`, `browser`), else MatPhoto's rendition (`video/mp4`). **202** `{ "state": "pending", "phase": "queued"\|"copy"\|"convert", "progress": 0–100, "queue": n }` with `Retry-After: 2` while MatPhoto prepares it (the request queues it). **422** `{ message, field: "play" }` when it failed. **404**. Viewer and up, shared links too. |
+| `GET\|HEAD …/media/{id}/render` | the frame-exact edited MP4 of the **current** edit: **200** (ranges, `Content-Disposition: attachment; filename="CLIP0001 (bearbeitet).mp4"`), **202** as above, **422** failed, **404** for a photo. Without an edit "Als MP4" of the whole video. Viewer and up (a download). |
+
+**What ThixPhoto does with them** (`MatPhotoSource`, `MatPhotoClient`, `HttpRangeStream`):
+
+- **It decodes `original` itself**, at full quality and without waiting: an original up to **64 MB** is downloaded once into this
+  computer's temporary folder (`%TEMP%/ThixPhoto/<library>`; streamed to disk through a `.part` file of its own and renamed at its end,
+  one download per file at a time – the tile, the player and an export share it; the folder is kept under 2 GB, the files read longest ago
+  go first, half downloads of an earlier run are removed). A larger one is read where it is through **HTTP ranges**: `HEAD` for its
+  length, then ONE open response of `bytes=N-` for the reads one after the other – a seek forward of up to 256 KB reads on in it, any
+  other seek opens the next one. Every read waits at most 60 s for its next bytes (no overall timeout on these downloads). The token goes
+  in the `Authorization` header, never in an address.
+- **`play`** only: as a fallback when its engine cannot decode the original, and for "Mit dem Player des Systems öffnen" (a 3GP becomes
+  an H.264 MP4 every system player knows).
+- **`render`** for the export "Als MP4 (von MatPhoto)", kept per edit.
+- While MatPhoto answers 202, ThixPhoto asks again after `Retry-After` and shows the progress; it gives up after 2 minutes without
+  progress. 422: MatPhoto's message is shown.
+- A change sends **only the fields the view changed** (another device's change of the other fields stays); the answer goes into the index
+  as for marks (onto the row still where it was asked).
+- **A MatPhoto without the video API** answers `video` missing and `PUT …/video`, `play`, `render` 404: ThixPhoto plays the original and
+  locks the panel "Bearbeiten" with "Zum Bearbeiten von Videos braucht MatPhoto ein Update."; "Als MP4" says MatPhoto needs an update.
 
 ## Collections
 

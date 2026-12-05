@@ -19,4 +19,7 @@ public enum StorageErrorKind
 public sealed class StorageException(StorageErrorKind kind, string message, Exception? inner = null) : Exception(message, inner)
 {
     public StorageErrorKind Kind { get; } = kind;
+
+    /// <summary>The server answered that it does not know what was asked (HTTP 404) – an older MatPhoto, a photo gone.</summary>
+    public bool IsNotFound { get; init; }
 }
