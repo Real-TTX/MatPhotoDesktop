@@ -17,7 +17,12 @@ public sealed record MatPhotoDeviceToken(string Token, string AccountName);
 
 public sealed record MatPhotoLibraryDto(string Id, string Name, int PhotoCount, bool CanWrite, string AlbumDateFormat);
 
-public sealed record MatPhotoMarksDto(int Rating, string Flag, string Label, IReadOnlyList<string> Keywords, string Title, string Caption, string Creator, string Copyright)
+/// <summary>
+/// The marks of a photo in MatPhoto. <paramref name="Faces"/>: the face regions its sidecar names (MatPhoto 2026-12 and later; read only – MatPhoto keeps them
+/// when marks are sent, and a MatPhoto library is named in MatPhoto).
+/// </summary>
+public sealed record MatPhotoMarksDto(int Rating, string Flag, string Label, IReadOnlyList<string> Keywords, string Title, string Caption, string Creator, string Copyright,
+    IReadOnlyList<FaceRegion>? Faces = null)
 {
     public PhotoMarks ToMarks() => new()
     {
@@ -29,6 +34,7 @@ public sealed record MatPhotoMarksDto(int Rating, string Flag, string Label, IRe
         Caption = Caption ?? "",
         Creator = Creator ?? "",
         Copyright = Copyright ?? "",
+        Faces = Faces ?? [],
     };
 
     public static MatPhotoMarksDto Of(PhotoMarks marks) => new(marks.Rating, marks.Flag switch { PhotoFlag.Pick => "pick", PhotoFlag.Reject => "reject", _ => "none" },
@@ -95,7 +101,16 @@ public sealed record MatPhotoMediaDto
     /// tell it yet.
     /// </summary>
     public string? PictureVersion { get; init; }
+
+    /// <summary>
+    /// The SHA-256 of the file (<see cref="Files.ContentHash"/>: the same rule on both sides), what the import compares; empty or null: a MatPhoto that does not
+    /// tell it (the import then hashes the original of a photo of the same size).
+    /// </summary>
+    public string? ContentHash { get; init; }
 }
+
+/// <summary>The answer of an upload: the photo, and whether MatPhoto had the file already and answered the photo that has it (<c>X-MatPhoto-Duplicate</c>).</summary>
+public sealed record MatPhotoUpload(MatPhotoMediaDto Media, bool AlreadyThere);
 
 public sealed record MatPhotoMediaPage(IReadOnlyList<MatPhotoMediaDto> Items, string? Next, long Revision);
 
@@ -254,18 +269,30 @@ internal sealed class MatPhotoClient : IDisposable
     public Task EmptyTrashAsync(string library, CancellationToken cancellationToken) =>
         SendAsync<JsonElement>(HttpMethod.Post, $"libraries/{Esc(library)}/trash/empty", new { }, cancellationToken);
 
-    public async Task<MatPhotoMediaDto> UploadAsync(string library, string albumPath, string filePath, CancellationToken cancellationToken)
+    /// <summary>
+    /// Uploads a file into an album with its time and – after the file, so a MatPhoto that knows no sidecar skips it as a second file – its XMP sidecar.
+    /// <paramref name="keepDuplicate"/>: <c>duplicates=keep</c>, the file is written even when MatPhoto has its content already.
+    /// </summary>
+    public async Task<MatPhotoUpload> UploadAsync(string library, string albumPath, string filePath, string? sidecarPath, bool keepDuplicate, CancellationToken cancellationToken)
     {
         await using var stream = File.OpenRead(filePath);
+        await using var sidecar = sidecarPath is null ? null : File.OpenRead(sidecarPath);
         using var content = new MultipartFormDataContent
         {
             { new StringContent(albumPath), "albumPath" },
             { new StringContent(File.GetLastWriteTimeUtc(filePath).ToString("O")), "modified" },
+            { new StringContent(keepDuplicate ? "keep" : "skip"), "duplicates" },
             { new StreamContent(stream), "file", Path.GetFileName(filePath) },
         };
+        if (sidecar is not null)
+        {
+            content.Add(new StreamContent(sidecar), "sidecar", Path.GetFileName(sidecarPath!));
+        }
+
         using var response = await _http.PostAsync($"libraries/{Esc(library)}/media", content, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
-        return (await response.Content.ReadFromJsonAsync<MatPhotoMediaDto>(Json, cancellationToken))!;
+        var duplicate = response.Headers.TryGetValues("X-MatPhoto-Duplicate", out var values) && values.Any(value => value.Equals("true", StringComparison.OrdinalIgnoreCase));
+        return new MatPhotoUpload((await response.Content.ReadFromJsonAsync<MatPhotoMediaDto>(Json, cancellationToken))!, duplicate);
     }
 
     public Task<IReadOnlyList<MatPhotoCollectionDto>> GetCollectionsAsync(string library, CancellationToken cancellationToken) =>

@@ -89,7 +89,7 @@ public static class ExportService
         try
         {
             await File.WriteAllBytesAsync(file, bytes, cancellationToken);
-            var path = await session.Source.ImportFileAsync(session.Store, file, photo.AlbumPath, move: true, cancellationToken);
+            var path = (await session.Source.ImportFileAsync(session.Store, file, photo.AlbumPath, move: true, keepDuplicate: true, cancellationToken)).Path;
             LibraryService.RaiseChanged();
             var copy = session.Store.FindByPath(path) ?? throw new BusinessException("Die Kopie ist gespeichert, aber noch nicht im Verzeichnis – lies die Bibliothek neu ein.");
 

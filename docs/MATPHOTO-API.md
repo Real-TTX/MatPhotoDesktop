@@ -47,7 +47,7 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
 |---|---|
 | `GET libraries` | `[{ "id", "name", "photoCount", "canWrite", "albumDateFormat": "yyyy.MM.dd" }]` |
 | `GET libraries/{lib}/media?limit=500&cursor=…` | `{ "items": [Media], "next": "<cursor or null>", "revision": 1234 }` (stable order) |
-| `GET libraries/{lib}/changes?since=<revision>` | `{ "items": [Media changed or moved], "deleted": ["<id>"], "albums": ["<path>"], "revision", "collectionsChanged": false }` |
+| `GET libraries/{lib}/changes?since=<revision>` | `{ "items": [Media changed or moved], "deleted": ["<id>"], "albums": ["<path>" of albums new, renamed, moved or counted again], "revision", "collectionsChanged": false }` |
 | `GET libraries/{lib}/media/{id}` | the Media as MatPhoto has it now: a record older than MatPhoto's reading of sidecars reads the sidecar first and keeps what it read; when that read fails, the record as it is with `developRead: false`. 404 for what the pages hide (a photo in the trash, the video part of a Live Photo) |
 | `GET libraries/{lib}/albums` | `[{ "path", "photoCount" }]` (also empty albums) |
 | `GET libraries/{lib}/media/{id}/thumb` | JPEG, long edge ≥ 480, **developed** (see below for a picture the server cannot develop now) |
@@ -70,7 +70,8 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
   "cameraMake": "Canon", "cameraModel": "Canon EOS R6", "lensModel": "RF24-105mm F4 L IS USM",
   "fNumber": 4.0, "exposureTime": 0.004, "iso": 100, "focalLength": 35,
   "latitude": 53.55, "longitude": 10.0,
-  "marks": { "rating": 4, "flag": "pick", "label": "green", "keywords": ["Familie|Julius"], "title": "", "caption": "", "creator": "", "copyright": "" },
+  "marks": { "rating": 4, "flag": "pick", "label": "green", "keywords": ["Familie|Julius"], "title": "", "caption": "", "creator": "", "copyright": "",
+             "faces": [ { "x": 0.2, "y": 0.3, "width": 0.12, "height": 0.16, "name": "Lena", "notNames": [] } ] },
   "develop": { "exposure": 0.3, "contrast": 15, "highlights": 0, "shadows": 0, "whites": 0, "blacks": 0, "temperature": 0, "tint": 0,
                "vibrance": 25, "saturation": 0, "clarity": 12, "dehaze": 0, "sharpness": 0, "vignette": 0, "grayscale": false,
                "enhance": 0, "texture": 0, "sky": 0, "goldenHour": 0, "foliage": 0, "glow": 0, "shadowHue": 0, "shadowSaturation": 0,
@@ -78,11 +79,18 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
                "rotation": 0, "flipHorizontal": false, "angle": 0, "cropLeft": 0, "cropTop": 0, "cropRight": 1, "cropBottom": 1 },
   "developRead": true,
   "version": "a41c9e",
-  "pictureVersion": "9f2c41d07a3b5e61"
+  "pictureVersion": "9f2c41d07a3b5e61",
+  "contentHash": "5f1b0e…64 hex digits"
 }
 ```
 
 `kind`: `photo` | `video`. `flag`: `none` | `pick` | `reject`. `label`: `none` | `red` | `yellow` | `green` | `blue` | `purple`.
+`marks.faces` (MatPhoto from December 2026 on; missing or `null` from an older one): the face regions the photo's sidecar names (FORMAT.md,
+"Gesichter und Personen") – `x`/`y` the **top left** of the box, `width`/`height`, all 0 … 1 of the photo upright and undeveloped,
+`name` (empty: only `notNames`). **Read only**: `PUT …/marks` keeps the faces the sidecar has (an app sends none), and `version` and the
+change feed follow a change of them. People of a MatPhoto library are named in MatPhoto (its recognition runs on the server); ThixPhoto shows
+them on its page Personen and filters by them, and runs no recognition of its own on a MatPhoto library. There are no people endpoints: the names
+live in the sidecars, which MatPhoto and ThixPhoto (on the same NAS folder) both read and write.
 The development has the fields (and ranges) of FORMAT.md; in `PUT …/develop` a field a client leaves out keeps the value the sidecar has (a
 photo without a development starts from 0 and the crop 0, 0, 1, 1), so older clients keep working and erase nothing. `develop` is `null` for a
 development that develops nothing (MatPhoto keeps such values only in the sidecar). MatPhoto develops the thumbnails and previews with the same
@@ -95,6 +103,18 @@ development, so a mark never fetches them again). Every change raises the librar
 moved photo keeps its `id` and appears in `changes.items` with its new `albumPath`. ThixPhoto keeps a local id per photo (the grid and the
 photo view hold it): it moves the photos of one feed by `id` in two steps (every moving photo first to a place of its own, then to its
 path), so photos that swap their paths, or one that takes the path another one leaves, keep their ids and leave no second entry behind.
+`changes.albums` names the albums that are new, renamed, moved or counted again – never the path an album left, never an album put into
+the trash: when it names an album ThixPhoto does not know (one made, renamed or moved into another album elsewhere), when `deleted` names
+photos (an album put into the trash takes its photos along) or when the revision changed and the feed names nothing (an empty album put
+into the trash), ThixPhoto takes `GET albums` again, so the folder an album left shows nowhere as an empty album. A year folder a move or a
+delete (`albums/trash`) left empty is no album of MatPhoto (it lists folders with photos and the albums apps made); ThixPhoto's index forgets
+it.
+
+Before an album goes into a folder (`albums/rename` into another folder, `POST albums` inside one), ThixPhoto asks `GET albums` whether
+the folder is still an album or lies above one – `albums/rename` and `POST albums` make the folders above a new path, so an album another
+device just put into the trash would come back as a plain folder. ThixPhoto sends only paths MatPhoto's `CleanPath` takes: every part a
+name MatPhoto would give (no two spaces in a row, no dot or space at the end – of any length: a date and a title of 110 characters make 121),
+the whole path at most 1000 characters; an album its scan found with another name is neither renamed nor moved, and nothing goes into it.
 
 `developRead` is `false` when MatPhoto could not read the photo's development: `develop` is then a reading of an older MatPhoto it could
 not refresh (the sidecar is locked, the storage fails, …) or the sidecar cannot be read at all (no permission). ThixPhoto copies nothing
@@ -113,14 +133,14 @@ picture in its place with the header `X-MatPhoto-Picture: undeveloped` and `Cach
 | `PUT libraries/{lib}/media/{id}/marks` `Marks` | the Media |
 | `PUT libraries/{lib}/media/{id}/develop` `Develop` | the Media (thumbnails are rendered again) |
 | `POST libraries/{lib}/albums` `{ "path" }` | 200; 409 when it exists |
-| `POST libraries/{lib}/albums/rename` `{ "path", "newPath" }` | 200 (its photos keep their ids) |
+| `POST libraries/{lib}/albums/rename` `{ "path", "newPath" }` | `{ "path", "photoCount" }`: a new name, or a new place – `newPath` may lie in another folder (an album inside another album, back into a year folder): the folder moves with everything in it (photos keep their ids, the albums inside it move along), the folders above `newPath` are made; 400 for a path inside the album itself, 409 when an album is there |
 | `POST libraries/{lib}/albums/trash` `{ "path" }` | 200 (album and photos into the trash) |
 | `POST libraries/{lib}/media/move` `{ "ids": [], "albumPath" }` | `[Media]` (name clashes get " (2)") |
 | `POST libraries/{lib}/media/trash` `{ "ids": [] }` | 200 |
 | `GET libraries/{lib}/trash` | `[{ "id", "originalPath", "fileName", "size", "deletedDate", "kind" }]` |
 | `POST libraries/{lib}/trash/restore` `{ "ids": [] }` | `[Media]` (back where they were) |
 | `POST libraries/{lib}/trash/empty` `{}` | 200 |
-| `POST libraries/{lib}/media` multipart: `albumPath`, `modified` (ISO), `file` | the new Media (the import) |
+| `POST libraries/{lib}/media` multipart: `albumPath`, `modified` (ISO), `duplicates` (`skip` or `keep`), `file`, then optionally `sidecar` | the new Media (the import); a file the library has: the Media that has it with `X-MatPhoto-Duplicate: true` |
 
 A change of marks sends only `marks` (the development stays as MatPhoto has it). A change of the development first sends `marks` too:
 the answer has the development of the sidecar, which may hold more than ThixPhoto's index knows (Lightroom's texture or split toning
@@ -140,6 +160,23 @@ photo's entry while that is still where it was when ThixPhoto asked – a photo 
 back –, and a photo MatPhoto had moved before the change feed told it moves with its entry. A copy needs MatPhoto's confirmation: while
 MatPhoto cannot be reached, or when it answers `developRead: false`, nothing is copied; the photo view then opens the photo from the
 index with a note and no preset of it. A MatPhoto without that call (404, or 401 from the sign-in of its pages) leaves them to the index.
+
+**The import.** `contentHash` is the SHA-256 of the file as lowercase hex, by MatPhoto's rule (`MediaIndexer`; ThixPhoto's
+`ContentHash` is the same): a photo whole; a video up to 64 MB whole, a larger one over its size (8 bytes, little endian), its first and
+its last 4 MB. Empty or missing: unknown (an older MatPhoto). ThixPhoto keeps it in its index and compares the files of an import with
+the photos of the same size by it, so a photo the library has is found under any name without fetching its original (an older MatPhoto:
+ThixPhoto fetches the original of a photo of the same size and hashes it).
+
+An upload (`POST …/media`) sends `file` before `sidecar` (an older MatPhoto takes the first file part and skips a second one):
+- `sidecar`: the XMP sidecar of the file on the card (`IMG_1.JPG.xmp`, else Adobe's `IMG_1.xmp`). MatPhoto writes it beside the new
+  file under its sidecar name before it reads the file, so the answered Media has its marks and development and the sidecar keeps what
+  only Lightroom knows. When the answer lacks the sidecar's marks or development (an older MatPhoto), ThixPhoto sends them with
+  `PUT …/marks` / `PUT …/develop`.
+- `duplicates`: `skip` (what ThixPhoto sends for a file it did not find in the library) – a file whose content the library has
+  (`contentHash` and `size`, not in the trash) is not written again; the answer is the Media that has it with the header
+  `X-MatPhoto-Duplicate: true` (ThixPhoto counts it as "hatte die Bibliothek schon" and, when it moves, leaves it on the card).
+  `keep`: the person chose a file the library has (Einstellungen › Doppelte Fotos überspringen off) – it is written as before, beside a
+  file of the same name as `IMG_1 (2).jpg`.
 
 ## Collections
 

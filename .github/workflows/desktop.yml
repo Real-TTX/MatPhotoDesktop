@@ -112,9 +112,26 @@ jobs:
         run: dotnet build ThixPhoto.slnx -c Release --no-restore ${{ needs.version.outputs.props }}
 
       # Every test project of the solution (ThixPhoto.Tests: library format, libraries of two computers, develop, import, export,
-      # MatPhoto, cloud, setup; ThixPhoto.UiTests: the UI rendered headless).
+      # MatPhoto, cloud, setup; ThixPhoto.UiTests: the UI rendered headless). A test that hangs is stopped after 10 minutes with a
+      # dump of the test host (the step after it prints the stacks of every thread), the whole step after 30.
       - name: Test
-        run: dotnet test ThixPhoto.slnx -c Release --no-build --logger GitHubActions
+        timeout-minutes: 30
+        run: dotnet test ThixPhoto.slnx -c Release --no-build --logger GitHubActions --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type full --results-directory TestResults
+
+      - name: Stacks of a hanging test
+        if: failure()
+        shell: bash
+        run: scripts/test-hang-stacks.sh TestResults
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-windows
+          path: |
+            TestResults/**/*.xml
+            TestResults/**/*.txt
+          retention-days: 7
+          if-no-files-found: ignore
 
       - name: Publish (win-x64, self-contained single file)
         run: dotnet publish src/ThixPhoto/ThixPhoto.csproj -c Release -r win-x64 -o publish ${{ needs.version.outputs.props }}
@@ -162,9 +179,25 @@ jobs:
       - name: Build
         run: dotnet build ThixPhoto.slnx -c Release --no-restore ${{ needs.version.outputs.props }}
 
-      # The same tests as on Windows, here with the macOS defaults (Keychain, LaunchAgent, Finder).
+      # The same tests as on Windows, here with the macOS defaults (Keychain, LaunchAgent, Finder); a hang is stopped and shown the same way.
       - name: Test
-        run: dotnet test ThixPhoto.slnx -c Release --no-build --logger GitHubActions
+        timeout-minutes: 30
+        run: dotnet test ThixPhoto.slnx -c Release --no-build --logger GitHubActions --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type full --results-directory TestResults
+
+      - name: Stacks of a hanging test
+        if: failure()
+        shell: bash
+        run: scripts/test-hang-stacks.sh TestResults
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-macos
+          path: |
+            TestResults/**/*.xml
+            TestResults/**/*.txt
+          retention-days: 7
+          if-no-files-found: ignore
 
       # Per architecture: the app, ThixPhoto.app with dmg and zip (scripts/package-macos.sh).
       - name: Publish and package (arm64 and x64)

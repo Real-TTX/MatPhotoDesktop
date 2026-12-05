@@ -99,7 +99,18 @@ dmg_root="$work/dmg"
 mkdir -p "$dmg_root"
 cp -R "$app" "$dmg_root/"
 ln -s /Applications "$dmg_root/Programme"
-hdiutil create -volname "ThixPhoto" -srcfolder "$dmg_root" -ov -format UDZO "$out/ThixPhoto-macOS-${arch}.dmg" >/dev/null
+# hdiutil fails now and then with "Resource busy" on the CI runners (Spotlight, a disk image of the run before): try again a few times
+for attempt in 1 2 3 4 5; do
+  if hdiutil create -volname "ThixPhoto" -srcfolder "$dmg_root" -ov -format UDZO "$out/ThixPhoto-macOS-${arch}.dmg" >/dev/null; then
+    break
+  fi
+  if [ "$attempt" = 5 ]; then
+    echo "hdiutil create failed five times" >&2
+    exit 1
+  fi
+  echo "hdiutil create failed (attempt $attempt), trying again" >&2
+  sleep $((attempt * 5))
+done
 
 rm -rf "$work"
 ls -l "$out"

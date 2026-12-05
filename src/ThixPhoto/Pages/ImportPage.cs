@@ -1,28 +1,38 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Layout;
 using Avalonia.Media;
 using MatDesktop;
 using ThixPhoto.Controls;
 using ThixPhoto.Core.Business;
+using ThixPhoto.Core.Files;
 using ThixPhoto.Core.Models;
 using ThixPhoto.Dialogs;
 
 namespace ThixPhoto.Pages;
 
 /// <summary>
-/// The import from a memory card, a phone or a folder in three steps: choose the source; check the albums ThixPhoto suggests (a folder a person named is one album, the
-/// rest goes by the day; date and title can be changed, albums that exist are found, photos the library has already are left out); copy or move them.
+/// The import from a memory card, a phone or a folder in three steps, like MatPhoto's: choose the source (the imports of this computer below); check the albums
+/// ThixPhoto suggests – photos close in time and place together, named after the town, a folder a person named as one album, screenshots per month –, each with
+/// its thumbnails and places, its date and title, "Wohin" (a new album, or one the library has) and a switch; where the new albums go ("Neue Alben in"); what is
+/// left out because the library has it already; then copy or move them.
 /// </summary>
 public sealed class ImportPage : UserControl
 {
+    /// <summary>How many thumbnails of an album the review shows before "+n".</summary>
+    internal const int StripShown = 14;
+
+    private const string NewAlbum = "Ein neues Album";
+
     private readonly PageFrame _frame = new("Importieren", "Fotos und Videos von einer Speicherkarte, einem Telefon oder einem Ordner in die Bibliothek holen.");
     private readonly ContentControl _step = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly ProgressBar _progress = new() { Maximum = 1, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _progressText = new();
-    private readonly ComboBox _mode = new() { MinWidth = 180, ItemsSource = new[] { "Kopieren", "Verschieben" } };
-    private readonly StackPanel _groupsPanel = new() { Spacing = 10 };
+    private readonly ComboBox _mode = new() { MinWidth = 160, ItemsSource = new[] { "Kopieren", "Verschieben" } };
+    private readonly ComboBox _into = new() { MinWidth = 300, MaxDropDownHeight = 360 };
+    private readonly StackPanel _groupsPanel = new() { Spacing = 12 };
     private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _import = Ui.Button("download", "Importieren", "MatButton.Primary");
     private readonly Button _other = Ui.Button("back", "Andere Quelle");
@@ -30,12 +40,17 @@ public sealed class ImportPage : UserControl
     private List<ImportGroup> _groups = [];
     private ImportPlan? _plan;
     private CancellationTokenSource? _running;
+    private CancellationTokenSource? _pictures;
 
     public ImportPage()
     {
         _progress.Themed("MatProgress");
         _progressText.Themed("MatText.Muted");
         AutomationProperties.SetName(_mode, "Beim Import");
+        AutomationProperties.SetName(_into, "Neue Alben in");
+        _into.ItemTemplate = new FuncDataTemplate<AlbumPlace>((place, _) => place is null ? new Panel() : PlaceRow(place, indent: true), supportsRecycling: false);
+        _into.SelectionBoxItemTemplate = new FuncDataTemplate<AlbumPlace>((place, _) => place is null ? new Panel() : PlaceRow(place, indent: false), supportsRecycling: false);
+        _into.SelectionChanged += (_, _) => RefreshGroups();
         _import.Click += async (_, _) => await RunAsync();
         _other.Click += (_, _) => ShowSources();
         _cancel.Click += (_, _) => _running?.Cancel();
@@ -48,19 +63,39 @@ public sealed class ImportPage : UserControl
                 ShowSources();
             }
         };
+        DetachedFromVisualTree += (_, _) => _pictures?.Cancel();
     }
 
     internal IReadOnlyList<ImportGroup> Groups => _groups;
 
+    internal ImportPlan? Plan => _plan;
+
     internal Button ImportButton => _import;
+
+    internal ComboBox IntoBox => _into;
+
+    /// <summary>The thumbnail loads of the review that are still running (the UI tests wait for them).</summary>
+    internal Task PicturesLoaded { get; private set; } = Task.CompletedTask;
+
+    /// <summary>The fields of each album of the review, in order (the UI tests change them).</summary>
+    internal List<(CheckBox Include, TextBox Title, ComboBox Album, Panel Strip)> GroupFields { get; } = [];
+
+    /// <summary>Shows a plan made elsewhere (the snapshots: a card shown as <c>E:\DCIM</c> on every machine).</summary>
+    internal void ShowPlan(ImportPlan plan)
+    {
+        _plan = plan;
+        _groups = [.. plan.Groups];
+        ShowPlan();
+    }
 
     /// <summary>Starts with this folder (tests, a card that was just inserted).</summary>
     public Task AnalyzeAsync(string folder) => AnalyzeFolderAsync(folder);
 
-    /// <summary>The first step: the cards and drives that hold photos, and a folder of one's own.</summary>
+    /// <summary>The first step: the cards and drives that hold photos, a folder of one's own, and the imports of this computer.</summary>
     public void ShowSources()
     {
         _plan = null;
+        _pictures?.Cancel();
         _frame.Message.Hide();
         _frame.SetFooter(new Panel());
         var cards = new WrapPanel();
@@ -80,7 +115,68 @@ public sealed class ImportPage : UserControl
         var note = LibraryService.Current is null
             ? "Lege zuerst eine Bibliothek an."
             : LibraryService.CanWrite ? $"Die Fotos kommen in „{LibraryService.Current.Name}“." : $"In „{LibraryService.Current.Name}“ darfst du nichts hinzufügen.";
-        _step.Content = new StackPanel { Spacing = 14, Children = { Ui.Text(note, "MatText.Muted"), cards } };
+        var how = Ui.Text("ThixPhoto liest jede Datei – wann und wo sie aufgenommen wurde, ob sie ein Bildschirmfoto ist und ob du sie schon hast (am Inhalt, "
+            + "auch unter anderem Namen) – und schlägt Alben vor: Fotos, die zeitlich und örtlich nah sind, zusammen, benannt nach dem Ort.", "MatText.Muted");
+        how.TextWrapping = TextWrapping.Wrap;
+        how.MaxWidth = 760;
+        how.HorizontalAlignment = HorizontalAlignment.Left;
+        var content = new StackPanel { Spacing = 14, Children = { Ui.Text(note, "MatText.Muted"), cards, how } };
+        if (History() is { } history)
+        {
+            content.Children.Add(history);
+        }
+
+        _step.Content = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+    }
+
+    /// <summary>"Zuletzt importiert": the last imports of this computer into the open library, each with its albums to open.</summary>
+    private Control? History()
+    {
+        var runs = ImportService.History(8);
+        if (runs.Count == 0)
+        {
+            return null;
+        }
+
+        var list = new StackPanel { Spacing = 10 };
+        foreach (var run in runs)
+        {
+            var counts = $"{Formats.Files(run.Imported)} {(run.Moved ? "verschoben" : "kopiert")}"
+                + (run.Skipped > 0 ? $" · {Formats.Count(run.Skipped)} übersprungen" : "")
+                + (run.Failed > 0 ? $" · {Formats.Count(run.Failed)} nicht lesbar oder fehlgeschlagen" : "")
+                + (run.Cancelled ? " · abgebrochen" : "");
+            var albums = new WrapPanel();
+            foreach (var album in run.Albums.Take(6))
+            {
+                var open = Ui.Button("folder-open", LibraryLayout.NameOf(album), "MatButton.Link");
+                open.Margin = new Thickness(0, 0, 8, 0);
+                ToolTip.SetTip(open, album);
+                open.Click += (_, _) => Ui.MainOf(this)?.ShowPhotos(PhotoScope.Album, album);
+                albums.Children.Add(open);
+            }
+
+            if (run.Albums.Count > 6)
+            {
+                albums.Children.Add(new TextBlock { Text = $"+{run.Albums.Count - 6}", VerticalAlignment = VerticalAlignment.Center }.Themed("MatText.Muted"));
+            }
+
+            list.Children.Add(new StackPanel
+            {
+                Spacing = 2,
+                Children =
+                {
+                    new TextBlock { Text = $"{run.Date.ToString("dd.MM.yyyy HH:mm", Formats.German)} · {run.Source}", FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new TextBlock { Text = counts, FontSize = MatTokens.Type.FsSm }.Themed("MatText.Muted"),
+                    albums,
+                },
+            });
+        }
+
+        return Ui.Card(new StackPanel
+        {
+            Spacing = 12,
+            Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "clock", Size = 16 }, Ui.Text("Zuletzt importiert", weight: FontWeight.SemiBold) } }, list },
+        }, new Thickness(18, 14));
     }
 
     private async Task AnalyzeFolderAsync(string folder)
@@ -120,14 +216,16 @@ public sealed class ImportPage : UserControl
     {
         _progress.Value = 0;
         _progressText.Text = text;
-        _step.Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 20, 0, 0), Children = { _progress, _progressText } };
-        _frame.SetFooter(new ActionBar { Children = { _cancel } });
+        _step.Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 20, 0, 0), Children = { Loose(_progress), Loose(_progressText) } };
+        _frame.SetFooter(new ActionBar { Children = { Loose(_cancel) } });
     }
 
     private void ShowWork(WorkProgress work, string verb)
     {
         _progress.Value = work.Fraction;
-        _progressText.Text = work.Current.Length > 0 ? $"{verb} {Formats.Count(work.Done + 1)} von {Formats.Count(work.Total)}: {work.Current}" : $"{Formats.Count(work.Total)} Dateien";
+        _progressText.Text = work.Current.StartsWith("Vergleiche", StringComparison.Ordinal) ? $"{work.Current} …"
+            : work.Current.Length > 0 ? $"{verb} {Formats.Count(work.Done + 1)} von {Formats.Count(work.Total)}: {work.Current}"
+            : $"{Formats.Count(work.Total)} Dateien";
     }
 
     /// <summary>The second step: the suggested albums to check.</summary>
@@ -145,22 +243,62 @@ public sealed class ImportPage : UserControl
             return;
         }
 
+        _pictures?.Cancel();
+        _pictures = new CancellationTokenSource();
+        var loads = new List<Task>();
         _mode.SelectedIndex = (int)SettingsService.Get().ImportMode;
+        var places = AlbumService.MoveTargets().ToList();
+        _into.ItemsSource = places;
+        _into.SelectedItem = places.FirstOrDefault(place => place.Path == _plan.Into) ?? places.FirstOrDefault();
+        _into.IsEnabled = LibraryService.CanWrite;
         _groupsPanel.Children.Clear();
+        GroupFields.Clear();
+        _refreshGroups = null;
         for (var index = 0; index < _groups.Count; index++)
         {
-            _groupsPanel.Children.Add(GroupCard(index));
+            _groupsPanel.Children.Add(GroupCard(index, loads));
+        }
+
+        if (_plan.Duplicates.Count > 0)
+        {
+            var known = _plan.Duplicates.Count(item => item.IsDuplicate);
+            var text = known == _plan.Duplicates.Count
+                ? $"{Formats.Files(_plan.Duplicates.Count)} {(_plan.Duplicates.Count == 1 ? "bleibt" : "bleiben")} draußen: Die Bibliothek hat sie schon"
+                : $"{Formats.Files(_plan.Duplicates.Count)} {(_plan.Duplicates.Count == 1 ? "bleibt" : "bleiben")} draußen: schon in der Bibliothek oder doppelt in dieser Quelle";
+            _groupsPanel.Children.Add(ItemList("copy", text, _plan.Duplicates, item => item.IsDuplicate ? $"hat die Bibliothek als {item.DuplicateOf}" : $"wie {Path.GetFileName(item.TwinOf)} in dieser Quelle", loads));
+        }
+
+        if (_plan.Unreadable.Count > 0)
+        {
+            _groupsPanel.Children.Add(ItemList("alert", $"{Formats.Files(_plan.Unreadable.Count)} konnten nicht gelesen werden", _plan.Unreadable, item => item.Error, null));
         }
 
         ShowSummary();
-        var top = new DockPanel { Margin = new Thickness(0, 0, 0, 12), Children = { Ui.Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { Ui.Text("Beim Import", "MatText.Muted"), _mode } }, Dock.Right), _summary } };
-        var scroll = new ScrollViewer { Content = _groupsPanel, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        var options = new WrapPanel
+        {
+            Children =
+            {
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 24, 8), Children = { Ui.Text("Neue Alben in", "MatText.Muted"), Loose(_into) } },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 0, 8), Children = { Ui.Text("Beim Import", "MatText.Muted"), Loose(_mode) } },
+            },
+        };
+        foreach (var child in options.Children.OfType<StackPanel>())
+        {
+            foreach (var text in child.Children.OfType<TextBlock>())
+            {
+                text.VerticalAlignment = VerticalAlignment.Center;
+            }
+        }
+
+        var top = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 12), Children = { Loose(_summary), options } };
+        var scroll = new ScrollViewer { Content = Loose(_groupsPanel), HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         var body = new DockPanel();
         body.Children.Add(Ui.Docked(top, Dock.Top));
         body.Children.Add(scroll);
         _step.Content = body;
         _import.IsEnabled = LibraryService.CanWrite;
-        _frame.SetFooter(new ActionBar { Children = { _import, _other } });
+        _frame.SetFooter(new ActionBar { Children = { Loose(_import), Loose(_other) } });
+        PicturesLoaded = Task.WhenAll(loads);
     }
 
     private void ShowSummary()
@@ -172,22 +310,49 @@ public sealed class ImportPage : UserControl
 
         var selected = _groups.Sum(group => group.SelectedCount);
         var bytes = _groups.Sum(group => group.Items.Where(item => item.IsSelected).Sum(item => item.Size));
-        var duplicates = _plan.DuplicateCount > 0 ? $" {Formats.Count(_plan.DuplicateCount)} hat die Bibliothek schon." : "";
-        _summary.Text = $"{Formats.Count(_plan.FileCount)} Dateien in {_plan.SourceFolder}.{duplicates} Ausgewählt: {Formats.Count(selected)} ({Formats.Bytes(bytes)}) in {_groups.Count(group => group.SelectedCount > 0)} Alben.";
+        var albums = _groups.Count(group => group.SelectedCount > 0);
+        var duplicates = _plan.DuplicateCount > 0 ? $" {Formats.Count(_plan.DuplicateCount)} davon hast du schon." : "";
+        _summary.Text = $"{Formats.Files(_plan.FileCount)} in {_plan.SourceFolder}.{duplicates} {_groups.Count} {(_groups.Count == 1 ? "Album" : "Alben")} vorgeschlagen – "
+            + $"prüfe die Namen, schalte aus, was du nicht willst, oder lege eine Gruppe in ein vorhandenes Album. Ausgewählt: {Formats.Count(selected)} ({Formats.Bytes(bytes)}) in {albums} {(albums == 1 ? "Album" : "Alben")}.";
         _import.IsEnabled = selected > 0 && LibraryService.CanWrite;
     }
 
-    private Control GroupCard(int index)
+    private string Into => (_into.SelectedItem as AlbumPlace)?.Path ?? "";
+
+    private Action? _refreshGroups;
+
+    private void RefreshGroups() => _refreshGroups?.Invoke();
+
+    private Control GroupCard(int index, List<Task> loads)
     {
         var group = _groups[index];
-        var check = new CheckBox { IsChecked = group.SelectedCount > 0, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 12, 0) };
+        var check = new CheckBox { IsChecked = group.SelectedCount > 0, VerticalAlignment = VerticalAlignment.Center };
         var date = new CalendarDatePicker { Width = 170, SelectedDate = group.Date?.ToDateTime(TimeOnly.MinValue), Watermark = "Ohne Datum" };
-        var title = new TextBox { Text = group.Title, Watermark = "Name des Albums, z. B. Urlaub in Lissabon", MinWidth = 280 };
+        var title = new TextBox { Text = group.Title, Watermark = "Name des Albums, z. B. Urlaub in Lissabon", MinWidth = 260 };
+        var album = new ComboBox { MinWidth = 300, MaxDropDownHeight = 360 };
         var target = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm };
         AutomationProperties.SetName(check, $"Album {index + 1} importieren");
         AutomationProperties.SetName(date, $"Datum von Album {index + 1}");
         AutomationProperties.SetName(title, $"Name von Album {index + 1}");
+        AutomationProperties.SetName(album, $"Wohin Album {index + 1}");
         target.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+
+        // "Wohin": a new album, or one of the library – the ones of the dates nearest first
+        var choices = new List<object> { NewAlbum };
+        choices.AddRange(ImportService.AlbumChoices(group.Date ?? (group.Items.Count > 0 ? DateOnly.FromDateTime(group.Items[0].TakenDate) : null)).Select(record => record.Path));
+        if (group.ExistingAlbumPath.Length > 0 && !choices.Contains(group.ExistingAlbumPath))
+        {
+            choices.Insert(1, group.ExistingAlbumPath);
+        }
+
+        album.ItemsSource = choices;
+        album.SelectedItem = group.ExistingAlbumPath.Length > 0 ? group.ExistingAlbumPath : NewAlbum;
+        album.ItemTemplate = new FuncDataTemplate<object>((choice, _) => new TextBlock
+        {
+            Text = choice is string path && path != NewAlbum ? LibraryLayout.NameOf(path) : NewAlbum,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            [ToolTip.TipProperty] = choice as string,
+        }, supportsRecycling: false);
 
         void Update()
         {
@@ -196,44 +361,248 @@ public sealed class ImportPage : UserControl
             var last = current.Items.Max(item => item.TakenDate);
             var span = first.Date == last.Date ? first.ToString("d. MMMM yyyy", Formats.German) : $"{first:dd.MM.yyyy} – {last:dd.MM.yyyy}";
             var duplicates = current.Items.Count(item => item.IsDuplicate);
-            var where = current.ExistingAlbumPath.Length > 0
-                ? $"in das bestehende Album {current.ExistingAlbumPath}"
-                : AlbumService.PathFor(current.Date, current.Title) is { Length: > 0 } path ? $"in das neue Album {path}" : "– gib einen Namen oder ein Datum an";
-            target.Text = $"{Formats.Count(current.Items.Count)} Dateien · {span}{(duplicates > 0 ? $" · {duplicates} schon vorhanden" : "")} · {where}";
-            date.IsEnabled = title.IsEnabled = check.IsChecked == true;
+            string where;
+            if (current.ExistingAlbumPath.Length > 0)
+            {
+                where = $"in das Album {current.ExistingAlbumPath}";
+            }
+            else if (LibraryService.Current is { } library && AlbumNames.Compose(current.Date, current.Title, library.AlbumDateFormat).Length > 0)
+            {
+                var path = AlbumService.PlannedPath(null, current.Date, current.Title, Into);
+                where = AlbumService.Find(path) is null ? $"in das neue Album {path}" : $"in das Album {path}, das es schon gibt";
+            }
+            else
+            {
+                where = "– gib einen Namen oder ein Datum an";
+            }
+
+            target.Text = $"{Formats.Files(current.Items.Count)} · {span}{(duplicates > 0 ? $" · {duplicates} hast du schon" : "")} · {where}";
+            date.IsEnabled = title.IsEnabled = check.IsChecked == true && current.ExistingAlbumPath.Length == 0;
+            album.IsEnabled = check.IsChecked == true;
             ShowSummary();
         }
 
         void Change(Func<ImportGroup, ImportGroup> change)
         {
-            var changed = change(_groups[index]);
-            var existing = AlbumService.List().FirstOrDefault(album => album.Date == changed.Date && album.Title.Equals(changed.Title, StringComparison.CurrentCultureIgnoreCase));
-            _groups[index] = changed with { ExistingAlbumPath = existing?.Path ?? "" };
+            _groups[index] = change(_groups[index]);
             Update();
         }
 
         check.IsCheckedChanged += (_, _) =>
-        {
-            var skip = SettingsService.Get().ImportSkipsDuplicates;
-            Change(current => current with { Items = [.. current.Items.Select(item => item with { IsSelected = check.IsChecked == true && !(item.IsDuplicate && skip) })] });
-        };
+            Change(current => current with { Items = [.. current.Items.Select(item => item with { IsSelected = check.IsChecked == true })] });
         date.SelectedDateChanged += (_, _) => Change(current => current with { Date = date.SelectedDate is { } value ? DateOnly.FromDateTime(value) : null });
-        title.LostFocus += (_, _) => Change(current => current with { Title = (title.Text ?? "").Trim() });
         title.TextChanged += (_, _) => Change(current => current with { Title = (title.Text ?? "").Trim() });
+        album.SelectionChanged += (_, _) =>
+        {
+            var chosen = album.SelectedItem as string is { } path && path != NewAlbum ? path : "";
+            Change(current => current with { ExistingAlbumPath = chosen });
+            if (chosen.Length > 0 && AlbumService.Find(chosen) is { } record)
+            {
+                // the name shows the album it goes into (and stays when "Ein neues Album" is chosen again)
+                date.SelectedDate = record.Date?.ToDateTime(TimeOnly.MinValue);
+                title.Text = record.Title;
+            }
+        };
+        _refreshGroups += Update;
         Update();
 
-        var source = group.Key.StartsWith("folder:", StringComparison.Ordinal) ? $"Ordner {group.Key[7..]}" : "nach Aufnahmetag";
-        var fields = new StackPanel
+        // the head: why these files are one album, when, how many; the places; the thumbnails
+        var (icon, reason) = group.Reason switch
         {
-            Spacing = 8,
+            ImportReason.Folder => ("folder", $"Aus einem Ordner: {group.Key["folder:".Length..]}"),
+            ImportReason.Place => ("globe", "Gleiche Zeit und gleicher Ort"),
+            ImportReason.Screenshots => ("monitor", "Bildschirmfotos eines Monats"),
+            ImportReason.NoDate => ("calendar", "Ohne Datum"),
+            _ => ("clock", "Zeitlich nah"),
+        };
+        var head = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
             Children =
             {
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { date, title } },
-                target,
-                new TextBlock { Text = $"Vorschlag: {source}", FontSize = MatTokens.Type.FsXs }.Themed("MatText.Faint"),
+                check,
+                new MatIcon { Icon = icon, Size = 16, VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = $"Album {index + 1}", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center },
+                new StatePill(reason, icon, Tone.Muted),
             },
         };
-        return new Border { Padding = new Thickness(16, 12), Child = new DockPanel { Children = { Ui.Docked(check, Dock.Left), fields } } }.Themed("MatCard");
+        var placeNames = group.Places;
+        var placeText = placeNames.Count == 0 ? "Kein Ort in den Fotos (sie haben keine GPS-Position)"
+            : string.Join(", ", placeNames.Take(3)) + (placeNames.Count > 3 ? $" und {placeNames.Count - 3} weitere" : "")
+              + (group.LocatedCount < group.Items.Count ? $" · {group.LocatedCount} von {group.Items.Count} mit Ort" : "");
+        var place = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children =
+            {
+                new MatIcon { Icon = "globe", Size = 14, VerticalAlignment = VerticalAlignment.Center },
+                new TextBlock { Text = placeText, FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center },
+            },
+        };
+        place.Use(TextBlock.ForegroundProperty, placeNames.Count == 0 ? "Mat.TextFaint" : "Mat.TextMuted");
+        var strip = Strip(group.Items, loads);
+        GroupFields.Add((check, title, album, strip));
+
+        var fields = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                head,
+                place,
+                strip,
+                new WrapPanel
+                {
+                    Children =
+                    {
+                        Labeled("Datum", date),
+                        Labeled("Name", title),
+                        Labeled("Wohin", album),
+                    },
+                },
+                target,
+            },
+        };
+        return new Border { Padding = new Thickness(16, 12), Child = fields }.Themed("MatCard");
+    }
+
+    /// <summary>A control of the page placed again (each step builds its panels anew): out of the panel or the host it was in.</summary>
+    private static T Loose<T>(T control)
+        where T : Control
+    {
+        switch (control.Parent)
+        {
+            case Panel panel:
+                panel.Children.Remove(control);
+                break;
+            case ContentControl host when ReferenceEquals(host.Content, control):
+                host.Content = null;
+                break;
+        }
+
+        return control;
+    }
+
+    private static Control Labeled(string label, Control field) => new StackPanel
+    {
+        Spacing = 4,
+        Margin = new Thickness(0, 0, 14, 4),
+        Children = { new TextBlock { Text = label, FontSize = MatTokens.Type.FsSm }.Themed("MatText.Muted"), field },
+    };
+
+    /// <summary>The thumbnails of files: the first <see cref="StripShown"/>, the rest behind "+n".</summary>
+    private WrapPanel Strip(IReadOnlyList<ImportItem> items, List<Task>? loads)
+    {
+        var strip = new WrapPanel();
+        for (var index = 0; index < items.Count; index++)
+        {
+            var tile = Tile(items[index], loads, index < StripShown);
+            tile.IsVisible = index < StripShown;
+            strip.Children.Add(tile);
+        }
+
+        if (items.Count > StripShown)
+        {
+            var more = new Button { Content = $"+{items.Count - StripShown}", Width = 72, Height = 72, Margin = new Thickness(0, 0, 6, 6), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(more, $"Alle {items.Count} Dateien zeigen");
+            ToolTip.SetTip(more, $"Alle {items.Count} Dateien zeigen");
+            more.Click += (_, _) =>
+            {
+                strip.Children.Remove(more);
+                var hidden = strip.Children.Where(child => !child.IsVisible).ToList();
+                foreach (var child in hidden)
+                {
+                    child.IsVisible = true;
+                    if (child.Tag is Func<Task> load)
+                    {
+                        _ = load();
+                    }
+                }
+            };
+            strip.Children.Add(more);
+        }
+
+        return strip;
+    }
+
+    /// <summary>One file of the review: its thumbnail (a video or a file Skia cannot read: an icon), the name, date, camera and place on the tooltip.</summary>
+    private Control Tile(ImportItem item, List<Task>? loads, bool loadNow)
+    {
+        var image = new Image { Stretch = Stretch.UniformToFill };
+        var holder = new Border
+        {
+            Width = 72,
+            Height = 72,
+            Margin = new Thickness(0, 0, 6, 6),
+            CornerRadius = new CornerRadius(6),
+            ClipToBounds = true,
+            Child = new Panel
+            {
+                Children =
+                {
+                    new MatIcon { Icon = item.Kind == MediaKind.Video ? "play" : "image", Size = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                    image,
+                },
+            },
+        };
+        holder.Use(Border.BackgroundProperty, "Mat.Surface2");
+        var tip = string.Join(" · ", new[] { item.FileName, item.TakenDate.ToString("g", Formats.German), item.SourceFolder, item.CameraModel, item.Place ?? item.Country }
+            .Where(part => !string.IsNullOrEmpty(part)));
+        ToolTip.SetTip(holder, tip);
+        AutomationProperties.SetName(holder, item.FileName);
+
+        var token = _pictures?.Token ?? CancellationToken.None;
+        async Task LoadAsync()
+        {
+            try
+            {
+                var jpeg = await ImportService.ThumbnailAsync(item, token);
+                if (jpeg is not null && !token.IsCancellationRequested && await Task.Run(() => PhotoImages.Decode(jpeg), token) is { } bitmap)
+                {
+                    image.Source = bitmap;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // the review was left
+            }
+        }
+
+        holder.Tag = (Func<Task>)LoadAsync;
+        if (loadNow)
+        {
+            var load = LoadAsync();
+            loads?.Add(load);
+        }
+
+        return holder;
+    }
+
+    /// <summary>Files left out of the albums (the library has them, they could not be read), folded: each with why.</summary>
+    private Control ItemList(string icon, string title, IReadOnlyList<ImportItem> items, Func<ImportItem, string> why, List<Task>? loads)
+    {
+        var rows = new StackPanel { Spacing = 6 };
+        foreach (var item in items.Take(200))
+        {
+            rows.Children.Add(new TextBlock { Text = $"{item.FileName} – {why(item)}", FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis }.Themed("MatText.Muted"));
+        }
+
+        if (items.Count > 200)
+        {
+            rows.Children.Add(new TextBlock { Text = $"… und {items.Count - 200} weitere", FontSize = MatTokens.Type.FsSm }.Themed("MatText.Faint"));
+        }
+
+        var body = new StackPanel { Spacing = 10, Children = { Strip(items, loads), rows } };
+        var expander = new Expander
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = icon, Size = 16 }, new TextBlock { Text = title, FontWeight = FontWeight.SemiBold } } },
+            Content = body,
+        };
+        AutomationProperties.SetName(expander, title);
+        return expander;
     }
 
     /// <summary>The third step: copy or move, with progress; then the result.</summary>
@@ -244,7 +613,7 @@ public sealed class ImportPage : UserControl
             return;
         }
 
-        var plan = _plan with { Groups = _groups };
+        var plan = _plan with { Groups = _groups, Into = Into };
         var move = _mode.SelectedIndex == (int)ImportMode.Move;
         _running = new CancellationTokenSource();
         ShowProgress(move ? "Verschiebe …" : "Kopiere …");
@@ -256,11 +625,13 @@ public sealed class ImportPage : UserControl
         }
         catch (OperationCanceledException)
         {
+            _plan = plan;
             ShowPlan();
             _frame.Message.Show("Der Import wurde abgebrochen. Was schon kopiert war, ist in der Bibliothek.", InfoSeverity.Info);
         }
         catch (BusinessException exception)
         {
+            _plan = plan;
             ShowPlan();
             _frame.Message.Show(exception.Message, InfoSeverity.Error);
         }
@@ -274,14 +645,17 @@ public sealed class ImportPage : UserControl
     private void ShowResult(ImportResult result)
     {
         _plan = null;
+        _refreshGroups = null;
+        _pictures?.Cancel();
         var text = result.Imported == 1 ? "1 Datei importiert" : $"{Formats.Count(result.Imported)} Dateien importiert";
+        var there = result.AlreadyThere > 0 ? $" {Formats.Files(result.AlreadyThere)} hatte die Bibliothek schon." : "";
         if (result.Failed > 0)
         {
-            _frame.Message.Show($"{text}, {result.Failed} nicht: {string.Join(" · ", result.Errors.Take(3))}", InfoSeverity.Warning);
+            _frame.Message.Show($"{text}, {result.Failed} nicht: {string.Join(" · ", result.Errors.Take(3))}{there}", InfoSeverity.Warning);
         }
         else
         {
-            _frame.Message.Show($"{text} in {result.Albums.Count} {(result.Albums.Count == 1 ? "Album" : "Alben")}."
+            _frame.Message.Show($"{text} in {result.Albums.Count} {(result.Albums.Count == 1 ? "Album" : "Alben")}.{there}"
                 + (result.DescribedLater > 0 ? " Die KI beschreibt die neuen Fotos jetzt im Hintergrund." : ""), InfoSeverity.Success);
         }
 
@@ -293,13 +667,25 @@ public sealed class ImportPage : UserControl
             list.Children.Add(open);
         }
 
-        _step.Content = new StackPanel { Spacing = 10, Children = { Ui.Text("Die neuen Alben:", "MatText.Muted"), list } };
+        _step.Content = new StackPanel { Spacing = 10, Children = { Ui.Text("Die Alben:", "MatText.Muted"), list } };
         var all = Ui.Button("image", "Zu allen Fotos", "MatButton.Primary");
         all.Click += (_, _) => Ui.MainOf(this)?.ShowPhotos(PhotoScope.All);
         var again = Ui.Button("download", "Weitere importieren");
         again.Click += (_, _) => ShowSources();
         _frame.SetFooter(new ActionBar { Children = { all, again } });
     }
+
+    private static Control PlaceRow(AlbumPlace place, bool indent) => new StackPanel
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 8,
+        Margin = new Thickness(indent ? place.Depth * 16 : 0, 0, 0, 0),
+        Children =
+        {
+            new MatIcon { Icon = AlbumsPage.PlaceIcon(place), Size = 15, VerticalAlignment = VerticalAlignment.Center },
+            new TextBlock { Text = place.Name, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis },
+        },
+    };
 
     private static Control SourceCard(string icon, string title, string detail, Action action)
     {

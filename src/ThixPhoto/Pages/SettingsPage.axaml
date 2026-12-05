@@ -3,7 +3,7 @@
              xmlns:mat="using:MatDesktop"
              xmlns:controls="using:ThixPhoto.Controls"
              x:Class="ThixPhoto.Pages.SettingsPage">
-  <!-- Settings in tabs: Allgemein | Bibliothek | Import und Export | KI | Cloud | Updates | Erweitert. A switch applies at once (like macOS),
+  <!-- Settings in tabs: Allgemein | Bibliothek | Import und Export | KI | Personen | Cloud | Updates | Erweitert. A switch applies at once (like macOS),
        the KI tab is a form (address, models, key) with Speichern. -->
   <Border Background="{DynamicResource Mat.Surface}">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -59,7 +59,7 @@
                   <ComboBoxItem Content="Verschieben" />
                 </ComboBox>
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Doppelte Fotos überspringen" Description="Fotos mit gleichem Namen, gleicher Größe und gleichem Aufnahmedatum, die die Bibliothek schon hat, sind beim Import nicht ausgewählt.">
+              <mat:MatSettingRow Title="Doppelte Fotos überspringen" Description="Dateien, die die Bibliothek schon hat – derselbe Inhalt, auch unter anderem Namen –, bleiben beim Import draußen. Eine Datei, die doppelt auf der Karte liegt, kommt immer nur einmal.">
                 <ToggleSwitch x:Name="SkipDuplicatesSwitch" OnContent="" OffContent="" AutomationProperties.Name="Doppelte Fotos überspringen" />
               </mat:MatSettingRow>
               <mat:MatSettingRow Title="Exportordner" x:Name="ExportFolderRow" BorderThickness="0" Description="Wohin der letzte Export ging – der nächste schlägt ihn wieder vor.">
@@ -138,6 +138,26 @@
                   <controls:IconLabel Icon="check" Text="Speichern" />
                 </Button>
               </controls:ActionBar>
+            </StackPanel>
+          </TabItem>
+
+          <!-- ===== People ===== -->
+          <TabItem x:Name="PeopleTabItem" Header="Personen">
+            <StackPanel>
+              <TextBlock Theme="{StaticResource MatText.Muted}" Margin="0,0,0,16"
+                         Text="ThixPhoto findet die Gesichter auf den Fotos und fasst sie zu Personen zusammen – auf diesem Computer, ohne Internet. Ein Name kommt als Gesichtsbereich (MWG) in die XMP-Dateien der Fotos: andere Computer, MatPhoto, Lightroom und digiKam sehen ihn. Die Merkmale der Gesichter bleiben auf diesem Computer." />
+              <controls:InfoBar x:Name="FacesMessage" />
+              <mat:MatSettingRow x:Name="FacesRow" Title="Gesichter erkennen" Description="Sieht sich die Fotos im Hintergrund an, neue gleich nach dem Import. Beim ersten Einschalten lädt ThixPhoto zwei Modelle (YuNet und SFace aus dem OpenCV Model Zoo).">
+                <ToggleSwitch x:Name="FacesSwitch" OnContent="" OffContent="" AutomationProperties.Name="Gesichter erkennen" />
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Stand" x:Name="FacesStatusRow" Description="–">
+                <ProgressBar x:Name="FacesProgress" Width="220" Minimum="0" Maximum="100" />
+              </mat:MatSettingRow>
+              <mat:MatSettingRow Title="Gefundene Gesichter vergessen" BorderThickness="0" Description="Schaltet die Erkennung aus und vergisst, was sie auf diesem Computer gefunden hat. Die Namen in den XMP-Dateien bleiben.">
+                <Button x:Name="FacesForgetButton" Click="OnFacesForgetClick">
+                  <controls:IconLabel Icon="trash" Text="Vergessen …" />
+                </Button>
+              </mat:MatSettingRow>
             </StackPanel>
           </TabItem>
 

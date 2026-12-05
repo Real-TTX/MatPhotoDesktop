@@ -34,7 +34,11 @@ public sealed class PhotosPage : UserControl
     private readonly ComboBox _ratingFilter;
     private readonly ComboBox _flagFilter;
     private readonly ComboBox _labelFilter;
+    private readonly ComboBox _personFilter;
     private readonly ComboBox _sort;
+
+    /// <summary>What the entries of the person filter stand for: empty (all), a name, or <c>#&lt;id&gt;</c> of a person without a name.</summary>
+    private List<string> _personValues = [""];
     private readonly Slider _size = new() { Minimum = AppSettings.MinThumbnailSize, Maximum = AppSettings.MaxThumbnailSize, Width = 140, VerticalAlignment = VerticalAlignment.Center };
     private readonly ToggleButton _panelToggle = new() { Content = new MatIcon { Icon = "info", Size = 18 }, Padding = new Thickness(8, 4) };
     private readonly Border _panelHost = new() { Width = 320, BorderThickness = new Thickness(1, 0, 0, 0), Margin = new Thickness(16, 0, 0, 0) };
@@ -86,6 +90,7 @@ public sealed class PhotosPage : UserControl
         _ratingFilter = _toolbar.AddChoice("Bewertung", ["Alle Bewertungen", "ab ★", "ab ★★", "ab ★★★", "ab ★★★★", "★★★★★"], 150);
         _flagFilter = _toolbar.AddChoice("Markierung", ["Alle Markierungen", "Favoriten", "Abgelehnte", "Ohne Markierung"], 160);
         _labelFilter = _toolbar.AddChoice("Farbe", ["Alle Farben", .. LabelColors.All.Select(LabelColors.Name)], 130);
+        _personFilter = _toolbar.AddChoice("Person", ["Alle Personen"], 150);
         _sort = _toolbar.AddChoice("Sortierung", SortNames, 160);
         var sizeIcon = new MatIcon { Icon = "grid", Size = 16, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0) }.Use(MatIcon.ForegroundProperty, "Mat.TextMuted");
         AutomationProperties.SetName(_size, "Größe der Vorschaubilder");
@@ -192,6 +197,37 @@ public sealed class PhotosPage : UserControl
     /// <summary>Reads the development of a photo for "Entwicklung kopieren" in place of <see cref="DevelopService.GetToCopyAsync"/> (tests: a read that waits or fails).</summary>
     internal static Func<long, Task<DevelopSettings>>? ReadDevelopForTests { get; set; }
 
+    /// <summary>All photos with a person on them (a name, or <c>#&lt;id&gt;</c> of a person without one); the other filters stay.</summary>
+    public void ShowPerson(string person)
+    {
+        _isLoading = true;
+        FillPeople(person);
+        _isLoading = false;
+        Show(PhotoScope.All);
+    }
+
+    /// <summary>The entries of the person filter: every named person, the one chosen (also one without a name) kept.</summary>
+    private void FillPeople(string chosen)
+    {
+        var names = PeopleService.Names();
+        var values = new List<string> { "" };
+        values.AddRange(names);
+        if (chosen.Length > 0 && !values.Contains(chosen, StringComparer.CurrentCultureIgnoreCase))
+        {
+            values.Add(chosen);
+        }
+
+        var wasLoading = _isLoading;
+        _isLoading = true;
+        _personValues = values;
+        _personFilter.ItemsSource = values.Select(value => value.Length == 0 ? "Alle Personen" : value.StartsWith('#') ? "Person ohne Namen" : value).ToList();
+        _personFilter.SelectedIndex = Math.Max(0, values.FindIndex(value => value.Equals(chosen, StringComparison.CurrentCultureIgnoreCase)));
+        _personFilter.IsVisible = values.Count > 1;
+        _isLoading = wasLoading;
+    }
+
+    private string ChosenPerson => _personFilter.SelectedIndex > 0 && _personFilter.SelectedIndex < _personValues.Count ? _personValues[_personFilter.SelectedIndex] : "";
+
     /// <summary>Shows a view of the library (the filters stay, the search starts empty).</summary>
     public void Show(PhotoScope scope, string albumPath = "", Guid collectionId = default)
     {
@@ -210,6 +246,22 @@ public sealed class PhotosPage : UserControl
         Reload();
     }
 
+    /// <summary>
+    /// An album moved (<paramref name="from"/> → <paramref name="to"/>): a view of it or of an album inside it shows the same album at its new place, with its
+    /// search, filters and chosen photos – also while it waits under the photo view. Returns the album the view shows now, null when it shows none of them.
+    /// </summary>
+    public string? FollowAlbum(string from, string to)
+    {
+        if (_query is not { Scope: PhotoScope.Album } query || !Core.Files.LibraryLayout.IsSameOrInside(query.AlbumPath, from))
+        {
+            return null;
+        }
+
+        _query = query with { AlbumPath = to + query.AlbumPath[from.Length..] };
+        Reload();
+        return _query.AlbumPath;
+    }
+
     /// <summary>Reads the view again (after a change of the library; keeps the chosen photos).</summary>
     public void Reload()
     {
@@ -219,6 +271,7 @@ public sealed class PhotosPage : UserControl
             return;
         }
 
+        FillPeople(ChosenPerson);
         var query = _query with { Filter = FilterFromToolbar(), Sort = (PhotoSort)Math.Max(0, _sort.SelectedIndex) };
         var version = ++_loadVersion;
         _aiSearch.IsVisible = AiService.CanSearch;
@@ -288,6 +341,7 @@ public sealed class PhotosPage : UserControl
         MinRating = Math.Max(0, _ratingFilter.SelectedIndex),
         Flag = _flagFilter.SelectedIndex switch { 1 => PhotoFlag.Pick, 2 => PhotoFlag.Reject, 3 => PhotoFlag.None, _ => null },
         Label = _labelFilter.SelectedIndex > 0 ? LabelColors.All[_labelFilter.SelectedIndex - 1] : null,
+        Person = ChosenPerson,
     };
 
     private void ShowHeader()
@@ -418,6 +472,22 @@ public sealed class PhotosPage : UserControl
         }
 
         Refresh(ids);
+    }
+
+    /// <summary>A change of the people of the photo (the info panel): the message says what it did, or why not.</summary>
+    internal async Task RunPeopleAsync(Func<Task> change, string done)
+    {
+        try
+        {
+            await change();
+            ShowMessage(done, InfoSeverity.Success);
+        }
+        catch (BusinessException ex)
+        {
+            ShowMessage(ex.Message, InfoSeverity.Error);
+        }
+
+        Refresh(_grid.SelectedIds.ToList());
     }
 
     internal Task ChangeMarksAsync(Func<IReadOnlyCollection<long>, Task> change)
@@ -813,6 +883,8 @@ internal sealed class InfoPanel : StackPanel
     private List<(string Text, Func<IReadOnlyCollection<long>, Task> Apply)> _quickLooks = [];
     private readonly Button _paste = Ui.Button("paste", "Einfügen");
     private readonly StackPanel _editors = new() { Spacing = 8 };
+    private readonly StackPanel _people = new() { Spacing = 6 };
+    private readonly TextBlock _peopleSection = Section("Personen");
     private readonly TextBlock _empty = new() { Text = "Wähle ein Foto, um es hier zu sehen und zu bewerten.", TextWrapping = TextWrapping.Wrap };
     private IReadOnlyList<PhotoRecord> _photos = [];
     private PhotoRecord? _current;
@@ -873,6 +945,8 @@ internal sealed class InfoPanel : StackPanel
         _editors.Children.Add(Section("Bewertung"));
         _editors.Children.Add(_rating);
         _editors.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Margin = new Thickness(0, 4, 0, 0), Children = { _flag, _label } });
+        _editors.Children.Add(_peopleSection);
+        _editors.Children.Add(_people);
         _editors.Children.Add(Section("Stichwörter"));
         _editors.Children.Add(_keywords);
         _editors.Children.Add(Section("Titel und Beschreibung"));
@@ -891,6 +965,64 @@ internal sealed class InfoPanel : StackPanel
     }
 
     internal RatingStars Rating => _rating;
+
+    /// <summary>The faces on the photo (one chosen): each with its name – a name typed here goes to that face ("Das ist …"), a person opens with the arrow.</summary>
+    private void ShowPeople(PhotoRecord? photo)
+    {
+        _people.Children.Clear();
+        var faces = photo is null ? [] : PeopleService.OnPhoto(photo.Id);
+        _peopleSection.IsVisible = _people.IsVisible = faces.Count > 0;
+        var names = faces.Count > 0 ? PeopleService.Names() : [];
+        foreach (var face in faces)
+        {
+            var name = new AutoCompleteBox
+            {
+                Text = face.Name ?? "",
+                Watermark = "Wer ist das?",
+                ItemsSource = names,
+                MinimumPrefixLength = 1,
+                FilterMode = AutoCompleteFilterMode.StartsWith,
+                VerticalAlignment = VerticalAlignment.Center,
+                IsEnabled = LibraryService.CanWrite,
+            };
+            AutomationProperties.SetName(name, "Name der Person");
+            async Task NameAsync()
+            {
+                var text = PeopleService.Clean(name.Text);
+                if (text is null || string.Equals(text, face.Name, StringComparison.Ordinal))
+                {
+                    return;
+                }
+
+                await _page.RunPeopleAsync(() => PeopleService.AssignAsync([face.FaceId], text), $"„{text}“ steht jetzt in der XMP-Datei.");
+            }
+
+            name.KeyDown += async (_, e) =>
+            {
+                if (e.Key == Key.Enter)
+                {
+                    e.Handled = true;
+                    await NameAsync();
+                }
+            };
+            name.LostFocus += async (_, _) => await NameAsync();
+            var open = new Button { Content = new MatIcon { Icon = "chevron-right", Size = 16 }, Padding = new Thickness(6), IsVisible = face.PersonId is not null, VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(open, "Person öffnen");
+            ToolTip.SetTip(open, "Person öffnen");
+            open.Click += (_, _) =>
+            {
+                if (face.PersonId is { } id)
+                {
+                    Ui.MainOf(this)?.ShowPerson(id);
+                }
+            };
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"), ColumnSpacing = 8 };
+            row.Children.Add(Ui.Cell(new FacePicture(face.FaceId, 36), 0, 0));
+            row.Children.Add(Ui.Cell(name, 0, 1));
+            row.Children.Add(Ui.Cell(open, 0, 2));
+            _people.Children.Add(row);
+        }
+    }
 
     internal KeywordEditor Keywords => _keywords;
 
@@ -923,6 +1055,7 @@ internal sealed class InfoPanel : StackPanel
             _label.Label = marks.All(each => each.Label == marks[0].Label) ? marks[0].Label : ColorLabel.None;
             var keywords = marks.SelectMany(each => each.Keywords).Distinct(StringComparer.Ordinal).OrderBy(keyword => keyword, StringComparer.CurrentCultureIgnoreCase);
             _keywords.Show(keywords, CatalogService.Keywords().Select(entry => entry.Keyword));
+            ShowPeople(photos.Count == 1 ? photo : null);
             if (!_title.IsFocused)
             {
                 _title.Text = marks.All(each => each.Title == marks[0].Title) ? marks[0].Title : "";

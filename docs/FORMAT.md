@@ -34,6 +34,47 @@ Datum (`Urlaub`). Mit **Jahresordnern** (Standard) liegen neue Alben in `<Jahr>/
 zeigt sie als Baum. Ordner, die Kameras, Telefone, Messenger oder NAS-Systeme anlegen (`@eaDir`, `#recycle`, `#snapshot`,
 `.thumbnails`, `.Trashes` …), werden nicht gelesen; Ordner, deren Name mit einem Punkt beginnt, ebenso.
 
+**Alben können in Alben liegen** – als Ordner im Ordner:
+
+```
+2025/
+└── 2025.05.03 Wanderung im Harz/
+    ├── P1050101.JPG
+    └── 2024.07.14 Sommer am See/            ← ein Album im Album
+        ├── IMG_2041.JPG
+        └── 2024.07.15 Bootsfahrt/           ← und eines darin
+```
+
+**Verschieben** bewegt den Ordner eines Albums mit allem, was darin liegt (Fotos, XMP-Dateien, die Alben darin), in ein anderes
+Album oder einen anderen Ordner der Bibliothek – im Formular („Liegt in“), mit „Verschieben …“ in der Liste der Alben oder durch
+Ziehen in der Seitenleiste. **„Oberste Ebene“** ist der Platz, den ein neues Album seines Datums bekäme: sein Jahresordner (bei
+Jahresordnern), sonst die oberste Ebene der Bibliothek. Bei Jahresordnern ist die oberste Ebene der Bibliothek selbst ein eigener Platz
+(**„Bibliothek (ganz oben)“**): Ein Album, das dort liegt – etwa aus einem übernommenen NAS-Ordner –, bleibt dort, auch mit neuem Namen
+oder Datum, bis man es verschiebt. Ein neuer Name und ein neuer Platz sind **eine** Bewegung des Ordners; ein Album auf der „Obersten
+Ebene“, das ein neues Datum bekommt, zieht in den Jahresordner dieses Datums, ein Album in einem anderen Album oder Ordner bleibt dort.
+Nie in sich selbst oder in ein Album, das in ihm liegt, nie in einen Ordner, den es in der Bibliothek nicht mehr gibt (auch wenn ein anderer
+Computer ihn eben erst in den Papierkorb gelegt hat – gefragt wird die Platte, in MatPhoto dessen Liste der Alben), nie auf einen Namen, den
+es dort schon gibt (auch nicht in anderer Schreibweise auf einer Freigabe, die Groß- und Kleinschreibung unterscheidet: Ändert sich nur die
+Schreibweise, geht das Album über einen Zwischennamen und behält seinen Namen, wenn der zweite Schritt scheitert), und ganz oben nie unter
+dem Namen eines Jahres (`1999`) – der gehört den **Jahresordnern**, in jeder Bibliothek (auch ohne Jahresordner bringen NAS-Ordner sie mit).
+In MatPhoto nie in einen Ordner, dessen Namen MatPhoto selbst nicht vergäbe (zwei Leerzeichen hintereinander, ein Punkt oder Leerzeichen am
+Ende – sein Scan übernimmt solche NAS-Ordner; lang darf ein Name sein, ein Datum mit einem Titel von 110 Zeichen ergibt 121); ein Album mit einem
+solchen Namen bleibt, wie und wo es ist. Ein Jahresordner ist kein Album, das man umbenennt oder verschiebt, auch wenn Fotos direkt in ihm
+liegen: Er bleibt, wo er ist; verschoben werden die Alben darin. Ein Jahresordner, den ein Verschieben oder Löschen leer zurücklässt, wird bei
+Jahresordnern entfernt – mit dem, was ein System von selbst hineinlegt (`.DS_Store` und `._…` des Finders, `Thumbs.db` und `desktop.ini`
+von Windows, `@eaDir` von Synology); liegt etwas anderes darin, bleibt er. Scheitert ein Verschieben (ein Foto des Albums ist in einem
+anderen Programm offen), bleibt auch der Jahresordner nicht zurück, den es dafür angelegt hat. Die Liste der Alben zeigt jeden Ordner mit
+Fotos und jeden, der nur Alben oder noch nichts enthält – nur die Jahresordner ohne eigene Fotos, in denen Alben liegen, nicht. Ein leerer
+Jahresordner (eine Datei eines anderen Programms hält ihn, seine eigenen Fotos sind fort) steht darin, damit man ihn löschen kann. Wer ein Album löscht, das
+Alben enthält, sieht vorher, welche mit ihm in den Papierkorb kommen. Das Journal schreibt für das Album eine
+Zeile `Album` mit `f` (woher) und `p` (wohin) und für den entfernten Jahresordner eine Zeile `Album` ohne `f`; die anderen Computer
+bewegen damit ihr Verzeichnis, ohne die Bibliothek neu zu lesen. Dass ein Ordner fort ist, gilt dabei nur, solange die Bibliothek selbst
+zu sehen ist – eine Freigabe, die kurz weg ist, ändert nichts am Verzeichnis; die Zeilen werden dann später noch einmal gelesen (und
+wirken nur einmal). Ein angelegtes, gelöschtes oder geleertes Album (dieselbe Zeile `Album` ohne `f`), das es auf der Platte gibt, behält im
+Verzeichnis nur, was wirklich darin liegt – ein gelöschtes und unter seinem Namen neu angelegtes Album bringt keine Fotos des Papierkorbs
+mit. Liegt ein verschobener Ordner nicht dort, wohin die Zeile ihn legt (dieser Computer hat den Ordner darüber inzwischen selbst
+verschoben), bleiben seine Fotos im Verzeichnis, und die Bibliothek wird gleich ganz neu gelesen. Sammlungen folgen den Fotos.
+
 ## Fotos und ihre XMP-Datei
 
 Erkannt werden JPEG, PNG, WebP, AVIF, HEIC/HEIF, TIFF, JPEG XL, GIF, BMP, die RAW-Formate (DNG, CR2, CR3, CRW, NEF, NRW, ARW,
@@ -72,6 +113,39 @@ atomar (temporäre Datei, dann umbenennen), damit ein anderer Computer nie eine 
 
 Namensraum `thixphoto`: `https://thixphoto.de/ns/1.0/`. Die Entwicklung nutzt die Namen von Adobe Camera Raw, damit Lightroom die
 Grundwerte versteht; die Bildberechnung ist ThixPhotos eigene (die Ergebnisse sehen ähnlich aus, nicht gleich).
+
+### Gesichter und Personen: `mwg-rs:Regions`
+
+Wer auf einem Foto ist, steht als **Gesichtsbereich der Metadata Working Group** in der XMP-Datei – so, wie Lightroom und digiKam
+ihn schreiben und lesen, und so, wie MatPhoto ihn schreibt und liest (dieselbe NAS-Bibliothek zeigt in beiden dieselben Personen):
+
+```xml
+<mwg-rs:Regions rdf:parseType="Resource">
+ <mwg-rs:AppliedToDimensions stDim:w="6000" stDim:h="4000" stDim:unit="pixel"/>
+ <mwg-rs:RegionList><rdf:Bag>
+  <rdf:li><rdf:Description mwg-rs:Name="Lena" mwg-rs:Type="Face">
+   <mwg-rs:Area stArea:x="0.26" stArea:y="0.38" stArea:w="0.12" stArea:h="0.16" stArea:unit="normalized"/>
+  </rdf:Description></rdf:li>
+  <rdf:li><rdf:Description mwg-rs:Type="Face">
+   <mwg-rs:Area stArea:x="0.66" stArea:y="0.35" stArea:w="0.11" stArea:h="0.15" stArea:unit="normalized"/>
+   <thixphoto:NotNames><rdf:Bag><rdf:li>Lena</rdf:li></rdf:Bag></thixphoto:NotNames>
+  </rdf:Description></rdf:li>
+ </rdf:Bag></mwg-rs:RegionList>
+</mwg-rs:Regions>
+```
+
+- `stArea:x`/`y` sind die **Mitte** des Bereichs, `w`/`h` seine Breite und Höhe, alles als Anteil 0 … 1 des Fotos **aufrecht** (die
+  EXIF-Ausrichtung angewendet) und **vor** jeder Entwicklung (Zuschnitt und Drehung ändern die Bereiche nicht). Namensräume:
+  `mwg-rs` = `http://www.metadataworkinggroup.com/schemas/regions/`, `stArea` = `http://ns.adobe.com/xmp/sType/Area#`,
+  `stDim` = `http://ns.adobe.com/xap/1.0/sType/Dimensions#`.
+- In der Datei steht nur, was ein Mensch entschieden hat oder was zu einer Person mit Namen gehört: jedes Gesicht einer **benannten**
+  Person (auch eines, das die Erkennung später einer benannten Person zuordnet – so sehen andere Computer und Programme den Namen) und
+  jedes Gesicht, von dem jemand gesagt hat, dass es eine benannte Person **nicht** ist (`thixphoto:NotNames`, ThixPhotos eigene
+  Erweiterung; kein Computer ordnet es dieser Person wieder zu). Gesichter ohne Namen und Personen ohne Namen bleiben im Index des Computers.
+- Eine Person ist ihr **Name** (ohne Groß-/Kleinschreibung): zwei Gruppen mit demselben Namen sind auf jedem Computer eine Person.
+- Nur Bereiche vom Typ `Face` gehören ThixPhoto; andere (`Pet`, `Focus` …) und Eigenschaften anderer Programme bleiben stehen. Das
+  Element wird nur neu geschrieben, wenn sich die Gesichter geändert haben – ein Stern lässt Lightroms Bereiche, wie sie sind.
+- Ein Bereich und ein gefundenes Gesicht sind dasselbe Gesicht, wenn sie sich zu mindestens 30 % überlappen (Schnitt durch Vereinigung).
 
 ## `.thixphoto/library.json`
 
@@ -123,7 +197,7 @@ ganze NAS zu durchsuchen.
 | `Added` | Foto hinzugekommen (Import) |
 | `Moved` | verschoben oder umbenannt (`f` → `p`) |
 | `Trashed` / `Restored` | in den Papierkorb / zurück |
-| `Album` | Album angelegt, umbenannt oder gelöscht |
+| `Album` | Album angelegt, umbenannt, verschoben (`f` → `p`, mit allem darin) oder gelöscht; ein leerer Jahresordner entfernt |
 | `Collection` | Sammlung geändert (`p` = ihre ID) |
 
 Unvollständige letzte Zeilen (ein Computer schreibt noch) werden erst beim nächsten Blick gelesen. Das Journal ist nur ein
@@ -139,7 +213,8 @@ Einstellungen › Bibliothek. Die großen Vorschauen der Entwicklungsansicht ble
 ## Papierkorb: `.thixphoto/trash/`
 
 Gelöschte Fotos wandern mit ihrer XMP-Datei nach `trash/<Zeitpunkt>/<ursprünglicher Pfad>` und lassen sich wiederherstellen, bis
-jemand den Papierkorb leert.
+jemand den Papierkorb leert. Liegt unter einem Zeitpunkt schon etwas mit dem Pfad eines gelöschten Albums (Fotos daraus, in derselben
+Sekunde gelöscht), kommt das Album nach `trash/<Zeitpunkt> (2)/…`.
 
 ## Auf jedem Computer (nicht in der Bibliothek)
 
@@ -151,3 +226,9 @@ und Vorgaben auf allen Computern gleich.
 Die **Vektoren der Suche nach Bedeutung** (KI) stehen im Index (Tabelle `Embedding`: Foto, Modell, Prüfsumme des Textes, Vektor) – sie
 sind ein Zwischenspeicher wie der Rest des Index: ThixPhoto macht sie aus Titel, Beschreibung, Stichwörtern und Album neu, sobald sich
 der Text eines Fotos ändert oder ein anderes Textmodell gewählt ist. In die Bibliothek kommt nur, was die KI schreibt (XMP, s. o.).
+
+Die **Gesichter** (Tabellen `Face`, `Person`, `FaceRejection`, `FaceLook`) stehen ebenfalls nur im Index: wo ein Gesicht ist, seine
+**Merkmale** (128 Zahlen des Modells SFace – biometrische Daten, die den Computer nie verlassen), seine Person und wer es nicht ist. Die
+Erkennung ist aus, bis jemand sie in den Einstellungen (Tab Personen) einschaltet; dann lädt ThixPhoto einmal die beiden Modelle
+(YuNet und SFace aus dem OpenCV Model Zoo, zusammen etwa 37 MB, mit SHA-256 geprüft) nach `models/` im Datenordner. Die Namen aus
+den XMP-Dateien (s. o.) zeigt ThixPhoto auch ohne Erkennung.

@@ -8,6 +8,8 @@
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="36,28" MaxWidth="680" HorizontalAlignment="Left" Spacing="18">
         <TextBlock Text="Über ThixPhoto" Theme="{StaticResource MatText.PageTitle}" />
+        <!-- What the window did meanwhile (an album dragged in the menu) -->
+        <controls:InfoBar x:Name="PageMessage" Margin="0" />
         <Border Theme="{StaticResource MatCard}" Padding="24">
           <StackPanel Spacing="18">
             <StackPanel Orientation="Horizontal" Spacing="18">
@@ -45,7 +47,7 @@
               <TextBlock Grid.Row="2" Text="Daten" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <SelectableTextBlock Grid.Row="2" Grid.Column="1" x:Name="DataText" Margin="0,3" TextWrapping="Wrap" />
             </Grid>
-            <TextBlock Text="© Matthias Schmoldt. Gestaltung und Symbole: MatDesign (Symbole: Lucide, ISC-Lizenz). Avalonia, SkiaSharp, Microsoft.Data.Sqlite und .NET (MIT), Magick.NET mit ImageMagick und LibRaw (Apache 2.0 / LGPL), MetadataExtractor (Apache 2.0), SQLite (gemeinfrei)." TextWrapping="Wrap" Theme="{StaticResource MatText.Faint}" />
+            <TextBlock Text="© Matthias Schmoldt. Gestaltung und Symbole: MatDesign (Symbole: Lucide, ISC-Lizenz). Avalonia, SkiaSharp, Microsoft.Data.Sqlite und .NET (MIT), Magick.NET mit ImageMagick und LibRaw (Apache 2.0 / LGPL), MetadataExtractor (Apache 2.0), SQLite (gemeinfrei). Ortsnamen beim Import: GeoNames (geonames.org, CC BY 4.0)." TextWrapping="Wrap" Theme="{StaticResource MatText.Faint}" />
           </StackPanel>
         </Border>
         <controls:ActionBar>

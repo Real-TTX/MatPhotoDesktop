@@ -17,7 +17,7 @@ internal sealed record FileState(long Id, long Size, long Modified, long Sidecar
 /// Tables follow the relational rules of the project (PascalCase, key "Id", audit columns, UpdateState). Dates of files are Unix milliseconds (UTC); the time
 /// a photo was taken is the wall clock of the camera as text (<c>2023-11-09T14:22:33</c>), so it sorts.
 /// </summary>
-internal sealed class CatalogStore : IDisposable
+internal sealed partial class CatalogStore : IDisposable
 {
     /// <summary>
     /// The sidecar time of a photo whose sidecar could not be read (<see cref="PhotoRecord.SidecarUnread"/>): never the time of a real one, so every scan reads
@@ -27,21 +27,26 @@ internal sealed class CatalogStore : IDisposable
 
     /// <summary>
     /// 2: the developments are read with Struktur, Farbstimmung, Korn and Rauschen, and the stamps know the engine's blur revision. 3: the stamps know the
-    /// engine revision of grain, foliage and noise reduction.
+    /// engine revision of grain, foliage and noise reduction. 4: the content hash of a photo (the import's duplicates). 5: the photos know the face
+    /// regions of their sidecars (Faces), and the index keeps faces and people (Face, Person, FaceRejection, FaceLook) – the next scan reads every sidecar again.
     /// </summary>
-    private const int SchemaVersion = 3;
+    private const int SchemaVersion = 5;
 
     private const string DevelopOutdatedKey = "develop-outdated";
 
+    private const string ScanWantedKey = "scan-wanted";
+
     private const string PhotoColumns = """
         Id, Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber, ExposureTime, Iso,
-        FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId, SidecarModified
+        FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId, SidecarModified, ContentHash,
+        Faces
         """;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     private readonly Lock _gate = new();
     private readonly SqliteConnection _connection;
+    private bool _closed;
 
     public CatalogStore(string path)
     {
@@ -58,7 +63,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT Path, Id, Size, Modified, SidecarModified FROM Photo";
             using var reader = command.ExecuteReader();
             var states = new Dictionary<string, FileState>(StringComparer.OrdinalIgnoreCase);
@@ -76,7 +81,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
+            using var transaction = Connection.BeginTransaction();
             UpsertIn(transaction, photos);
             transaction.Commit();
         }
@@ -93,10 +98,10 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
+            using var transaction = Connection.BeginTransaction();
             SqliteCommand Command(string sql)
             {
-                var command = _connection.CreateCommand();
+                var command = Connection.CreateCommand();
                 command.Transaction = transaction;
                 command.CommandText = sql;
                 return command;
@@ -211,9 +216,9 @@ internal sealed class CatalogStore : IDisposable
 
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
+            using var transaction = Connection.BeginTransaction();
             long id;
-            using (var find = _connection.CreateCommand())
+            using (var find = Connection.CreateCommand())
             {
                 find.Transaction = transaction;
                 find.CommandText = "SELECT Id FROM Photo WHERE RemoteId = $remote AND Path = $path ORDER BY Id LIMIT 1";
@@ -227,7 +232,7 @@ internal sealed class CatalogStore : IDisposable
                 id = found;
             }
 
-            using (var taken = _connection.CreateCommand())
+            using (var taken = Connection.CreateCommand())
             {
                 taken.Transaction = transaction;
                 taken.CommandText = "SELECT COUNT(*) FROM Photo WHERE Path = $path AND Id <> $id";
@@ -239,14 +244,15 @@ internal sealed class CatalogStore : IDisposable
                 }
             }
 
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
                 UPDATE Photo SET Path = $path, AlbumPath = $album, FileName = $name, Kind = $kind, IsRaw = $raw, Size = $size, Modified = $modified, TakenDate = $taken,
                     Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f, ExposureTime = $exposure, Iso = $iso,
                     FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title,
                     Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar,
-                    RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2
+                    Faces = $faces, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2,
+                    ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END
                 WHERE Id = $id
                 """;
             var parameters = PhotoParameters(command);
@@ -261,19 +267,20 @@ internal sealed class CatalogStore : IDisposable
     /// <summary>Adds or replaces photos (by path) within a transaction that is open.</summary>
     private void UpsertIn(SqliteTransaction transaction, IEnumerable<(PhotoRecord Photo, DevelopSettings Develop, long SidecarModified)> photos)
     {
-        using var command = _connection.CreateCommand();
+        using var command = Connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = """
             INSERT INTO Photo (Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber,
                 ExposureTime, Iso, FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp,
-                SidecarModified, RemoteId, SearchText, ChangeDate, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState)
+                SidecarModified, Faces, RemoteId, SearchText, ContentHash, ChangeDate, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState)
             VALUES ($path, $album, $name, $kind, $raw, $size, $modified, $taken, $width, $height, $make, $model, $lens, $f, $exposure, $iso, $focal, $lat, $lon,
-                $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $remote, $search, $now, $now, 1, $now, 1, 1)
+                $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $faces, $remote, $search, $hash, $now, $now, 1, $now, 1, 1)
             ON CONFLICT (Path) DO UPDATE SET AlbumPath = $album, FileName = $name, Kind = $kind, IsRaw = $raw, Size = $size, Modified = $modified,
                 TakenDate = $taken, Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f,
                 ExposureTime = $exposure, Iso = $iso, FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label,
                 Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp,
-                SidecarModified = $sidecar, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2
+                SidecarModified = $sidecar, Faces = $faces, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2,
+                ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END
             """;
         var parameters = PhotoParameters(command);
         foreach (var (photo, develop, sidecarModified) in photos)
@@ -287,7 +294,7 @@ internal sealed class CatalogStore : IDisposable
     private static Dictionary<string, SqliteParameter> PhotoParameters(SqliteCommand command) =>
         new[] { "$path", "$album", "$name", "$kind", "$raw", "$size", "$modified", "$taken", "$width", "$height", "$make", "$model", "$lens",
             "$f", "$exposure", "$iso", "$focal", "$lat", "$lon", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright",
-            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$now" }
+            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$hash", "$now", "$faces" }
             .ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
 
     private static void SetPhoto(Dictionary<string, SqliteParameter> parameters, PhotoRecord photo, DevelopSettings develop, long sidecarModified)
@@ -318,6 +325,7 @@ internal sealed class CatalogStore : IDisposable
         Set("$sidecar", sidecarModified);
         Set("$remote", photo.RemoteId);
         Set("$search", SearchTextOf(photo));
+        Set("$hash", Files.ContentHash.IsHash(photo.ContentHash) ? photo.ContentHash : null);
         Set("$now", Now());
     }
 
@@ -343,7 +351,7 @@ internal sealed class CatalogStore : IDisposable
 
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "UPDATE Photo SET SidecarModified = $unread, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2 WHERE Id IN (SELECT value FROM json_each($ids))";
             command.Parameters.AddWithValue("$unread", SidecarUnread);
             command.Parameters.AddWithValue("$now", Now());
@@ -356,17 +364,17 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
-            using var command = _connection.CreateCommand();
+            using var transaction = Connection.BeginTransaction();
+            using var command = Connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = $"""
                 UPDATE Photo SET Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator,
-                    Copyright = $copyright, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar, {(changed ? "ChangeDate = $now, " : "")}UpdateDate = $now,
+                    Copyright = $copyright, Faces = $faces, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar, {(changed ? "ChangeDate = $now, " : "")}UpdateDate = $now,
                     UpdateUserId = 1, UpdateState = 2
                 WHERE Id = $id
                 """;
             var parameters = new[] { "$id", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright", "$develop", "$stamp",
-                "$sidecar", "$now" }.ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
+                "$sidecar", "$now", "$faces" }.ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
             foreach (var (id, marks, develop, sidecarModified) in changes)
             {
                 parameters["$id"].Value = id;
@@ -387,7 +395,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Id = $id";
             command.Parameters.AddWithValue("$id", id);
             using var reader = command.ExecuteReader();
@@ -399,7 +407,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Path = $path";
             command.Parameters.AddWithValue("$path", path);
             using var reader = command.ExecuteReader();
@@ -416,7 +424,7 @@ internal sealed class CatalogStore : IDisposable
 
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Id IN (SELECT value FROM json_each($ids))";
             command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids));
             using var reader = command.ExecuteReader();
@@ -435,7 +443,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT Develop FROM Photo WHERE Id = $id";
             command.Parameters.AddWithValue("$id", id);
             return command.ExecuteScalar() is string json ? Deserialize<DevelopSettings>(json) ?? DevelopSettings.Default : DevelopSettings.Default;
@@ -447,7 +455,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "UPDATE Photo SET Width = $width, Height = $height, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2 WHERE Id = $id";
             command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$width", width);
@@ -461,8 +469,8 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
-            using var command = _connection.CreateCommand();
+            using var transaction = Connection.BeginTransaction();
+            using var command = Connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "DELETE FROM Photo WHERE Path = $path";
             var parameter = command.Parameters.Add("$path", SqliteType.Text);
@@ -481,7 +489,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = """
                 DELETE FROM Photo WHERE Path = $to AND Path <> $from;
                 UPDATE Photo SET Path = $to, AlbumPath = $album, FileName = $name, UpdateDate = $now, UpdateState = 2 WHERE Path = $from;
@@ -496,18 +504,18 @@ internal sealed class CatalogStore : IDisposable
         }
     }
 
-    /// <summary>A folder was renamed or moved: every photo and folder below it follows.</summary>
+    /// <summary>A folder was renamed or moved: every photo and folder below it follows (a folder the index knew at the new place already is the same one).</summary>
     public void MoveFolder(string from, string to)
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
-            using var command = _connection.CreateCommand();
+            using var transaction = Connection.BeginTransaction();
+            using var command = Connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
                 UPDATE Photo SET Path = $to || substr(Path, length($from) + 1), AlbumPath = $to || substr(AlbumPath, length($from) + 1), UpdateDate = $now, UpdateState = 2
                     WHERE AlbumPath = $from OR AlbumPath LIKE $prefix ESCAPE '\';
-                UPDATE Folder SET Path = $to || substr(Path, length($from) + 1) WHERE Path = $from OR Path LIKE $prefix ESCAPE '\';
+                UPDATE OR REPLACE Folder SET Path = $to || substr(Path, length($from) + 1) WHERE Path = $from OR Path LIKE $prefix ESCAPE '\';
                 """;
             command.Parameters.AddWithValue("$from", from);
             command.Parameters.AddWithValue("$to", to);
@@ -529,7 +537,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             var where = new List<string>();
             switch (query.Scope)
             {
@@ -601,7 +609,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = scope switch
             {
                 PhotoScope.Favorites => $"SELECT COUNT(*) FROM Photo WHERE Flag = {(int)PhotoFlag.Pick}",
@@ -624,7 +632,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = """
                 WITH Counted AS (
                     SELECT AlbumPath, COUNT(*) AS PhotoCount, MIN(TakenDate) AS FirstTaken, MAX(TakenDate) AS LastTaken,
@@ -664,7 +672,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT Keywords FROM Photo WHERE Keywords <> ''";
             using var reader = command.ExecuteReader();
             var counts = new Dictionary<string, int>(StringComparer.CurrentCultureIgnoreCase);
@@ -685,7 +693,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT DISTINCT IFNULL(CameraMake, ''), IFNULL(CameraModel, '') FROM Photo WHERE CameraModel IS NOT NULL OR CameraMake IS NOT NULL";
             using var reader = command.ExecuteReader();
             var cameras = new SortedSet<string>(StringComparer.CurrentCultureIgnoreCase);
@@ -702,17 +710,47 @@ internal sealed class CatalogStore : IDisposable
         }
     }
 
-    /// <summary>A photo of the library with this name, size and time taken (the import's duplicate check).</summary>
-    public bool Contains(string fileName, long size, DateTime taken)
+    /// <summary>
+    /// The photos of the library with one of these sizes: the only ones that can have the content of a file of that size (the import's duplicate check, which
+    /// hashes only them).
+    /// </summary>
+    public List<PhotoRecord> WithSizes(IReadOnlyCollection<long> sizes)
+    {
+        if (sizes.Count == 0)
+        {
+            return [];
+        }
+
+        lock (_gate)
+        {
+            using var command = Connection.CreateCommand();
+            command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Size IN (SELECT value FROM json_each($sizes))";
+            command.Parameters.AddWithValue("$sizes", JsonSerializer.Serialize(sizes));
+            using var reader = command.ExecuteReader();
+            var photos = new List<PhotoRecord>();
+            while (reader.Read())
+            {
+                photos.Add(ReadPhoto(reader));
+            }
+
+            return photos;
+        }
+    }
+
+    /// <summary>
+    /// Keeps the content hash of a photo – only while its file is still the one hashed (the same size and time): a scan that found it changed meanwhile wins.
+    /// </summary>
+    public void SetContentHash(long id, string hash, long size, DateTimeOffset modified)
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
-            command.CommandText = "SELECT 1 FROM Photo WHERE FileName = $name COLLATE NOCASE AND Size = $size AND substr(TakenDate, 1, 16) = $taken LIMIT 1";
-            command.Parameters.AddWithValue("$name", fileName);
+            using var command = Connection.CreateCommand();
+            command.CommandText = "UPDATE Photo SET ContentHash = $hash WHERE Id = $id AND Size = $size AND Modified = $modified";
+            command.Parameters.AddWithValue("$hash", hash);
+            command.Parameters.AddWithValue("$id", id);
             command.Parameters.AddWithValue("$size", size);
-            command.Parameters.AddWithValue("$taken", FormatTaken(taken)[..16]);
-            return command.ExecuteScalar() is not null;
+            command.Parameters.AddWithValue("$modified", modified.ToUnixTimeMilliseconds());
+            command.ExecuteNonQuery();
         }
     }
 
@@ -723,8 +761,8 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
-            using var command = _connection.CreateCommand();
+            using var transaction = Connection.BeginTransaction();
+            using var command = Connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = "DELETE FROM Folder";
             command.ExecuteNonQuery();
@@ -741,11 +779,29 @@ internal sealed class CatalogStore : IDisposable
         }
     }
 
+    /// <summary>The folders the index knows (what the scan found, the albums made or listed by the library) – not the folders only its photos name.</summary>
+    public HashSet<string> Folders()
+    {
+        lock (_gate)
+        {
+            using var command = Connection.CreateCommand();
+            command.CommandText = "SELECT Path FROM Folder";
+            using var reader = command.ExecuteReader();
+            var folders = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            while (reader.Read())
+            {
+                folders.Add(reader.GetString(0));
+            }
+
+            return folders;
+        }
+    }
+
     public void AddFolder(string path)
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "INSERT OR IGNORE INTO Folder (Path, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState) VALUES ($path, $now, 1, $now, 1, 1)";
             command.Parameters.AddWithValue("$path", path);
             command.Parameters.AddWithValue("$now", Now());
@@ -757,11 +813,47 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "DELETE FROM Folder WHERE Path = $path OR Path LIKE $prefix ESCAPE '\\'; DELETE FROM Photo WHERE AlbumPath = $path OR AlbumPath LIKE $prefix ESCAPE '\\';";
             command.Parameters.AddWithValue("$path", path);
             command.Parameters.AddWithValue("$prefix", EscapeLike(path) + "/%");
             command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>The paths of the photos in a folder and in the folders inside it.</summary>
+    public List<string> PhotoPathsIn(string folder)
+    {
+        lock (_gate)
+        {
+            using var command = Connection.CreateCommand();
+            command.CommandText = "SELECT Path FROM Photo WHERE AlbumPath = $path OR AlbumPath LIKE $prefix ESCAPE '\\'";
+            command.Parameters.AddWithValue("$path", folder);
+            command.Parameters.AddWithValue("$prefix", EscapeLike(folder) + "/%");
+            using var reader = command.ExecuteReader();
+            var paths = new List<string>();
+            while (reader.Read())
+            {
+                paths.Add(reader.GetString(0));
+            }
+
+            return paths;
+        }
+    }
+
+    /// <summary>Whether the index has a folder or a photo at this path or inside it.</summary>
+    public bool HasAnythingIn(string folder)
+    {
+        lock (_gate)
+        {
+            using var command = Connection.CreateCommand();
+            command.CommandText = """
+                SELECT EXISTS (SELECT 1 FROM Folder WHERE Path = $path OR Path LIKE $prefix ESCAPE '\')
+                    OR EXISTS (SELECT 1 FROM Photo WHERE AlbumPath = $path OR AlbumPath LIKE $prefix ESCAPE '\')
+                """;
+            command.Parameters.AddWithValue("$path", folder);
+            command.Parameters.AddWithValue("$prefix", EscapeLike(folder) + "/%");
+            return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 0;
         }
     }
 
@@ -771,7 +863,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT Value FROM State WHERE Key = $key";
             command.Parameters.AddWithValue("$key", key);
             return command.ExecuteScalar() as string;
@@ -782,10 +874,38 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "INSERT INTO State (Key, Value) VALUES ($key, $value) ON CONFLICT (Key) DO UPDATE SET Value = $value";
             command.Parameters.AddWithValue("$key", key);
             command.Parameters.AddWithValue("$value", value);
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>
+    /// Not null when the index needs the whole library read again (a poll found a folder elsewhere than the lines of another computer put it – this computer moved
+    /// a folder above it meanwhile): the watch loop scans at its next round. The value tells one want from the next: <see cref="ScanAnswered"/> takes only the
+    /// one a scan started with.
+    /// </summary>
+    public string? ScanWanted => GetState(ScanWantedKey);
+
+    /// <summary>The whole library is to be read again (<see cref="ScanWanted"/>).</summary>
+    public void WantScan() => SetState(ScanWantedKey, Guid.NewGuid().ToString("N"));
+
+    /// <summary>A scan that started with <paramref name="wanted"/> (<see cref="ScanWanted"/> then) is done: that want is answered – one made meanwhile stays.</summary>
+    public void ScanAnswered(string? wanted)
+    {
+        if (wanted is null)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            using var command = Connection.CreateCommand();
+            command.CommandText = "DELETE FROM State WHERE Key = $key AND Value = $value";
+            command.Parameters.AddWithValue("$key", ScanWantedKey);
+            command.Parameters.AddWithValue("$value", wanted);
             command.ExecuteNonQuery();
         }
     }
@@ -802,7 +922,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "DELETE FROM State WHERE Key = $key";
             command.Parameters.AddWithValue("$key", DevelopOutdatedKey);
             command.ExecuteNonQuery();
@@ -816,7 +936,7 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "SELECT e.PhotoId, e.TextHash, e.Vector FROM Embedding e JOIN Photo p ON p.Id = e.PhotoId WHERE e.Model = $model";
             command.Parameters.AddWithValue("$model", model);
             using var reader = command.ExecuteReader();
@@ -837,8 +957,8 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
-            using var transaction = _connection.BeginTransaction();
-            using var command = _connection.CreateCommand();
+            using var transaction = Connection.BeginTransaction();
+            using var command = Connection.CreateCommand();
             command.Transaction = transaction;
             command.CommandText = """
                 INSERT INTO Embedding (PhotoId, Model, TextHash, Vector) VALUES ($id, $model, $hash, $vector)
@@ -858,7 +978,7 @@ internal sealed class CatalogStore : IDisposable
                 command.ExecuteNonQuery();
             }
 
-            using var cleanup = _connection.CreateCommand();
+            using var cleanup = Connection.CreateCommand();
             cleanup.Transaction = transaction;
             cleanup.CommandText = "DELETE FROM Embedding WHERE PhotoId NOT IN (SELECT Id FROM Photo)";
             cleanup.ExecuteNonQuery();
@@ -870,15 +990,22 @@ internal sealed class CatalogStore : IDisposable
     {
         lock (_gate)
         {
+            _closed = true;
             _connection.Dispose();
         }
     }
+
+    /// <summary>
+    /// The connection of the index; once the library is closed a <see cref="LibraryClosedException"/> (work that was still under way ends), not SQLite's
+    /// "can only be called when the connection is open". Used under <see cref="_gate"/>, which <see cref="Dispose"/> takes too.
+    /// </summary>
+    private SqliteConnection Connection => _closed ? throw new LibraryClosedException() : _connection;
 
     // ---- Plumbing --------------------------------------------------------------------------------------------------
 
     private void CreateSchema()
     {
-        using var command = _connection.CreateCommand();
+        using var command = Connection.CreateCommand();
         command.CommandText = "PRAGMA user_version";
         var version = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
         command.CommandText = $"""
@@ -916,7 +1043,9 @@ internal sealed class CatalogStore : IDisposable
                 Develop TEXT NULL,
                 EditStamp TEXT NOT NULL DEFAULT '',
                 SidecarModified INTEGER NOT NULL DEFAULT 0,
+                Faces TEXT NOT NULL DEFAULT '',
                 RemoteId TEXT NULL,
+                ContentHash TEXT NULL,
                 SearchText TEXT NOT NULL DEFAULT '',
                 ChangeDate INTEGER NOT NULL DEFAULT 0,
                 CreateDate INTEGER NOT NULL,
@@ -928,6 +1057,7 @@ internal sealed class CatalogStore : IDisposable
             CREATE INDEX IF NOT EXISTS IX_Photo_Album ON Photo (AlbumPath);
             CREATE INDEX IF NOT EXISTS IX_Photo_Taken ON Photo (TakenDate);
             CREATE INDEX IF NOT EXISTS IX_Photo_Remote ON Photo (RemoteId);
+            CREATE INDEX IF NOT EXISTS IX_Photo_Size ON Photo (Size);
             CREATE TABLE IF NOT EXISTS Folder (
                 Id INTEGER PRIMARY KEY AUTOINCREMENT,
                 Path TEXT NOT NULL UNIQUE COLLATE NOCASE,
@@ -949,6 +1079,13 @@ internal sealed class CatalogStore : IDisposable
             );
             """;
         command.ExecuteNonQuery();
+        if (version is > 0 and < 5)
+        {
+            AddFacesColumn();
+        }
+
+        command.CommandText = FaceSchema;
+        command.ExecuteNonQuery();
         if (version is > 0 and < SchemaVersion)
         {
             Upgrade(version);
@@ -959,13 +1096,23 @@ internal sealed class CatalogStore : IDisposable
     }
 
     /// <summary>
-    /// An index of an older ThixPhoto: the stamps of its developments are made again (the engine's revisions), and – before schema 2 – the next scan reads every
-    /// sidecar again (<see cref="DevelopOutdated"/>): its developments lack what that ThixPhoto did not read.
+    /// An index of an older ThixPhoto: the stamps of its developments are made again (the engine's revisions), and – before schema 5 – the next scan reads every
+    /// sidecar again (<see cref="DevelopOutdated"/>): its developments lack what that ThixPhoto did not read, its photos the face regions (Faces).
     /// </summary>
     private void Upgrade(int version)
     {
+        using (var columns = Connection.CreateCommand())
+        {
+            columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Photo') WHERE name = 'ContentHash'";
+            if (Convert.ToInt64(columns.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+            {
+                columns.CommandText = "ALTER TABLE Photo ADD COLUMN ContentHash TEXT NULL";
+                columns.ExecuteNonQuery();
+            }
+        }
+
         var stamps = new List<(long Id, string Stamp)>();
-        using (var select = _connection.CreateCommand())
+        using (var select = Connection.CreateCommand())
         {
             select.CommandText = "SELECT Id, Develop FROM Photo WHERE Develop IS NOT NULL";
             using var reader = select.ExecuteReader();
@@ -975,8 +1122,8 @@ internal sealed class CatalogStore : IDisposable
             }
         }
 
-        using var transaction = _connection.BeginTransaction();
-        using var command = _connection.CreateCommand();
+        using var transaction = Connection.BeginTransaction();
+        using var command = Connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText = "UPDATE Photo SET EditStamp = $stamp WHERE Id = $id";
         var id = command.Parameters.Add("$id", SqliteType.Integer);
@@ -988,7 +1135,7 @@ internal sealed class CatalogStore : IDisposable
             command.ExecuteNonQuery();
         }
 
-        if (version < 2)
+        if (version < 5)
         {
             command.CommandText = "INSERT INTO State (Key, Value) VALUES ($key, '1') ON CONFLICT (Key) DO NOTHING";
             command.Parameters.Clear();
@@ -1009,6 +1156,7 @@ internal sealed class CatalogStore : IDisposable
         parameters["$caption"].Value = marks.Caption;
         parameters["$creator"].Value = marks.Creator;
         parameters["$copyright"].Value = marks.Copyright;
+        parameters["$faces"].Value = FacesJson(marks.Faces);
     }
 
     /// <summary>The filter of the toolbar or of a smart collection as SQL (parameters named with <paramref name="prefix"/>).</summary>
@@ -1049,6 +1197,17 @@ internal sealed class CatalogStore : IDisposable
             command.Parameters.AddWithValue($"${prefix}c", "%" + EscapeLike(filter.Camera.Split(' ').Last()) + "%");
         }
 
+        if (filter.Person.StartsWith('#') && long.TryParse(filter.Person[1..], out var personId))
+        {
+            where.Add($"Id IN (SELECT PhotoId FROM Face WHERE Ignored = 0 AND PersonId = ${prefix}person)");
+            command.Parameters.AddWithValue($"${prefix}person", personId);
+        }
+        else if (filter.Person.Length > 0)
+        {
+            where.Add($"Id IN (SELECT f.PhotoId FROM Face f JOIN Person p ON p.Id = f.PersonId WHERE f.Ignored = 0 AND p.Name = ${prefix}person)");
+            command.Parameters.AddWithValue($"${prefix}person", filter.Person);
+        }
+
         if (filter.TakenFrom is { } from)
         {
             where.Add($"TakenDate >= ${prefix}from");
@@ -1066,7 +1225,7 @@ internal sealed class CatalogStore : IDisposable
     {
         foreach (var photo in FindManyUnlocked(ids.ToList()))
         {
-            using var command = _connection.CreateCommand();
+            using var command = Connection.CreateCommand();
             command.CommandText = "UPDATE Photo SET SearchText = $search WHERE Id = $id";
             command.Parameters.AddWithValue("$search", SearchTextOf(photo));
             command.Parameters.AddWithValue("$id", photo.Id);
@@ -1076,7 +1235,7 @@ internal sealed class CatalogStore : IDisposable
 
     private void RefreshSearchTextWhere(string condition, params (string Name, string Value)[] parameters)
     {
-        using var select = _connection.CreateCommand();
+        using var select = Connection.CreateCommand();
         select.CommandText = $"SELECT Id FROM Photo WHERE {condition}";
         foreach (var (name, value) in parameters)
         {
@@ -1102,7 +1261,7 @@ internal sealed class CatalogStore : IDisposable
             return [];
         }
 
-        using var command = _connection.CreateCommand();
+        using var command = Connection.CreateCommand();
         command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Id IN (SELECT value FROM json_each($ids))";
         command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids));
         using var reader = command.ExecuteReader();
@@ -1161,6 +1320,7 @@ internal sealed class CatalogStore : IDisposable
                 Caption = reader.GetString(25),
                 Creator = reader.GetString(26),
                 Copyright = reader.GetString(27),
+                Faces = ParseFaces(reader.GetString(33)),
             },
             IsEdited = reader.GetString(29).Length > 0,
             EditStamp = reader.GetString(29),
@@ -1169,6 +1329,7 @@ internal sealed class CatalogStore : IDisposable
             // a MatPhoto photo keeps the version of the server's pictures where a folder library keeps the time of the sidecar
             PictureVersion = reader.IsDBNull(30) ? 0 : reader.GetInt64(31),
             SidecarUnread = reader.GetInt64(31) == SidecarUnread,
+            ContentHash = Text(32),
         };
     }
 

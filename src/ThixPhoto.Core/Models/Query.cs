@@ -49,8 +49,14 @@ public sealed record PhotoFilter
 
     public DateOnly? TakenTo { get; init; }
 
+    /// <summary>
+    /// Only photos with this person on them (empty: any): a name – the same on every computer, so a smart collection keeps it – or <c>#&lt;id&gt;</c> for a
+    /// person of this computer without a name yet.
+    /// </summary>
+    public string Person { get; init; } = "";
+
     public bool IsEmpty => Search.Length == 0 && MinRating == 0 && Flag is null && Label is null && Keyword.Length == 0 && Camera.Length == 0
-        && TakenFrom is null && TakenTo is null;
+        && TakenFrom is null && TakenTo is null && Person.Length == 0;
 }
 
 /// <summary>What the grid asks the catalog for.</summary>

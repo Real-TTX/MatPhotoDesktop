@@ -61,9 +61,8 @@ public static class LibraryService
 {
     private static readonly TimeSpan FullScanInterval = TimeSpan.FromMinutes(15);
     private static readonly Lock Gate = new();
-    private static readonly SemaphoreSlim ScanGate = new(1, 1);
     private static LibrarySession? _session;
-    private static LibraryStatus _status = new(LibraryState.None, "Keine Bibliothek geöffnet");
+    private static volatile LibraryStatus _status = new(LibraryState.None, "Keine Bibliothek geöffnet");
 
     /// <summary>Another library was opened or the open one was closed (any thread).</summary>
     public static event EventHandler? CurrentChanged;
@@ -265,7 +264,7 @@ public static class LibraryService
         }
 
         AccessPolicy.EnsureLibraryKindAllowed(library.Kind);
-        if (_session?.Library.Id == library.Id && _session.Library == library)
+        if (Volatile.Read(ref _session) is { } open && open.Library == library)
         {
             return true;
         }
@@ -273,28 +272,49 @@ public static class LibraryService
         Close();
         var source = CreateSource(library);
         var session = new LibrarySession(library, source);
+        LibrarySession? previous;
         lock (Gate)
         {
+            previous = _session;
             _session = session;
         }
 
+        // another opening came in between (the cloud on its thread, the window): the later one stays open, and the other one is closed, never left open unseen
+        previous?.Dispose();
+
         SettingsService.Remember(settings => settings with { CurrentLibraryId = library.Id });
-        SetStatus(new LibraryStatus(LibraryState.Opening, $"„{library.Name}“ wird geöffnet …"));
+        SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Opening, $"„{library.Name}“ wird geöffnet …"));
         CurrentChanged?.Invoke(null, EventArgs.Empty);
 
         try
         {
             await source.OpenAsync(cancellationToken);
             await session.ReloadCollectionsAsync(cancellationToken);
-            SetStatus(new LibraryStatus(LibraryState.Ready, Ready(session)));
+            SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Ready, Ready(session)));
+        }
+        catch (Exception) when (!IsOpen(session))
+        {
+            // closed (or another library opened) while it opened: the close told everything
         }
         catch (StorageException ex)
         {
-            SetStatus(new LibraryStatus(LibraryState.Offline, ex.Message));
+            SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Offline, ex.Message));
         }
 
-        Changed?.Invoke(null, EventArgs.Empty);
-        _ = Task.Run(() => WatchAsync(session), CancellationToken.None);
+        // the first scan is decided with what the index says now, at the opening: what happens after it (a change, an import) does not start another one
+        FirstScan firstScan;
+        lock (Gate)
+        {
+            if (!IsOpen(session))
+            {
+                return _session is not null;
+            }
+
+            firstScan = FirstScanOf(session);
+        }
+
+        RaiseChanged();
+        _ = Task.Run(() => WatchAsync(session, firstScan), CancellationToken.None);
         return true;
     }
 
@@ -302,19 +322,22 @@ public static class LibraryService
     public static void Close()
     {
         LibrarySession? session;
+        var closed = new LibraryStatus(LibraryState.None, "Keine Bibliothek geöffnet");
         lock (Gate)
         {
             session = _session;
-            _session = null;
-        }
+            if (session is null)
+            {
+                return;
+            }
 
-        if (session is null)
-        {
-            return;
+            // from here on nothing of the closed library sets the status or reads its index under the gate (SetStatusWhileOpen)
+            _session = null;
+            _status = closed;
         }
 
         session.Dispose();
-        SetStatus(new LibraryStatus(LibraryState.None, "Keine Bibliothek geöffnet"));
+        StatusChanged?.Invoke(null, closed);
         CurrentChanged?.Invoke(null, EventArgs.Empty);
     }
 
@@ -328,10 +351,21 @@ public static class LibraryService
     private static async Task<ScanResult> ScanAsync(bool onlyIfNeverScanned, CancellationToken cancellationToken)
     {
         var session = RequireSession();
-        await ScanGate.WaitAsync(cancellationToken);
+
+        // the close of the library ends the scan, also while it waits or connects again (a NAS that does not answer)
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.Stopping);
         try
         {
-            if (!ReferenceEquals(_session, session))
+            await session.ScanGate.WaitAsync(linked.Token);
+        }
+        catch (OperationCanceledException) when (!IsOpen(session))
+        {
+            return ScanResult.None;
+        }
+
+        try
+        {
+            if (!IsOpen(session))
             {
                 return ScanResult.None; // another library was opened meanwhile
             }
@@ -343,76 +377,112 @@ public static class LibraryService
 
             if (_status.State == LibraryState.Offline)
             {
-                await session.Source.OpenAsync(cancellationToken);
-                await session.ReloadCollectionsAsync(cancellationToken);
+                await session.Source.OpenAsync(linked.Token);
+                await session.ReloadCollectionsAsync(linked.Token);
             }
 
-            var progress = new Progress<WorkProgress>(step => SetStatus(new LibraryStatus(LibraryState.Scanning,
-                step.Total > 0 ? $"{Format.Count(step.Done)} von {Format.Count(step.Total)} Fotos gelesen" : "Bibliothek wird geprüft …", step)));
-            SetStatus(new LibraryStatus(LibraryState.Scanning, "Bibliothek wird geprüft …"));
-            using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, session.Stopping);
-            var result = await session.Source.ScanAsync(session.Store, progress, linked.Token);
+            SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Scanning, "Bibliothek wird geprüft …"));
+            var wanted = session.Store.ScanWanted;
+            var progress = new ScanProgress(session);
+            ScanResult result;
+            try
+            {
+                result = await session.Source.ScanAsync(session.Store, progress, linked.Token);
+            }
+            finally
+            {
+                // before the scan's last status (Ready, Offline): no report of it comes after
+                progress.End();
+            }
+
+            session.Store.ScanAnswered(wanted);
 
             // the thumbnails of older developments and pictures leave this computer's cache
             await Task.Run(() => ThumbnailService.TrimThumbnails(session), linked.Token);
             await session.ReloadCollectionsAsync(linked.Token);
-            if (ReferenceEquals(_session, session))
+            if (SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Ready, Ready(session))))
             {
-                SetStatus(new LibraryStatus(LibraryState.Ready, Ready(session)));
-                Changed?.Invoke(null, EventArgs.Empty);
+                RaiseChanged();
             }
 
             return result;
         }
+        catch (Exception) when (!IsOpen(session))
+        {
+            return ScanResult.None; // closed (or another library opened) while it read
+        }
         catch (StorageException ex)
         {
-            SetStatus(new LibraryStatus(LibraryState.Offline, ex.Message));
+            SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Offline, ex.Message));
             throw new BusinessException(ex.Message);
-        }
-        catch (OperationCanceledException) when (session.Stopping.IsCancellationRequested)
-        {
-            return ScanResult.None;
         }
         finally
         {
-            ScanGate.Release();
+            session.ScanGate.Release();
         }
     }
 
-    /// <summary>Looks into the journals of the other computers now (the watch loop does it every few seconds); true when something changed.</summary>
+    /// <summary>
+    /// Looks into the journals of the other computers now (the watch loop does it every few seconds); true when something changed. When the index needs the whole
+    /// library read again (<see cref="CatalogStore.ScanWanted"/>: a folder is not where the lines put it), it is read now.
+    /// </summary>
     public static async Task<bool> PollAsync(CancellationToken cancellationToken = default)
     {
         var session = RequireSession();
-        if (!await session.Source.PollChangesAsync(session.Store, cancellationToken))
+        var changed = await session.Source.PollChangesAsync(session.Store, cancellationToken);
+        if (session.Store.ScanWanted is not null)
+        {
+            await ScanAsync(cancellationToken);
+            return true;
+        }
+
+        if (!changed)
         {
             return false;
         }
 
         await session.ReloadCollectionsAsync(cancellationToken);
-        Changed?.Invoke(null, EventArgs.Empty);
+        RaiseChanged();
         return true;
     }
 
+    /// <summary>The first scan of a library that was opened (<see cref="FirstScanOf"/>).</summary>
+    private enum FirstScan
+    {
+        None = 0,
+
+        /// <summary>The index was never read: read it, unless another scan (Neu einlesen, an import, the caller of OpenAsync) read it first.</summary>
+        IfNeverScanned = 1,
+
+        /// <summary><see cref="AppSettings.ScanOnStart"/>, or an older ThixPhoto read the developments of the index.</summary>
+        Full = 2,
+    }
+
+    /// <summary>The first scan as the opening finds the index (read under the gate: the index is open).</summary>
+    private static FirstScan FirstScanOf(LibrarySession session) =>
+        SettingsService.Get().ScanOnStart || session.Store.DevelopOutdated ? FirstScan.Full
+            : session.Store.GetState("last-scan") is null ? FirstScan.IfNeverScanned
+            : FirstScan.None;
+
     /// <summary>
-    /// The loop of an open library: the first scan (also without <see cref="AppSettings.ScanOnStart"/> when the index was never read or an older ThixPhoto read
-    /// its developments), then the journals of other computers, then a full scan now and then.
+    /// The loop of an open library: the first scan (<paramref name="firstScan"/>, decided at the opening), then the journals of other computers, then a full scan
+    /// now and then. It ends when the library is closed – also when the close comes while it reads.
     /// </summary>
-    private static async Task WatchAsync(LibrarySession session)
+    private static async Task WatchAsync(LibrarySession session, FirstScan firstScan)
     {
         var lastFullScan = DateTimeOffset.MinValue;
         try
         {
-            var developOutdated = session.Store.DevelopOutdated;
-            if (SettingsService.Get().ScanOnStart || developOutdated || session.Store.GetState("last-scan") is null)
+            if (firstScan != FirstScan.None)
             {
-                await TryScanAsync(onlyIfNeverScanned: !SettingsService.Get().ScanOnStart && !developOutdated);
+                await TryScanAsync(onlyIfNeverScanned: firstScan == FirstScan.IfNeverScanned);
             }
 
             lastFullScan = AppClock.UtcNow;
             while (!session.Stopping.IsCancellationRequested)
             {
                 await Task.Delay(TimeSpan.FromSeconds(Math.Max(5, SettingsService.Get().WatchIntervalSeconds)), session.Stopping);
-                if (AppClock.UtcNow - lastFullScan > FullScanInterval || _status.State == LibraryState.Offline)
+                if (AppClock.UtcNow - lastFullScan > FullScanInterval || _status.State == LibraryState.Offline || session.Store.ScanWanted is not null)
                 {
                     await TryScanAsync();
                     lastFullScan = AppClock.UtcNow;
@@ -424,39 +494,44 @@ public static class LibraryService
                     if (await session.Source.PollChangesAsync(session.Store, session.Stopping))
                     {
                         await session.ReloadCollectionsAsync(session.Stopping);
-                        Changed?.Invoke(null, EventArgs.Empty);
+                        RaiseChanged();
                     }
                 }
-                catch (StorageException ex)
+                catch (StorageException ex) when (IsOpen(session))
                 {
-                    SetStatus(new LibraryStatus(LibraryState.Offline, ex.Message));
+                    SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Offline, ex.Message));
                 }
-                catch (IOException ex)
+                catch (IOException ex) when (IsOpen(session))
                 {
                     Log.Warning($"Watching {session.Library.Id}: {ex.Message}");
                 }
-                catch (System.Data.Common.DbException ex)
+                catch (System.Data.Common.DbException ex) when (IsOpen(session))
                 {
                     // the index could not take a change: watching goes on, and the next round reads the library again in full
                     Log.Warning($"Watching {session.Library.Id}: the index refused a change ({ex.Message}); reading the library again");
                     lastFullScan = DateTimeOffset.MinValue;
                 }
+                catch (Exception ex) when (IsOpen(session) && ex is not OperationCanceledException)
+                {
+                    // anything else: written down, and watching goes on – a library that stopped being watched never came back by itself
+                    Log.Error($"Watching {session.Library.Id}: a look into the journals failed", ex);
+                }
             }
         }
-        catch (OperationCanceledException)
+        catch (Exception) when (!IsOpen(session))
         {
-            // closed
+            // closed, also while it looked (its index closed under it)
         }
-        catch (Exception ex) when (ex is ObjectDisposedException)
+        catch (Exception ex)
         {
-            // closed while it looked
+            Log.Error($"Watching {session.Library.Id} stopped", ex);
         }
 
         async Task TryScanAsync(bool onlyIfNeverScanned = false)
         {
             try
             {
-                if (ReferenceEquals(_session, session))
+                if (IsOpen(session))
                 {
                     await ScanAsync(onlyIfNeverScanned, session.Stopping);
                 }
@@ -464,6 +539,11 @@ public static class LibraryService
             catch (BusinessException)
             {
                 // offline: the status says it
+            }
+            catch (Exception ex) when (IsOpen(session) && ex is not OperationCanceledException)
+            {
+                // written down, and watching goes on: the next round scans again
+                Log.Error($"Watching {session.Library.Id}: a scan failed", ex);
             }
         }
     }
@@ -540,7 +620,11 @@ public static class LibraryService
     internal static LibrarySession? Session => _session;
 
     /// <summary>Tells the views that photos changed (after a change of this computer).</summary>
-    internal static void RaiseChanged() => Changed?.Invoke(null, EventArgs.Empty);
+    internal static void RaiseChanged()
+    {
+        Changed?.Invoke(null, EventArgs.Empty);
+        FaceService.Wake();
+    }
 
     /// <summary>A library from the cloud (newer than the one here): saved without touching the secret of this computer.</summary>
     internal static void ApplyRemote(Library library)
@@ -601,9 +685,59 @@ public static class LibraryService
 
     private static string SecretAccount(Guid id) => $"library:{id:N}";
 
-    private static void SetStatus(LibraryStatus status)
+    /// <summary>The library of this session is still the open one (it was not closed, and no other one was opened).</summary>
+    private static bool IsOpen(LibrarySession session) => ReferenceEquals(Volatile.Read(ref _session), session);
+
+    /// <summary>
+    /// Sets the status of <paramref name="session"/> while it is the open library, else nothing (false): work that ends after a close or the opening of another library
+    /// never overwrites their status. The status is made under the gate, which <see cref="Close"/> takes before it closes the index, so it may read the index.
+    /// </summary>
+    private static bool SetStatusWhileOpen(LibrarySession session, Func<LibraryStatus> status)
     {
-        _status = status;
-        StatusChanged?.Invoke(null, status);
+        LibraryStatus next;
+        lock (Gate)
+        {
+            if (!IsOpen(session))
+            {
+                return false;
+            }
+
+            next = status();
+            _status = next;
+        }
+
+        StatusChanged?.Invoke(null, next);
+        return true;
+    }
+
+    /// <summary>
+    /// The progress of a scan in the status. It is reported on the thread of the scan – not posted like <see cref="Progress{T}"/>, whose report could come after the
+    /// scan set its last status and say "Scanning" again over Ready or Offline (the copy of a development then asked a MatPhoto that cannot be reached). After
+    /// <see cref="End"/> nothing is reported.
+    /// </summary>
+    private sealed class ScanProgress(LibrarySession session) : IProgress<WorkProgress>
+    {
+        private readonly Lock _gate = new();
+        private bool _ended;
+
+        public void Report(WorkProgress value)
+        {
+            lock (_gate)
+            {
+                if (!_ended)
+                {
+                    SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Scanning,
+                        value.Total > 0 ? $"{Format.Count(value.Done)} von {Format.Count(value.Total)} Fotos gelesen" : "Bibliothek wird geprüft …", value));
+                }
+            }
+        }
+
+        public void End()
+        {
+            lock (_gate)
+            {
+                _ended = true;
+            }
+        }
     }
 }

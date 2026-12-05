@@ -332,6 +332,9 @@ public sealed class DevelopPage : UserControl
     /// <summary>What the view says over the photo (null: nothing).</summary>
     internal string? Feedback => _toast.IsVisible ? _toastText.Text : null;
 
+    /// <summary>Says over the photo what the window did meanwhile (an album dragged in the menu went elsewhere, or why not).</summary>
+    internal void ShowMessage(string message, InfoSeverity severity) => Toast(message, severity);
+
     /// <summary>What the stage says instead of the photo ("Lädt …", a read error; null: nothing).</summary>
     internal string? Status => _status.IsVisible ? _status.Text : null;
 
@@ -343,6 +346,9 @@ public sealed class DevelopPage : UserControl
 
     /// <summary>The photo the picture on the stage was developed from (tests).</summary>
     internal long? DevelopedId { get; private set; }
+
+    /// <summary>A change of the photo is being written (also the one the view writes when it leaves, e.g. with its window).</summary>
+    internal bool IsSaving => !_saving.IsCompleted;
 
     /// <summary>The last showing of a photo (tests wait for it).</summary>
     internal Task Showing { get; private set; } = Task.CompletedTask;

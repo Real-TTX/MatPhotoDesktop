@@ -61,4 +61,14 @@ public static class LibraryLayout
 
     /// <summary>Joins parts of a library path.</summary>
     public static string Join(string folder, string name) => folder.Length == 0 ? name : $"{folder}/{name}";
+
+    /// <summary>Whether <paramref name="path"/> is <paramref name="folder"/> or lies inside it (without case, as the index compares; the top holds nothing this way).</summary>
+    public static bool IsSameOrInside(string path, string folder) =>
+        path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A year folder: a folder at the top of the library whose name is a year (<c>2024</c>), where the albums of that year lie – in every library. No album gets
+    /// such a name at the top, and a year folder is no album to rename or move (the albums in it are).
+    /// </summary>
+    public static bool IsYearFolder(string libraryPath) => libraryPath.Length == 4 && libraryPath.All(char.IsAsciiDigit);
 }

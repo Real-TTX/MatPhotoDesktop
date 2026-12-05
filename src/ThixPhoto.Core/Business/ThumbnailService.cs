@@ -27,7 +27,13 @@ public static class ThumbnailService
     /// </summary>
     private const string PreviewRevision = "p3";
 
-    private static readonly SemaphoreSlim Gate = new(Math.Clamp(Environment.ProcessorCount - 2, 2, 6));
+    /// <summary>How many thumbnails and previews are made at once (before <see cref="Gate"/>: static fields start in the order they are written).</summary>
+    internal static int SlotCount { get; } = Math.Clamp(Environment.ProcessorCount - 2, 2, 6);
+
+    private static readonly SemaphoreSlim Gate = new(SlotCount);
+
+    /// <summary>The slots free now: all of them while nothing is being made (the UI tests wait for it before a library closes, and check that none was lost).</summary>
+    internal static int FreeSlots => Gate.CurrentCount;
     private static readonly Lock BaseGate = new();
     private static readonly LinkedList<(string Key, SKBitmap Bitmap)> Bases = new();
     private static (string Key, SKBitmap Bitmap)? _full;
@@ -150,6 +156,14 @@ public static class ThumbnailService
             return new PhotoPicture(cached, IsStandIn: false);
         }
 
+        // the slot is taken, used and given back on the thread pool, never through the caller's thread: a continuation posted to a UI dispatcher that has ended
+        // meanwhile (the end of a UI test) never runs, its finally neither, and the slot was gone for good – with every slot gone, every later preview waited forever
+        return await Task.Run(() => MakeAsync(session, photo, edge, shared, cache, key, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>The thumbnail or preview made (or read from the cache once a slot is free), with one of the slots of <see cref="Gate"/> (on the thread pool).</summary>
+    private static async Task<PhotoPicture?> MakeAsync(LibrarySession session, PhotoRecord photo, int edge, bool shared, string cache, string key, CancellationToken cancellationToken)
+    {
         await Gate.WaitAsync(cancellationToken);
         try
         {
@@ -178,7 +192,7 @@ public static class ThumbnailService
 
                 var path = await session.Source.GetOriginalAsync(photo, cancellationToken);
                 var develop = session.Store.DevelopOf(photo.Id);
-                bytes = await Task.Run(() => Render(path, develop, edge), cancellationToken);
+                bytes = Render(path, develop, edge);
             }
 
             ThumbnailCache.Write(cache, key, bytes);

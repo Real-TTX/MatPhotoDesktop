@@ -49,9 +49,13 @@ public sealed record PhotoMarks
 
     public string Copyright { get; init; } = "";
 
+    /// <summary>The faces the sidecar names (MWG regions): the people on the photo, and the faces a person said are not someone (<see cref="FaceRegion"/>).</summary>
+    public IReadOnlyList<FaceRegion> Faces { get; init; } = [];
+
     public bool Equals(PhotoMarks? other) =>
         other is not null && Rating == other.Rating && Flag == other.Flag && Label == other.Label && Title == other.Title && Caption == other.Caption
-        && Creator == other.Creator && Copyright == other.Copyright && Keywords.SequenceEqual(other.Keywords, StringComparer.Ordinal);
+        && Creator == other.Creator && Copyright == other.Copyright && Keywords.SequenceEqual(other.Keywords, StringComparer.Ordinal)
+        && Faces.SequenceEqual(other.Faces);
 
     public override int GetHashCode() => HashCode.Combine(Rating, Flag, Label, Title, Caption, Keywords.Count);
 }
@@ -127,6 +131,12 @@ public sealed record PhotoRecord
     /// </summary>
     public bool SidecarUnread { get; init; }
 
+    /// <summary>
+    /// The fingerprint of the file's content (<see cref="Files.ContentHash"/>), or null while nobody needed it: the import computes it when a file of the same
+    /// size comes in and keeps it in the index; MatPhoto answers it with every photo; a scan that finds the file changed forgets it.
+    /// </summary>
+    public string? ContentHash { get; init; }
+
     /// <summary>The camera in words: the model, with the make in front when the model does not name it (<c>Canon EOS R6</c>, <c>NIKON Z 6</c>).</summary>
     public string Camera
     {
@@ -144,7 +154,10 @@ public sealed record PhotoRecord
     }
 }
 
-/// <summary>An album: a folder of the library with photos in it (the album IS the folder; renaming it renames the folder).</summary>
+/// <summary>
+/// An album: a folder of the library with photos in it (the album IS the folder; renaming it renames the folder). It may lie in another album, as a folder in a
+/// folder.
+/// </summary>
 public sealed record AlbumRecord
 {
     /// <summary>The folder path in the library (<c>2023/2023.11.09 Hochzeit</c>).</summary>
@@ -167,6 +180,32 @@ public sealed record AlbumRecord
 
     public DateTime? LastTaken { get; init; }
 }
+
+/// <summary>
+/// A place an album can lie in (<c>AlbumService.MoveTargets</c>): "Oberste Ebene" (<see cref="Path"/> empty: where a new album of its date goes – its year folder
+/// when the library uses them), the top of a library with year folders (<see cref="LibraryTopPath"/>) or a folder of the library (an album or a plain folder such
+/// as a year), with its depth in the tree of folders.
+/// </summary>
+public sealed record AlbumPlace(string Path, string Name, int Depth)
+{
+    /// <summary>
+    /// The key of the top of the library itself in a library with year folders – there it is not "Oberste Ebene", which means the year folder of an album's date.
+    /// No folder of a library has this path.
+    /// </summary>
+    public const string LibraryTopPath = "/";
+
+    /// <summary>"Oberste Ebene": the place of an album's date.</summary>
+    public bool IsTopLevel => Path.Length == 0;
+
+    /// <summary>The top of a library with year folders ("Bibliothek (ganz oben)"): not in a year folder.</summary>
+    public bool IsLibraryTop => Path == LibraryTopPath;
+
+    /// <summary>Its name, as a list shows it – what typing in a list of places looks for, and what a screen reader says.</summary>
+    public override string ToString() => Name;
+}
+
+/// <summary>What an album holds (<c>AlbumService.ContentsOf</c>): every photo in it and in the albums inside it, and those albums (their paths, in the order of the tree).</summary>
+public sealed record AlbumContents(int PhotoCount, IReadOnlyList<string> Albums);
 
 /// <summary>The metadata of a file (all optional: a screenshot has no camera, a scan no date).</summary>
 public sealed class PhotoMetadata
@@ -200,4 +239,7 @@ public sealed class PhotoMetadata
 
     /// <summary>Marks the file carries itself (XMP written into the JPEG by a camera or another program).</summary>
     public PhotoMarks? EmbeddedMarks { get; set; }
+
+    /// <summary>The software or a comment says it is a screenshot (iOS writes "Screenshot" into the XMP of the PNG).</summary>
+    public bool SaysScreenshot { get; set; }
 }

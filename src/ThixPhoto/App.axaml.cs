@@ -154,11 +154,19 @@ public partial class App : Application
         UpdateCoordinator.Start();
 
         // A library that cannot be reached (NAS off) is said once; it opens again by itself when it is back.
+        // The status comes on any thread (the watch loop, a scan): the window is asked on the UI thread – asked on another one it threw, and the throw ended the
+        // watching of the library, which then never opened again by itself.
         LibraryService.StatusChanged += (_, status) =>
         {
-            if (status.State == LibraryState.Offline && _mainWindow is not { IsVisible: true, IsActive: true })
+            if (status.State == LibraryState.Offline)
             {
-                Ui.Post(() => _trayIcon?.ShowNotification("Bibliothek nicht erreichbar", status.Message, isWarning: true));
+                Ui.Post(() =>
+                {
+                    if (_mainWindow is not { IsVisible: true, IsActive: true })
+                    {
+                        _trayIcon?.ShowNotification("Bibliothek nicht erreichbar", status.Message, isWarning: true);
+                    }
+                });
             }
         };
 
@@ -405,8 +413,15 @@ public partial class App : Application
 
     private void OnUnhandledException(object sender, DispatcherUnhandledExceptionEventArgs e)
     {
-        Log.Error("Unhandled error", e.Exception);
         e.Handled = true;
+        if (LibraryClosedException.IsIn(e.Exception))
+        {
+            // work on a library that was closed or switched meanwhile ended: nothing to tell (the next scan brings its index up to date)
+            Log.Info($"Work on a closed library ended: {e.Exception.Message}");
+            return;
+        }
+
+        Log.Error("Unhandled error", e.Exception);
         if (e.Exception is BusinessException business)
         {
             _trayIcon?.ShowNotification("ThixPhoto", business.Message, isWarning: true);

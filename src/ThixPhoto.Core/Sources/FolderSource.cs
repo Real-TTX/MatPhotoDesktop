@@ -17,8 +17,15 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 {
     private const string JournalOffsetsKey = "journal-offsets";
     private const int BatchSize = 100;
+    private const string TrashStampFormat = "yyyy-MM-dd HHmmss";
 
     private string? _root;
+
+    /// <summary>Tests: runs in a poll right after the journals were read (a share that goes away for a moment then).</summary>
+    internal static Action? JournalReadForTests { get; set; }
+
+    /// <summary>Tests: runs in a rename of only the case of an album between its two steps (the second one failing then).</summary>
+    internal static Action? CaseRenameForTests { get; set; }
 
     public Library Library { get; } = library;
 
@@ -237,7 +244,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             {
                 if (ReadMarksOf(root, item.Id, item.Path, listed: true, out var unreadable) is { } read)
                 {
-                    if (read.Develop != store.DevelopOf(item.Id))
+                    if (read.Develop != store.DevelopOf(item.Id) || !read.Marks.Faces.SequenceEqual(store.FacesOf(item.Id)))
                     {
                         changed.Add(read);
                     }
@@ -389,7 +396,12 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         }
 
         store.Upsert(records);
-        store.Delete(gone);
+
+        // a file is gone only while the library can be seen: a share away for a moment answers "not there" too (the next full scan tells)
+        if (gone.Count > 0 && Directory.Exists(LibraryLayout.DataDirectory(root)))
+        {
+            store.Delete(gone);
+        }
     }
 
     // ---- Other computers -------------------------------------------------------------------------------------------
@@ -399,6 +411,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         var root = RootOrThrow;
         var offsets = DeserializeOffsets(store.GetState(JournalOffsetsKey));
         var (entries, newOffsets) = LibraryJournal.ReadNew(root, deviceId, offsets);
+        JournalReadForTests?.Invoke();
         if (entries.Count == 0)
         {
             if (newOffsets.Count != offsets.Count)
@@ -409,31 +422,76 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             return false;
         }
 
-        var reindex = new List<string>();
-        foreach (var entry in entries)
+        // First what the lines mean and where the disk has their folders; the index changes only after that, and only when the library could be seen after the
+        // last answer: a share away for a moment answers "not there" for every folder – then the poll stops with an IOException before it changed anything, and the
+        // same lines are read again next time (a line taken twice is not one taken once: a name freed and taken again, a photo at its new place already).
+        // The lines in their order; where a folder that was renamed or moved (or made and moved later) is, is asked at the end – an album made and then moved into
+        // another one, a year folder emptied and made again are where the last line put them, and what is gone leaves no empty album behind. The folder above a
+        // new place only comes in when it is there: that it is gone is told by a line of its own (the trash, a year folder a move emptied)
+        var steps = new List<Action>();
+        var unseen = false;
+        bool IsThere(string folder)
         {
+            var there = Directory.Exists(LibraryLayout.ToLocal(root, folder));
+            unseen |= !there;
+            return there;
+        }
+
+        var reindex = new List<string>();
+        var placed = new List<string>();
+        var made = new List<string>();
+        var parents = new List<string>();
+
+        // the folder above a folder made, moved or removed comes into the index when it is there – also a year folder an album was made in and left again, which
+        // a file of another program keeps (the computer that wrote the lines has it too)
+        void AddParent(string folder)
+        {
+            if (LibraryLayout.ParentOf(folder) is { Length: > 0 } parent)
+            {
+                parents.Add(parent);
+            }
+        }
+
+        for (var index = 0; index < entries.Count; index++)
+        {
+            var entry = entries[index];
             switch (entry.Change)
             {
-                case JournalChange.Moved when entry.From is not null:
-                    store.Move(entry.From, entry.Path, LibraryLayout.ParentOf(entry.Path), LibraryLayout.NameOf(entry.Path));
+                case JournalChange.Moved when entry.From is { } photoFrom:
+                    steps.Add(() => store.Move(photoFrom, entry.Path, LibraryLayout.ParentOf(entry.Path), LibraryLayout.NameOf(entry.Path)));
                     reindex.Add(entry.Path);
                     break;
                 case JournalChange.Trashed:
-                    store.Delete([entry.Path]);
+                    steps.Add(() => store.Delete([entry.Path]));
                     break;
-                case JournalChange.Album when entry.From is not null:
-                    store.MoveFolder(entry.From, entry.Path);
-                    break;
-                case JournalChange.Album:
-                    if (Directory.Exists(LibraryLayout.ToLocal(root, entry.Path)))
+                case JournalChange.Album when entry.From is { } folderFrom:
+                    // renamed or moved into another folder, with everything in it (the albums inside it too)
+                    steps.Add(() => store.MoveFolder(folderFrom, entry.Path));
+                    foreach (var paths in new[] { reindex, placed, made, parents })
                     {
-                        store.AddFolder(entry.Path);
-                    }
-                    else
-                    {
-                        store.RemoveFolder(entry.Path);
+                        FollowFolder(paths, folderFrom, entry.Path);
                     }
 
+                    placed.Add(entry.Path);
+                    AddParent(entry.Path);
+                    break;
+                case JournalChange.Album when entries.Skip(index + 1).Any(later => later is { Change: JournalChange.Album, From: { } from } && LibraryLayout.IsSameOrInside(entry.Path, from)):
+                    // made (or removed), then moved with a folder it is in: where it is now counts. A folder that is not there now takes what the index has at
+                    // its place first – an album put into the trash and made again under its name must not carry the trashed photos to where the new one went
+                    if (!IsThere(entry.Path))
+                    {
+                        steps.Add(() => store.RemoveFolder(entry.Path));
+                    }
+
+                    placed.Add(entry.Path);
+                    made.Add(entry.Path);
+                    AddParent(entry.Path);
+                    break;
+                case JournalChange.Album:
+                    // made, put into the trash or a year folder a move emptied – one line for each: the index has it as the disk has it now
+                    steps.Add(IsThere(entry.Path) ? () => store.AddFolder(entry.Path) : () => store.RemoveFolder(entry.Path));
+                    made.Add(entry.Path);
+                    AddParent(entry.Path);
                     break;
                 case JournalChange.Collection:
                     break;
@@ -441,6 +499,42 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                     reindex.Add(entry.Path);
                     break;
             }
+        }
+
+        // where the lines put a folder: there – or this computer moved a folder above it meanwhile (its own line never comes back to it), and only a scan of the
+        // whole library finds it: what the index has of it stays until then, and that scan is wanted (a folder a later line removed left nothing behind)
+        foreach (var folder in placed.Distinct(StringComparer.OrdinalIgnoreCase))
+        {
+            steps.Add(IsThere(folder) ? () => store.AddFolder(folder) : () =>
+            {
+                if (store.HasAnythingIn(folder))
+                {
+                    Log.Warning($"Library {Library.Id}: {folder} is not where another computer put it; the library is read again");
+                    store.WantScan();
+                }
+            });
+        }
+
+        foreach (var parent in parents.Distinct(StringComparer.OrdinalIgnoreCase).Where(parent => Directory.Exists(LibraryLayout.ToLocal(root, parent))))
+        {
+            steps.Add(() => store.AddFolder(parent));
+        }
+
+        // a folder made, put into the trash or emptied – the same line – that is there now holds only what is there: an album put into the trash and made again
+        // under its name keeps no photo of the trash (what another computer moved into it meanwhile stays)
+        foreach (var folder in made.Distinct(StringComparer.OrdinalIgnoreCase).Where(folder => Directory.Exists(LibraryLayout.ToLocal(root, folder))))
+        {
+            steps.Add(() => reindex.AddRange(store.PhotoPathsIn(folder).Where(path => !File.Exists(LibraryLayout.ToLocal(root, path)))));
+        }
+
+        if (unseen)
+        {
+            EnsureLibraryVisible(root);
+        }
+
+        foreach (var step in steps)
+        {
+            step();
         }
 
         Reindex(store, reindex);
@@ -472,7 +566,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 
             // marks only: the development the sidecar has (a broken one is replaced; one that cannot be read now is not written over with none)
             var develop = change?.To ?? ReadSidecar(local, photo.FileName)?.Develop ?? DevelopSettings.Default;
-            XmpSidecar.Write(local, marks, develop);
+            XmpSidecar.Write(local, marks, develop, (photo.Width, photo.Height));
             written.Add((photo.Id, marks, develop, SidecarStamp(local)));
         }
 
@@ -481,6 +575,11 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     }, cancellationToken);
 
     // ---- Albums ----------------------------------------------------------------------------------------------------
+
+    public Task<bool> HasFolderAsync(CatalogStore store, string folderPath, CancellationToken cancellationToken) =>
+        Task.Run(() => Directory.Exists(LibraryLayout.ToLocal(RootOrThrow, folderPath)), cancellationToken);
+
+    public string? RefusedFolderName(string albumPath) => null;
 
     public Task CreateAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken) => Task.Run(() =>
     {
@@ -500,12 +599,141 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     {
         EnsureWritable();
         var root = RootOrThrow;
+        var source = LibraryLayout.ToLocal(root, albumPath);
         var target = LibraryLayout.ToLocal(root, newAlbumPath);
-        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-        Directory.Move(LibraryLayout.ToLocal(root, albumPath), target);
+        var parentFolder = LibraryLayout.ParentOf(newAlbumPath);
+        var parentLocal = Path.GetDirectoryName(target)!;
+        var madeParent = false;
+        if (!Directory.Exists(parentLocal))
+        {
+            // only a year folder is made for an album (its "Oberste Ebene"): any other folder that is not there went meanwhile – into the trash of another
+            // computer, elsewhere – and must not come back with this album in it
+            if (!LibraryLayout.IsYearFolder(parentFolder))
+            {
+                throw new BusinessException($"Den Ordner „{LibraryLayout.NameOf(parentFolder)}“ gibt es nicht mehr.", "Parent");
+            }
+
+            Directory.CreateDirectory(parentLocal);
+            madeParent = true;
+        }
+
+        if (source.Equals(target, StringComparison.OrdinalIgnoreCase))
+        {
+            // only the case of the name changes: through a name of its own, which every file system takes. When the second step fails (a folder of the new
+            // spelling beside it on a share that tells the case apart, a sharing violation), the album gets its name back – nothing is left half renamed
+            var between = UniquePath(source + ".renaming");
+            Directory.Move(source, between);
+            try
+            {
+                CaseRenameForTests?.Invoke();
+                Directory.Move(between, target);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                try
+                {
+                    Directory.Move(between, source);
+                }
+                catch (Exception back) when (back is IOException or UnauthorizedAccessException)
+                {
+                    Log.Warning($"Library {Library.Id}: {albumPath} stays as {Path.GetFileName(between)} ({back.GetType().Name})");
+                }
+
+                throw;
+            }
+        }
+        else
+        {
+            try
+            {
+                Directory.Move(source, target);
+            }
+            catch (Exception) when (madeParent)
+            {
+                // the album did not move (a photo of it open in another program, the album gone meanwhile): the year folder made for it goes again – nothing
+                // is left half done
+                RemoveFolderMadeForMove(parentLocal, parentFolder);
+                throw;
+            }
+        }
+
         store.MoveFolder(albumPath, newAlbumPath);
+        if (LibraryLayout.ParentOf(newAlbumPath) is { Length: > 0 } parent)
+        {
+            store.AddFolder(parent);
+        }
+
         Journal([Entry(JournalChange.Album, newAlbumPath, albumPath)]);
     }, cancellationToken);
+
+    public Task RemoveEmptyFolderAsync(CatalogStore store, string folderPath, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        EnsureWritable();
+        if (folderPath.Length == 0)
+        {
+            return;
+        }
+
+        var local = LibraryLayout.ToLocal(RootOrThrow, folderPath);
+        try
+        {
+            if (Directory.Exists(local))
+            {
+                // what a system or a NAS leaves in a folder by itself (Finder's .DS_Store, Thumbs.db, desktop.ini, Synology's @eaDir) is nothing: it goes
+                // with the folder; anything else (a file of another program) keeps the folder – the list of the albums shows it then, so it can be deleted
+                var folder = new DirectoryInfo(local);
+                var entries = folder.GetFileSystemInfos();
+                if (!entries.All(entry => MediaFormats.IsSystemLeftover(entry.Name)))
+                {
+                    return;
+                }
+
+                if (folder.Attributes.HasFlag(FileAttributes.ReadOnly))
+                {
+                    folder.Attributes &= ~FileAttributes.ReadOnly; // Windows marks a folder with a desktop.ini so, and does not delete it then
+                }
+
+                foreach (var entry in entries)
+                {
+                    if (entry is DirectoryInfo leftover)
+                    {
+                        leftover.Delete(recursive: true);
+                    }
+                    else
+                    {
+                        entry.Attributes = FileAttributes.Normal;
+                        entry.Delete();
+                    }
+                }
+
+                folder.Delete(recursive: false);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning($"Library {Library.Id}: the empty folder {folderPath} could not be removed ({ex.GetType().Name})");
+            return;
+        }
+
+        store.RemoveFolder(folderPath);
+        Journal([Entry(JournalChange.Album, folderPath)]);
+    }, cancellationToken);
+
+    /// <summary>
+    /// The year folder <see cref="RenameAlbumAsync"/> made for an album that then did not move goes again – only while it is empty (another computer may have
+    /// put an album into it meanwhile); a failure only leaves it, with a log line.
+    /// </summary>
+    private void RemoveFolderMadeForMove(string local, string folderPath)
+    {
+        try
+        {
+            Directory.Delete(local, recursive: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning($"Library {Library.Id}: the folder {folderPath} made for a move that failed stays ({ex.GetType().Name})");
+        }
+    }
 
     public Task MovePhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, string albumPath, CancellationToken cancellationToken) => Task.Run(() =>
     {
@@ -553,7 +781,15 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     {
         EnsureWritable();
         var root = RootOrThrow;
-        var target = Path.Combine(NewTrashFolder(root), albumPath.Replace('/', Path.DirectorySeparatorChar));
+        var batch = NewTrashFolder(root);
+        var inTrash = albumPath.Replace('/', Path.DirectorySeparatorChar);
+        if (Path.Exists(Path.Combine(batch, inTrash)))
+        {
+            // photos of it went into the trash in this second already (on this computer or another one): the album gets a batch of its own beside it
+            batch = UniquePath(batch);
+        }
+
+        var target = Path.Combine(batch, inTrash);
         Directory.CreateDirectory(Path.GetDirectoryName(target)!);
         Directory.Move(LibraryLayout.ToLocal(root, albumPath), target);
         store.RemoveFolder(albumPath);
@@ -572,7 +808,8 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         foreach (var batch in Directory.EnumerateDirectories(trash))
         {
             var stamp = Path.GetFileName(batch);
-            var deleted = DateTimeOffset.TryParseExact(stamp, "yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var when)
+            var deleted = stamp.Length >= TrashStampFormat.Length
+                && DateTimeOffset.TryParseExact(stamp[..TrashStampFormat.Length], TrashStampFormat, CultureInfo.InvariantCulture, DateTimeStyles.AssumeLocal, out var when)
                 ? when
                 : new DateTimeOffset(Directory.GetCreationTime(batch));
             foreach (var file in new DirectoryInfo(batch).EnumerateFiles("*", SearchOption.AllDirectories).Where(file => MediaFormats.IsMedia(file.Name)))
@@ -635,7 +872,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 
     // ---- Import ----------------------------------------------------------------------------------------------------
 
-    public Task<string> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, CancellationToken cancellationToken) => Task.Run(() =>
+    public Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken) => Task.Run(() =>
     {
         EnsureWritable();
         var root = RootOrThrow;
@@ -646,25 +883,53 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         File.Copy(sourcePath, temporary, overwrite: true);
         File.SetLastWriteTimeUtc(temporary, File.GetLastWriteTimeUtc(sourcePath));
         File.Move(temporary, target);
-        foreach (var sidecar in new[] { LibraryLayout.SidecarOf(sourcePath), LibraryLayout.AdobeSidecarOf(sourcePath) })
+        var sidecars = SourceSidecars(sourcePath);
+        foreach (var sidecar in sidecars)
         {
-            if (File.Exists(sidecar) && !File.Exists(LibraryLayout.SidecarOf(target)))
+            if (!File.Exists(LibraryLayout.SidecarOf(target)))
             {
                 File.Copy(sidecar, LibraryLayout.SidecarOf(target));
+                File.SetLastWriteTimeUtc(LibraryLayout.SidecarOf(target), File.GetLastWriteTimeUtc(sidecar));
             }
         }
 
         if (move)
         {
+            // the card is emptied: the file and the sidecars that came along (an Adobe sidecar another file of that name shares stays)
             File.Delete(sourcePath);
+            DeleteSourceSidecars(sourcePath, sidecars);
         }
 
         var path = LibraryLayout.ToLibrary(root, target);
         Reindex(store, [path]);
         store.AddFolder(albumPath);
         Journal([Entry(JournalChange.Added, path)]);
-        return path;
+        return new ImportedFile(path);
     }, cancellationToken);
+
+    /// <summary>The sidecars of a file outside a library: ThixPhoto's <c>IMG.JPG.xmp</c>, else Adobe's <c>IMG.xmp</c> (the first one there is taken).</summary>
+    internal static IReadOnlyList<string> SourceSidecars(string sourcePath) =>
+        [.. new[] { LibraryLayout.SidecarOf(sourcePath), LibraryLayout.AdobeSidecarOf(sourcePath) }.Where(File.Exists).Take(1)];
+
+    /// <summary>
+    /// Takes the sidecars of a file the import moved out of the source – but an Adobe sidecar another photo of that name still shares (<c>IMG.CR2</c> and
+    /// <c>IMG.JPG</c> with one <c>IMG.xmp</c>) stays for that one.
+    /// </summary>
+    internal static void DeleteSourceSidecars(string sourcePath, IReadOnlyList<string> sidecars)
+    {
+        foreach (var sidecar in sidecars.Where(sidecar => sidecar.Equals(LibraryLayout.SidecarOf(sourcePath), StringComparison.OrdinalIgnoreCase) || !HasNamesake(sourcePath)))
+        {
+            File.Delete(sidecar);
+        }
+    }
+
+    /// <summary>Another photo of the same name with another extension beside it.</summary>
+    private static bool HasNamesake(string sourcePath)
+    {
+        var folder = Path.GetDirectoryName(sourcePath)!;
+        var stem = Path.GetFileNameWithoutExtension(sourcePath);
+        return Directory.EnumerateFiles(folder, stem + ".*").Any(file => !file.Equals(sourcePath, StringComparison.OrdinalIgnoreCase) && MediaFormats.IsMedia(Path.GetFileName(file)));
+    }
 
     // ---- Collections -----------------------------------------------------------------------------------------------
 
@@ -798,9 +1063,10 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         }
     }
 
+    /// <summary>The trash folder of what went into the trash in one second (a second batch of that second has " (2)" after it).</summary>
     private static string NewTrashFolder(string root)
     {
-        var folder = Path.Combine(LibraryLayout.TrashDirectory(root), AppClock.Now.ToString("yyyy-MM-dd HHmmss", CultureInfo.InvariantCulture));
+        var folder = Path.Combine(LibraryLayout.TrashDirectory(root), AppClock.Now.ToString(TrashStampFormat, CultureInfo.InvariantCulture));
         Directory.CreateDirectory(folder);
         return folder;
     }
@@ -818,6 +1084,31 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             if (!Directory.EnumerateFileSystemEntries(child).Any())
             {
                 Directory.Delete(child);
+            }
+        }
+    }
+
+    /// <summary>
+    /// "Not there" counts only while the library itself can be seen (its journals, just read): a share away for a moment answers "not there" for every folder,
+    /// which must not take photos out of the index. The poll stops before it changed the index, without keeping how far it read, and reads the same lines again
+    /// next time.
+    /// </summary>
+    private static void EnsureLibraryVisible(string root)
+    {
+        if (!Directory.Exists(LibraryLayout.JournalDirectory(root)))
+        {
+            throw new IOException($"The library at {root} cannot be seen now; its changes are read again later");
+        }
+    }
+
+    /// <summary>Paths in a folder that moved (<c>from/…</c>) are now in its new place (<c>to/…</c>).</summary>
+    private static void FollowFolder(List<string> paths, string from, string to)
+    {
+        for (var index = 0; index < paths.Count; index++)
+        {
+            if (LibraryLayout.IsSameOrInside(paths[index], from))
+            {
+                paths[index] = to + paths[index][from.Length..];
             }
         }
     }

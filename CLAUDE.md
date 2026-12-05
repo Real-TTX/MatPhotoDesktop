@@ -28,17 +28,53 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
 - `dotnet test ThixPhoto.slnx`:
   - `tests/ThixPhoto.Tests` (no UI): the format (`FormatTests`: album names, XMP round trip incl. foreign properties and Adobe-named
     sidecars, journals, media types), folder libraries (`LibraryTests`: read, search, marks into XMP + journal, **two computers on one
-    share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, import, export, policies), the develop
-    engine (`DevelopTests`), MatPhoto against `FakeMatPhoto` (`MatPhotoTests`: also photos of one change feed that swap paths or take the
+    share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, export, policies), the import (`ImportTests`:
+    MatPhoto's content hash (a photo whole, a large video by its size and ends), towns offline (60 km, German country names), albums by time
+    (8 h on another day) and distance (50 km after an hour) named after the town, a named folder as one album (a year: its first photo of that
+    year, none: the name as it is), screenshots per month, files without a date apart, the album of the day the library has, a photo the
+    library has found under another name and twice on a card once – only the library's photos of a card's sizes hashed, the hash kept in the
+    index and forgotten by the scan when the file changed –, new albums inside an album, a group into an album, a place gone told at "Into",
+    sidecar and file time carried, moving emptying the card (sidecars, Adobe's too, folders left with system leftovers) and keeping what
+    was not imported, the history; into MatPhoto the sidecar in the upload (an older MatPhoto: the marks put after it), `contentHash` saving
+    every download and MatPhoto's own duplicate answer leaving the card as it is), albums inside
+    albums (`AlbumNestingTests`: a move with photos, sidecars and the albums inside, back to "Oberste Ebene", what is refused (also hidden
+    folders and the trash that are there on disk, a year's name at the top – in a library without year folders too –, a folder the index still
+    knows but another computer put into the trash or Explorer removed: nothing made again), the form's one move of name + place, a name taken
+    told at the field that changed, an album at the top of a library with year folders keeping its place, a library without year folders, one
+    naming albums day first, a year folder with photos of its own neither renamed nor moved, what a delete takes along, a year folder a move or a delete left
+    empty (going with a `.DS_Store`, `Thumbs.db`, `desktop.ini`, `@eaDir` in it; one a file of another program keeps, or its own photos moved or
+    trashed left, staying in the list to be deleted – on every computer), a move into a new year folder that fails (a photo open in another program on
+    Windows, the album gone meanwhile) leaving no year folder, a second computer and a MatPhoto library (`albums/rename`, the feed) ending with the same index, an album trashed and made again
+    (and moved) keeping on another computer only what is in it now, a share away for a moment while lines are read changing nothing in the
+    index and the lines read again taken once (a freed name taken again, a photo moved before an album – `FolderSource.JournalReadForTests`),
+    an album moved elsewhere into a folder this computer moved meanwhile keeping its photos until the library is read again
+    (`CatalogStore.ScanWanted`), a rename of only the case failing halfway leaving the album as it was (`FolderSource.CaseRenameForTests`), in
+    MatPhoto an album another device put into the trash taking no album and not made again (`GET albums` before), leaving the index at the
+    next poll – also an empty one –, a folder whose name MatPhoto would not give no place and not moved, one longer than a title (121 characters and more: MatPhoto takes any length) renamed, moved and a place), the develop engine (`DevelopTests`), MatPhoto against `FakeMatPhoto` (`MatPhotoTests`: also photos of one change feed that swap paths or take the
     path another one leaves; `Round4CoreTests`: `developRead` false and an unreachable MatPhoto copy nothing, the answer for one photo moves
     a moved photo and never brings back one moved or trashed while it was under way, an undeveloped stand-in picture is never kept; the fake
-    speaks `developRead`, `X-MatPhoto-Picture: undeveloped`, holds a single-photo GET and can be down), ThixCloud against `FakeCloud` (`CloudSyncTests`),
+    speaks `developRead`, `X-MatPhoto-Picture: undeveloped`, `albums/rename` into another folder, `albums/trash`, MatPhoto's `CleanPath` of a path an
+    app sends, an album trashed by another device or found by its scan, holds a single-photo GET and can be down), ThixCloud against `FakeCloud` (`CloudSyncTests`),
     the AI against `FakeAi` (`AiTests`: OpenAI API with a chat that answers per album and concept vectors – the UI tests link it too;
     `RealAiTests` only with `THIXPHOTO_REAL_AI=http://localhost:11434/v1`: a real model describes the samples, a report shows the
     similarities of nine searches – run it after changing the prompt, the embedding prefixes or the cut),
-    setup/autostart/updates (`PlatformTests`). No internet, no accounts.
+    setup/autostart/updates (`PlatformTests`), the faces (`FaceTests`: the port of MatPhoto's engine – the similarity onto the template, the grid of
+    YuNet, the boxes that overlap, the RGB order of the pixels – and of its grouping, a child joining the grown-up through the most alike face; with
+    `THIXPHOTO_FACE_MODELS=<folder with the two .onnx>` the real models load and find nothing on a picture without a face), people (`PeopleTests`, faces
+    from `FaceService.FindForTests`: grouped, a name into every sidecar as an MWG region with the centre and `stDim`, a journal line, another computer
+    without the recognition reading the names, "Nicht diese Person" into the sidecar and respected after the file changed, a new photo of a named person
+    named by itself, "Dieselbe Person wie" and a name another person has joining them, a face moved to a new name, forgetting; Lightroom's regions as
+    elements read and a pet region kept, a star leaving the regions; `MatPhotoPeopleTests`: the names of MatPhoto's `marks.faces` as people, a star
+    keeping them, naming refused). No internet, no accounts.
   - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
-    view writing sliders, album form, smart collection, the KI tab with describing and the search by meaning, the photo view (a look and its
+    view writing sliders, album form, albums inside albums ("Liegt in" of the form – typing a name finds the place –, an album dragged in the
+    menu – never into itself, also while a photo of it is open (the note over the photo saying so; beside Einstellungen and Über their message, every page a place for it, never the desktop), the album form beside the menu going on with it –, "Verschieben …" of the albums
+    page – the moved album staying chosen there, also when dragged in the menu or moved by its form; a list keeping the row chosen on screen when a
+    search goes –, an album at the top of the library
+    keeping its place, the delete question naming the albums inside, the photos directly in the
+    library folder as no album, a year folder with photos of its own neither edited, moved nor dragged), smart collection, the import
+    review (thumbnails loaded, places, "Neue Alben in", "Wohin" an album of the library, an album switched off, the history, the same card
+    again with what the library has folded away), the KI tab with describing and the search by meaning, the photo view (a look and its
     strength, the crop frame, Esc out of cropping, before | after, zoom, E, the assistant, undo; the crop as a mode of its own – leaving it
     or switching the library writes nothing, never into another library –, the crop frame by pointer with and without a ratio, Enter in the
     crop bar and in the wish, the assistant's answer on the settings of now and dropped after leaving, undo per slider, turning with the
@@ -53,18 +89,39 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     read the development (nothing pasted, and it says so), turning with icons of its own; in a MatPhoto library (`FakeMatPhoto`, linked from the
     core tests) a copy of a development MatPhoto cannot read (nothing copied, the paste says so) and the photo view of one (a note, no preset
     until MatPhoto read it; the same while MatPhoto cannot be reached)),
-    every page light/dark).
+    every page light/dark); `PeopleWindowTests`: the people of the sidecars as cards (named first, the most photos first), a person renamed into
+    the XMP files, a face ticked and "Nicht diese Person", the grid with the person filter and back to the person, a name another person has joining
+    them.
   `THIXPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
   changing the engine or a look.
-  Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`). `SamplePhotos` (Core) draws 17 photos in five
+  Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`; after a test the token store stays in memory and
+  `AppPaths` points to a folder of the tests, never back to the real one, so work that ends late writes nothing real). `SamplePhotos` (Core) draws 17 photos in five
   albums with EXIF (dates, cameras, places) and marks/developments: tests, self test and snapshots use it.
+  **The end of a UI test** (Avalonia.Headless gives every test a dispatcher of its own and shuts it down after it): `TestApp` clears the
+  thread's synchronization context before each test (Avalonia kept the one of a test whose end went wrong, and every await of the next test
+  went to that dead dispatcher – the hours-long hangs on the macOS runner) and collects every error on the dispatcher instead of letting it
+  out (thrown during the shutdown, it stopped it halfway). `TestData` closes the windows `WindowAsync` showed – also after a failed test –,
+  waits (running the dispatcher, at most 30 s) until their saves and the previews being made have ended (`MainWindow.IsSavingForTests`,
+  `ThumbnailService.FreeSlots`) before the library closes, fails the test with what the dispatcher collected, and fails the next test when work of
+  the one before broke after it or a preview slot was lost (once: the tests after it count without that slot). `LibraryClosedException` is not an error there, as in the app. A test waits for the
+  end of what it started (e.g. the library form: the grid back, not only `LibraryService.Current`) before it closes the window.
+  **CI:** the test steps stop a test that hangs after 10 minutes (`--blame-hang-timeout`, a full dump) and the step after 30;
+  `scripts/test-hang-stacks.sh` then prints the tests in the order they ran, the stacks of every thread, the awaits that wait (`dumpasync`)
+  and Avalonia's dispatchers into the log.
 - **Snapshots:** `dotnet run --project src/ThixPhoto -- --snapshot docs/images` draws every window headless (light, dark) from the
   sample library "Familienfotos" (+ a NAS and a MatPhoto library that stay closed, two collections) with pinned clock 12.11.2026 14:32,
-  version 1.0.0, computer ANNA-PC: `setup-*`, `main-{photos,album,favorites,develop,albums,album-form,collections,collection-form,import,
-  libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`,
+  version 1.0.0, computer ANNA-PC (the samples with drawn people named in their sidecars: `SamplePhotos.Write(withPeople: true)`): `setup-*`,
+  `main-{photos,album,favorites,develop,albums,album-form,people,person,collections,collection-form,import,
+  import-review,libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`,
   `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`).
 - `ThixPhoto.exe --self-test <report>` checks the published (trimmed) program (JSON, SQLite, Skia, Magick, EXIF, XMP, develop,
-  export, token store, shortcuts, every window); CI runs it after every Windows publish.
+  export, ONNX Runtime and a name of an MWG region becoming a person, token store, shortcuts, every window); CI runs it after every Windows publish.
+- **The towns of the import** (`src/ThixPhoto.Core/Resources/Geo`: towns of 15,000 people or more of GeoNames, CC BY 4.0 – About names it)
+  are a COPY of MatPhoto's `src/MatPhoto/Resources/Geo` (made by its `scripts/geonames.js`): never edit them here; copy both files again
+  when MatPhoto renews them, so both apps name albums after the same towns. `GeoPlaces` is a port of MatPhoto's.
+- **Face models:** not in the repository and not in the installer – `FaceModels` downloads YuNet and SFace (SHA-256 checked) into
+  `<data>/models` when the recognition is switched on. For the real-model test take MatPhoto's (`node ../MatPhoto/scripts/models.js`) and set
+  `THIXPHOTO_FACE_MODELS`.
 - **The MatCloud contract** (`src/ThixPhoto.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again
   with `node ../MatCloud/tools/contract-copy.js src/ThixPhoto.Core`. Sync collection names must match `^[a-z0-9][a-z0-9._-]*$`
   (`libraries`, `develop-presets`, `export-presets`).
@@ -82,14 +139,22 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
   MatCloud/            COPY of MatCloud's contract (CloudApps.Photo, general sync, sign-in, CloudHandoff)
   Models/              Photo (PhotoRecord, PhotoMarks, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Develop (DevelopSettings,
                        DevelopPreset, ExportPreset), Query (PhotoQuery, PhotoScope, PhotoFilter, PhotoSort, PhotoCollection), Library,
-                       Import, Trash, AppSettings (with the main window's WindowX / WindowY / WindowWidth / WindowHeight / WindowMode – MatDesktop's
-                       MatWindowPlacement, only SettingsService.Remember writes it), SyncState, InstallerConfig, BusinessException
-  Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, XmpSidecar (read/update/write, keeps foreign
+                       Import, Trash, People (FaceRegion – the MWG region of PhotoMarks.Faces –, PersonCard, PersonFace, PhotoPerson,
+                       FaceStatus), AppSettings (with the main window's WindowX / WindowY / WindowWidth / WindowHeight / WindowMode –
+                       MatDesktop's MatWindowPlacement, only SettingsService.Remember writes it), SyncState, InstallerConfig, BusinessException, LibraryClosedException (work on a
+                       library closed or switched meanwhile ends with it: CatalogStore throws it once closed; App.OnUnhandledException
+                       logs it without a message – the files were written before the index, the next scan brings the index up to date)
+  Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, ContentHash (MatPhoto's rule: SHA-256 of a photo, of a
+                       large video its size and ends), XmpSidecar (read/update/write, keeps foreign
                        properties; Read tells "none" from "cannot be read now" (SidecarStatus): such a sidecar keeps what the index knows
                        (a new photo is indexed without it: PhotoRecord.SidecarUnread – so is a known one the scan after an update cannot read)
                        and is read at every scan until it can, a change reads it first, nothing is written over it), LibraryJournal (own file
                        per device, whole lines only),
                        LibraryFiles (manifest, collections JSON)
+  Faces/               FaceEngine (the port of MatPhoto's: YuNet 640 × 640 + five points, the face onto the ArcFace template 112 × 112, SFace
+                       128 numbers of length 1; Skia pixels; IFaceAnalyzer; ONNX Runtime 1.32 has no osx-x64 library: IsAvailable false
+                       there), FaceGrouping (MatPhoto's rule: the person of the most alike face ≥ 0.42, else 3 faces ≥ 0.47 make a person without
+                       a name; "not this person" respected – change both apps together), FaceModels (download, SHA-256)
   Imaging/             ImageDecoder (Skia, else Magick; RAW: the camera's JPEG, else LibRaw – what is edited and exported (preview, full
                        size) comes from one picture per photo, the JPEG only when it is about the sensor's size; thumbnails may take a
                        smaller JPEG), MetadataReader, DevelopEngine (geometry →
@@ -103,8 +168,18 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        development, DevelopSettings.Stamp: a change of the engine adds a revision to the stamps of the tools it changed and
                        raises CatalogStore's schema, which makes the stored stamps again). MatPhoto's
                        server has a port of this engine (../MatPhoto, Services/Library/DevelopEngine.cs): change both together
-  Sources/             IPhotoSource (the contract of a library), FolderSource (folder and SMB share: scan with sidecar stamps,
-                       journals, albums, trash, import, collections), MatPhotoClient + MatPhotoSource (the app API; a development
+  Sources/             IPhotoSource (the contract of a library; ImportFileAsync carries the sidecar and the file time, answers
+                       ImportedFile.AlreadyThere when MatPhoto had the file), FolderSource (folder and SMB share: scan with sidecar stamps,
+                       journals – a poll first works out what its lines mean and asks the disk, then changes the index: a folder counts as
+                       gone only while the library's journals can be seen, else an IOException before anything changed and the lines are read
+                       again (taken once); it asks at its end where the folders made, moved or removed are, so an album made and moved, a year
+                       folder emptied, an album trashed and made again under its name (it keeps only the photos on disk) leave no ghost; a moved
+                       folder that is not where the lines put it (this computer moved one above it meanwhile) keeps its rows and asks for a
+                       full scan (CatalogStore.WantScan/ScanWanted); the folder above a folder made, moved or removed only comes in, when it is
+                       there –, albums (a move makes no missing folder but a year folder, and removes it again when the album then does not
+                       move; a new case of a name goes through a name of its own and back when its second step fails; an emptied year folder
+                       goes with what a system left in it: MediaFormats.IsSystemLeftover), trash (an album trashed in the second photos of it
+                       were gets a batch of its own, `<stamp> (2)`), import, collections), MatPhotoClient + MatPhotoSource (the app API; a development
                        change (DevelopEdit) goes onto the development MatPhoto has: only what changed plus what is not at its default;
                        when MatPhoto answers none, every setting as the view shows it (DevelopEdit.Shown) but Lightroom's colour noise
                        reduction; the server's pictures are kept per the version of its pictures, `pictureVersion` → PhotoRecord.PictureVersion,
@@ -112,15 +187,40 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        is kept nowhere; RefreshAsync: `GET …/media/{id}` → PhotoAnswer (the development, `developRead`), put into the index only
                        onto the row still where it was asked (CatalogStore.PutAnswer: never brings back a photo that moved or left meanwhile; a
                        photo MatPhoto moved moves with its row); PollChangesAsync: CatalogStore.ApplyRemoteChanges moves rows by RemoteId in two
-                       steps (swaps and chains keep every id, no second row))
-  Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state), CatalogStore (index.db per library: the index –
-                       a cache, rebuilt from the files; also the vectors of the search by meaning), AppPaths, AppInfo, SettingsStore,
+                       steps (swaps and chains keep every id, no second row); a feed that names an album the index does not know, deleted
+                       photos or nothing at all brings `GET albums` again, so an album moved or trashed elsewhere leaves no empty album;
+                       HasFolderAsync asks `GET albums` before an album goes into a folder; RefusedFolderName: MatPhoto's CleanPath)
+  Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state, ImportRun – the import history of this computer, never
+                       synced), CatalogStore (index.db per library: the index – a cache, rebuilt from the files; also the vectors of the
+                       search by meaning and the content hashes: ContentHash, filled lazily by the import (WithSizes/SetContentHash) or
+                       from MatPhoto's `contentHash`, forgotten by the upsert when size or time changed; CatalogStore.Faces: Photo.Faces = the
+                       regions of the sidecar, Face (box, features, person, Confirmed, Ignored, Grouped, InFile), Person (a name or none),
+                       FaceRejection (a person of this computer or a name of the sidecar), FaceLook (the file looked at, the regions applied);
+                       ApplyRegions: a region on the face it overlaps by 30 %, else a face of its own; schema 5 reads every sidecar again),
+                       GeoPlaces (towns offline), AppPaths, AppInfo, SettingsStore,
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
   Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
-  Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min,
-                       PollAsync, MatPhoto sign-in), LibrarySession (the open library; ChangeOneByOneAsync serialises marks changes),
-                       CatalogService (query, marks) + TrashService, AlbumService, CollectionService, DevelopService, ThumbnailService,
-                       PresetService, ImportService, ExportService, SettingsService, AccessPolicy, CloudSyncService + CloudSyncItems,
+  Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min and
+                       when the index wants one (CatalogStore.ScanWanted; PollAsync scans then at once), PollAsync, MatPhoto sign-in; the
+                       first scan is decided at the opening (FirstScan); the status is set only while its library is the open one
+                       (SetStatusWhileOpen, under the gate Close takes before it closes the index) – work that ends after a close or the
+                       opening of another library (an opening, a scan, the watch loop) changes nothing; a scan reports its progress on its own
+                       thread (ScanProgress, not Progress<T>: a posted report came after the scan's last status and said Scanning again);
+                       two openings at once close the one that lost), LibrarySession (the open library; ChangeOneByOneAsync serialises marks
+                       changes; ScanGate: one scan after the other, per library; Stopping stays readable after the close),
+                       CatalogService (query, marks) + TrashService, AlbumService (albums inside albums: MoveAsync, RenameAsync = name +
+                       place in one folder move, MoveTargets/PlaceOf/FolderOf for the UI, "Oberste Ebene" = TopLevelOf(date of the name –
+                       AlbumNames.Parse reads year first and day first), the top of a library with year folders a place of its own
+                       (AlbumPlace.LibraryTopPath: an album there stays there); a year folder a move or a delete left empty goes:
+                       IPhotoSource.RemoveEmptyFolderAsync – List leaves out only the year folders that hold albums, so an empty one that
+                       stayed (a file of another program, its own photos gone) can be deleted; a year folder (LibraryLayout.IsYearFolder, in every library) is never renamed
+                       or moved (CanChange) and no album gets a year's name at the top; a target must be there in the library, whatever the
+                       index knows (IPhotoSource.HasFolderAsync: on disk, MatPhoto's `GET albums`); no path with a name the library does not
+                       take (IPhotoSource.RefusedFolderName: MatPhoto's CleanPath) is offered or sent; ContentsOf for the delete question), CollectionService, DevelopService, ThumbnailService,
+                       PresetService, ImportService (MatPhoto's import: AnalyzeAsync reads time, place, screenshot, hash of every
+                       file and marks duplicates of the library (hashing only its photos of those sizes) and twins; Suggest with
+                       GapHours/DistanceKm; RunAsync into ImportPlan.Into or an existing album, AlbumService.OpenOrCreateForImportAsync;
+                       moving takes the sidecars and the folders left empty; History; ThumbnailAsync for the review), ExportService, SettingsService, AccessPolicy, CloudSyncService + CloudSyncItems,
                        UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database,
                        LookService (the 22 looks in six groups, Apply with a strength via DevelopSettings.Blend, ApplyAsync for many
                        photos, Recommend by words and ImageStatistics, RenderPreviewsAsync), ExportService.SaveCopyAsync ("Kopie
@@ -131,20 +231,34 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        GetToCopyAsync for the copy: a BusinessException while MatPhoto is offline or answers `developRead` false; ReadAsync for
                        the photo view: DevelopReading with a Doubt when the library cannot confirm it – the index stands in, no preset of it),
                        ThumbnailService.TrimThumbnails (after a scan: this computer's thumbnail cache loses what no photo shows any more; the
-                       library's own cache on a share is never trimmed), DevelopService.SaveAsync
+                       library's own cache on a share is never trimmed; its slots for making thumbnails and previews (SlotCount, FreeSlots) are taken and given back
+                       on the thread pool (MakeAsync in Task.Run), never through the caller's thread – a continuation posted to a UI dispatcher that ended never ran its
+                       finally, and with every slot lost every preview waited forever), DevelopService.SaveAsync
                        (with `from`, the settings the view started from: only what the view changed goes on what the library has),
                        DevelopSettings.Turned/Mirrored (a turn or mirror as seen: the crop and the straightening go with it),
                        AiService (settings + API key in the token store, AdjustAsync = the assistant of the photo view (a wish → slider
                        values; ApplyAdjustment puts only what it changed on the settings of when the answer arrives), check/suggest models, DescribeAsync: developed preview ≤ 1024 px
                        → JSON {title, description, keywords} → marks as the settings say; DescribeInBackground after an import;
                        SearchAsync: filters of the view + cosine, cut 40 % from the median to the best match, plain matches first;
-                       EmbeddingPrefixes: the task prefixes of embeddinggemma/nomic/mxbai; IndexAsync)
+                       EmbeddingPrefixes: the task prefixes of embeddinggemma/nomic/mxbai; IndexAsync),
+                       FaceService (the background, woken by every change of the library: regions of the sidecars onto the faces, always; while
+                       switched on (AppSettings.FacesEnabled, off by default; DisableAi stops it) and only in a folder library: the photos not
+                       looked at, upright and undeveloped at 2048 px, then the grouping, the faces that went to a named person named in their
+                       sidecars), PeopleService (list, rename – a name another has joins –, MergeAsync "Dieselbe Person wie", AssignAsync/
+                       AssignToAsync (moves; the person left is rejected), RejectAsync "Nicht diese Person", ForgetAsync, SetCover,
+                       FacePictureAsync (192 px from the undeveloped photo, kept in libraries/<id>/faces), WantedRegions + WriteRegionsAsync:
+                       every write is a change of marks (CatalogService.ChangeMarksOfEachAsync: sidecar, journal, index); a MatPhoto library is
+                       named in MatPhoto – its `marks.faces` are read only here)
 src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (starts where it was: MatWindow.RestorePlacement –
                        off the screens connected now centred in its default size, maximised or full screen again on the screen where it was, else the
                        primary one, with normal bounds that fit; PlacementChanged → SettingsService.Remember; title bar with the library chooser,
-                       PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel, DevelopPage, AlbumPages, CollectionPages,
-                       LibraryPages, PresetPages, ImportPage, TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
-                       rows), PhotoSidebar, PageFrame, EntryList, DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
+                       PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel (the faces of a photo, named there; the person filter), PeoplePages (PeoplePage: the cards;
+                       PersonPage: the name, the faces to tick, Fotos zeigen, Dieselbe Person wie, Verschieben zu, Nicht diese Person, Als Bild der
+                       Person, Vergessen), DevelopPage, AlbumPages ("Liegt in" of the form,
+                       "Verschieben …" through ChooseDialog), CollectionPages,
+                       LibraryPages, PresetPages, ImportPage (sources + "Zuletzt importiert"; the review: an album card per
+                       group with its thumbnail strip, places, date, name, "Wohin"; "Neue Alben in"; duplicates and unreadable files folded), TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
+                       rows), PhotoSidebar (albums dragged onto albums: AlbumPathFormat, CanMoveAlbum, CanDragAlbum, AlbumDropped), PageFrame, EntryList (ChosenKey: the row chosen on screen – one a search hid stays unchosen; an entry that left the list itself stays chosen until AlbumsPage.FollowAlbum/Choose names its new key after a move), DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
                        that open and close), PhotoStage (fit/zoom/pan, before | after divider), CropOverlay (the crop frame on the
                        photo), LookGallery, MarkEditors, PhotoImages, …). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to
                        its library id and to a version that changes in the same step as the photo – develops, marks and answers of the assistant
@@ -167,7 +281,8 @@ docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what Mat
 - **The files are the truth.** The index (`CatalogStore`) is a cache per computer; never put a database on the share. Every write to a
   library goes through `IPhotoSource` (sidecar atomically, then a journal line of THIS device), then the index.
 - The AI never writes anything of its own into a library: only the normal marks (`dc:title`, `dc:description`, `dc:subject`) through
-  `CatalogService.ChangeMarksAsync`. Photos go only to the service the person chose; `DisableAi` stops everything in the business layer.
+  `CatalogService.ChangeMarksAsync`. The face recognition writes only names a person gave (`mwg-rs:Regions` of the faces of a named person, also
+  the ones the grouping puts there, and `thixphoto:NotNames`); the features of faces and people without a name never leave the index. Photos go only to the service the person chose; `DisableAi` stops everything in the business layer.
 - Business layer: **static classes** only; no SQL / DbContext / file I/O in models or UI; **every permission and policy check in the
   business layer** (`AccessPolicy`, `LibrarySession.EnsureWritable`), the UI only hides what is not allowed.
 - Names say what things are; avoid needless nesting; Microsoft C# conventions; `BusinessException(message, field)` for errors a person

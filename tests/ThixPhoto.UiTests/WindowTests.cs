@@ -23,6 +23,12 @@ public sealed class WindowTests : IDisposable
     /// <summary>What the chip of the photo view says when the development is in the XMP file.</summary>
     private const string Saved = "Gespeichert · Original unverändert";
 
+    /// <summary>Albums of the samples.</summary>
+    private const string Summer = "2024/2024.07.14 Sommer am See";
+    private const string Christmas = "2024/2024.12.24 Weihnachten";
+    private const string Harz = "2025/2025.05.03 Wanderung im Harz";
+    private const string Wedding = "2025/2025.09.20 Hochzeit Lena und Tom";
+
     /// <summary>The assistant's answer in the tests: warmer.</summary>
     private const string Warmer = "{\"changes\": {\"Temperature\": 30}, \"note\": \"Wärmer.\"}";
 
@@ -53,7 +59,10 @@ public sealed class WindowTests : IDisposable
         window.LibraryForm.Tabs.SelectedIndex = 1;
         window.LibraryForm.FolderBox.Text = _data.PickedFolder;
         window.LibraryForm.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await TestData.UntilAsync(() => LibraryService.Current?.Name == "Fotos", "the new library is open");
+
+        // the end of the save: the library is "current" before it finished opening, and the form goes only after it
+        await TestData.UntilAsync(() => LibraryService.Current?.Name == "Fotos" && LibraryService.Status.State == LibraryState.Ready && window.CurrentPage is not LibraryForm,
+            "the new library is open and the form left");
         Assert.True(File.Exists(LibraryLayout.ManifestFile(_data.PickedFolder)));
         window.IsExiting = true;
         window.Close();
@@ -252,6 +261,498 @@ public sealed class WindowTests : IDisposable
 
         Assert.True(Directory.Exists(Path.Combine(folder, "2026", "2026.08.01 Ostsee")));
         await TestData.UntilAsync(() => window.AlbumsPage.Table.ItemCount == 7, "the new album listed");
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Liegt_in_of_the_album_form_puts_an_album_into_another_one_and_a_new_one_where_it_was_asked_for()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var form = window.AlbumForm;
+        window.ShowAlbumForm(Summer);
+        await TestData.SettleAsync();
+        Assert.Equal("Liegt in", AutomationProperties.GetName(form.PlaceBox));
+        var places = form.PlaceBox.Items.OfType<AlbumPlace>().ToList();
+        Assert.Equal(("", "Oberste Ebene (Jahresordner)"), (places[0].Path, places[0].Name));
+        Assert.Same(places[0], form.PlaceBox.SelectedItem);
+        Assert.DoesNotContain(places, place => place.Path == Summer);
+        Assert.Equal($"Ordner: {Summer}", form.FolderText.Text);
+
+        // into the hike: the folder below says where it goes, saving moves it there
+        form.PlaceBox.SelectedItem = places.Single(place => place.Path == Harz);
+        await TestData.SettleAsync();
+        Assert.Equal($"Ordner: {Harz}/2024.07.14 Sommer am See", form.FolderText.Text);
+        form.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => window.CurrentPage is not AlbumForm, "back from the form");
+        Assert.True(Directory.Exists(Path.Combine(folder, "2025", "2025.05.03 Wanderung im Harz", "2024.07.14 Sommer am See")));
+        Assert.False(Directory.Exists(Path.Combine(folder, "2024", "2024.07.14 Sommer am See")));
+
+        // opened again it lies in the hike; a new album asked for inside the wedding starts there
+        window.ShowAlbumForm($"{Harz}/2024.07.14 Sommer am See");
+        await TestData.SettleAsync();
+        Assert.Equal(Harz, ((AlbumPlace)form.PlaceBox.SelectedItem!).Path);
+        window.GoBack();
+        window.ShowAlbumForm(null, Wedding);
+        await TestData.SettleAsync();
+        Assert.Equal(Wedding, ((AlbumPlace)form.PlaceBox.SelectedItem!).Path);
+        form.DateBox.SelectedDate = new DateTime(2025, 9, 20);
+        form.TitleBox.Text = "Tanz";
+        await TestData.SettleAsync();
+        Assert.Equal($"Ordner: {Wedding}/2025.09.20 Tanz", form.FolderText.Text);
+        form.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        // the save is done when the form is left (a window closed before would close the library under it)
+        await TestData.UntilAsync(() => window.CurrentPage is not AlbumForm, "back from the form");
+        Assert.True(Directory.Exists(Path.Combine(folder, "2025", "2025.09.20 Hochzeit Lena und Tom", "2025.09.20 Tanz")));
+        Assert.NotNull(AlbumService.Find($"{Wedding}/2025.09.20 Tanz"));
+        await TestData.SettleAsync();
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task An_album_dragged_onto_another_in_the_menu_moves_there_but_never_into_itself()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var menu = window.Menu;
+        menu.Reveal($"{Summer}/x");
+        menu.Reveal($"{Harz}/x");
+        await TestData.UntilAsync(() => menu.ItemOf("album:" + Summer) is not null && menu.ItemOf("album:" + Harz) is not null, "both albums in the menu");
+        var summer = new DataTransfer();
+        summer.Add(DataTransferItem.Create(PhotoSidebar.AlbumPathFormat, Summer));
+
+        // only where it can go: not onto itself, not onto "Alben" where it lies already
+        Assert.Equal(DragDropEffects.None, menu.DropEffect(summer, null, Summer));
+        Assert.Equal(DragDropEffects.None, menu.DropEffect(summer, null, ""));
+        Assert.Equal(DragDropEffects.Move, menu.DropEffect(summer, null, Harz));
+        await DropOnAsync(window, "album:" + Summer, summer);
+        await TestData.SettleAsync();
+        Assert.True(Directory.Exists(Path.Combine(folder, "2024", "2024.07.14 Sommer am See")));
+        Assert.Null(window.PhotosPage.Message);
+
+        // onto the hike: it moves there and the page says so
+        await DropOnAsync(window, "album:" + Harz, summer);
+        var moved = $"{Harz}/2024.07.14 Sommer am See";
+        await TestData.UntilAsync(() => window.PhotosPage.Message == "„2024.07.14 Sommer am See“ liegt jetzt in „2025.05.03 Wanderung im Harz“.", "the message");
+        Assert.NotNull(AlbumService.Find(moved));
+        Assert.True(Directory.Exists(Path.Combine(folder, "2025", "2025.05.03 Wanderung im Harz", "2024.07.14 Sommer am See")));
+        await TestData.UntilAsync(() => menu.ItemOf("album:" + moved) is not null && menu.ItemOf("album:" + Summer) is null, "the menu shows the new tree");
+
+        // and back onto "Alben": the year folder of its date
+        var back = new DataTransfer();
+        back.Add(DataTransferItem.Create(PhotoSidebar.AlbumPathFormat, moved));
+        Assert.Equal(DragDropEffects.Move, menu.DropEffect(back, null, ""));
+        await DropOnAsync(window, PhotoSidebar.AlbumsKey, back);
+        await TestData.UntilAsync(() => window.PhotosPage.Message == "„2024.07.14 Sommer am See“ liegt jetzt in „2024“.", "back at the top");
+        Assert.NotNull(AlbumService.Find(Summer));
+        await TestData.UntilAsync(() => menu.ItemOf("album:" + Summer) is not null && menu.ItemOf("album:" + moved) is null, "the menu shows the tree again");
+
+        // photos dropped on an album move there as before ("Alben" takes none)
+        var lake = CatalogService.Query(new PhotoQuery()).Items.Single(photo => photo.FileName == "IMG_2041.JPG");
+        var photos = new DataTransfer();
+        photos.Add(DataTransferItem.Create(PhotoSidebar.PhotoIdsFormat, lake.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Equal(DragDropEffects.None, menu.DropEffect(photos, null, ""));
+        await DropOnAsync(window, "album:" + Christmas, photos);
+        await TestData.UntilAsync(() => window.PhotosPage.Message == "1 Foto nach „2024.12.24 Weihnachten“ verschoben.", "the photo moved");
+        Assert.Equal(Christmas, CatalogService.Find(lake.Id)?.AlbumPath);
+        await TestData.SettleAsync();
+
+        // a library that is only read takes no album
+        var library = LibraryService.Current!;
+        LibraryFiles.WriteManifest(folder, LibraryFiles.ReadManifest(folder)! with { FormatVersion = LibraryLayout.FormatVersion + 1 });
+        LibraryService.Close();
+        await LibraryService.OpenAsync(library.Id);
+        await TestData.UntilAsync(() => menu.CanMoveAlbum is null, "the menu knows it");
+        Assert.Equal(DragDropEffects.None, menu.DropEffect(summer, null, Harz));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Verschieben_on_the_albums_page_chooses_the_place_and_the_table_says_where_an_album_lies()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        window.ShowAlbums();
+        await TestData.SettleAsync();
+        var page = window.AlbumsPage;
+        page.Table.SelectedItem = AlbumService.Find(Summer);
+        await TestData.SettleAsync();
+        Assert.True(page.MoveButton.IsEnabled);
+
+        page.MoveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => Dialogs.ChooseDialog.Current is not null, "the chooser");
+        var chooser = Dialogs.ChooseDialog.Current!;
+        Assert.Equal(("", "Oberste Ebene (Jahresordner)", "Hier liegt es jetzt"), (chooser.Entries[0].Key, chooser.Entries[0].Title, chooser.Entries[0].Detail));
+        Assert.Contains(chooser.Entries, entry => entry.Key == Harz && entry.Depth == 1 && entry.Detail == "in 2025");
+        Assert.DoesNotContain(chooser.Entries, entry => entry.Key == Summer);
+        chooser.Answer(Harz);
+
+        var moved = $"{Harz}/2024.07.14 Sommer am See";
+        await TestData.UntilAsync(() => Directory.Exists(Path.Combine(folder, "2025", "2025.05.03 Wanderung im Harz", "2024.07.14 Sommer am See")), "the album moved");
+        await TestData.UntilAsync(() => page.GetVisualDescendants().OfType<TextBlock>().Any(text => text.Text == $"in „2025.05.03 Wanderung im Harz“ · {moved}"), "where it lies");
+        Assert.Equal(moved, AlbumService.Find(moved)?.Path);
+
+        // the moved album stays chosen – the next action is for it
+        await TestData.SettleAsync();
+        Assert.Equal(moved, page.Table.SelectedItem?.Path);
+
+        // also when it is dragged in the menu while the page is shown, and when its form moves it
+        var menu = window.Menu;
+        menu.Reveal($"{moved}/x");
+        await TestData.UntilAsync(() => menu.ItemOf("album:" + moved) is not null, "the album in the menu");
+        var drag = new DataTransfer();
+        drag.Add(DataTransferItem.Create(PhotoSidebar.AlbumPathFormat, moved));
+        await DropOnAsync(window, PhotoSidebar.AlbumsKey, drag);
+        await TestData.UntilAsync(() => AlbumService.Find(Summer) is not null, "back at the top");
+        await TestData.SettleAsync();
+        Assert.Equal(Summer, page.Table.SelectedItem?.Path);
+
+        page.EditButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => window.CurrentPage is AlbumForm, "the form");
+        window.AlbumForm.PlaceBox.SelectedItem = window.AlbumForm.PlaceBox.Items.OfType<AlbumPlace>().Single(place => place.Path == Wedding);
+        window.AlbumForm.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => window.CurrentPage is AlbumsPage, "back on the albums");
+        await TestData.SettleAsync();
+        Assert.Equal($"{Wedding}/2024.07.14 Sommer am See", page.Table.SelectedItem?.Path);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task An_album_at_the_top_of_the_library_keeps_its_place_in_the_form_and_the_chooser_says_where_it_lies()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var top = await AlbumService.MoveAsync(Christmas, AlbumPlace.LibraryTopPath);
+        Assert.Equal("2024.12.24 Weihnachten", top);
+        var window = await TestData.WindowAsync();
+        var form = window.AlbumForm;
+
+        // the form shows where it lies: the top of the library, not "Oberste Ebene" (the year folder 2024)
+        window.ShowAlbumForm(top);
+        await TestData.SettleAsync();
+        var chosen = (AlbumPlace)form.PlaceBox.SelectedItem!;
+        Assert.Equal((AlbumPlace.LibraryTopPath, "Bibliothek (ganz oben)"), (chosen.Path, chosen.Name));
+        Assert.Equal($"Ordner: {top}", form.FolderText.Text);
+
+        // a new title only: it stays where it is
+        form.TitleBox.Text = "Weihnachten daheim";
+        await TestData.SettleAsync();
+        Assert.Equal("Ordner: 2024.12.24 Weihnachten daheim", form.FolderText.Text);
+        form.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => window.CurrentPage is not AlbumForm, "back from the form");
+        Assert.True(Directory.Exists(Path.Combine(folder, "2024.12.24 Weihnachten daheim")));
+        Assert.False(Directory.Exists(Path.Combine(folder, "2024", "2024.12.24 Weihnachten daheim")));
+
+        // "Verschieben …": here is the top of the library, "Oberste Ebene" is its year folder – chosen, it goes there
+        window.ShowAlbums();
+        await TestData.SettleAsync();
+        var page = window.AlbumsPage;
+        page.Table.SelectedItem = AlbumService.Find("2024.12.24 Weihnachten daheim");
+        await TestData.SettleAsync();
+        page.MoveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => Dialogs.ChooseDialog.Current is not null, "the chooser");
+        var chooser = Dialogs.ChooseDialog.Current!;
+        Assert.Equal(("", "Oberste Ebene (Jahresordner)", "Im Jahresordner 2024"), (chooser.Entries[0].Key, chooser.Entries[0].Title, chooser.Entries[0].Detail));
+        Assert.Equal((AlbumPlace.LibraryTopPath, "Bibliothek (ganz oben)", "Hier liegt es jetzt"), (chooser.Entries[1].Key, chooser.Entries[1].Title, chooser.Entries[1].Detail));
+        chooser.Answer("");
+        // the move is done when the page follows the album (a window closed before would close the library under it)
+        await TestData.UntilAsync(() => page.Table.SelectedItem?.Path == "2024/2024.12.24 Weihnachten daheim", "into its year folder");
+        Assert.True(Directory.Exists(Path.Combine(folder, "2024", "2024.12.24 Weihnachten daheim")));
+        await TestData.SettleAsync();
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Deleting_an_album_that_holds_albums_says_what_goes_into_the_trash_with_it()
+    {
+        await _data.OpenSamplesAsync();
+        var empty = await AlbumService.CreateAsync(new DateOnly(2024, 8, 1), "Leer");
+        var window = await TestData.WindowAsync();
+        window.ShowAlbums();
+        await TestData.SettleAsync();
+        var page = window.AlbumsPage;
+
+        async Task<string> AskedAsync(Button delete)
+        {
+            delete.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await TestData.UntilAsync(() => Dialogs.ConfirmDialog.Current is not null, "the question");
+            var question = Dialogs.ConfirmDialog.Current!;
+            var message = question.Message;
+            question.Answer(false);
+            await TestData.UntilAsync(() => Dialogs.ConfirmDialog.Current is null, "the question answered");
+            return message;
+        }
+
+        page.Table.SelectedItem = AlbumService.Find(empty);
+        await TestData.SettleAsync();
+        Assert.Equal("Der leere Ordner wird entfernt.", await AskedAsync(page.DeleteButton));
+
+        // the summer moved into it: the question names it and counts its photos – on the page and in the form
+        await AlbumService.MoveAsync(Summer, empty);
+        await TestData.SettleAsync();
+        page.Table.SelectedItem = AlbumService.Find(empty);
+        await TestData.SettleAsync();
+        const string Asked = "Mit ihm kommen das Album „2024.07.14 Sommer am See“ darin und 4 Fotos in den Papierkorb der Bibliothek – von dort holst du alles zurück.";
+        Assert.Equal(Asked, await AskedAsync(page.DeleteButton));
+        window.ShowAlbumForm(empty);
+        await TestData.SettleAsync();
+        Assert.Equal(Asked, await AskedAsync(window.AlbumForm.DeleteButton));
+        Assert.NotNull(AlbumService.Find($"{empty}/2024.07.14 Sommer am See"));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task An_album_dragged_in_the_menu_while_one_of_its_photos_is_open_shows_its_photos_at_the_new_place_after_going_back()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var menu = window.Menu;
+        window.ShowPhotos(PhotoScope.Album, Summer);
+        await TestData.UntilAsync(() => window.PhotosPage.Grid.Photos.Count == 4, "the summer in the grid");
+        var photo = window.PhotosPage.Grid.Photos[0];
+        window.ShowDevelop(photo.Id, window.PhotosPage.Grid.Photos);
+        await TestData.UntilAsync(() => window.DevelopPage.Photo?.Id == photo.Id, "the photo view");
+        menu.Reveal($"{Harz}/x");
+        await TestData.UntilAsync(() => menu.ItemOf("album:" + Summer) is not null && menu.ItemOf("album:" + Harz) is not null, "both albums in the menu");
+
+        var summer = new DataTransfer();
+        summer.Add(DataTransferItem.Create(PhotoSidebar.AlbumPathFormat, Summer));
+        await DropOnAsync(window, "album:" + Harz, summer);
+        var moved = $"{Harz}/2024.07.14 Sommer am See";
+
+        // the photo view says it over the photo – no notification of the desktop for what the person just did
+        await TestData.UntilAsync(() => window.DevelopPage.Feedback == "„2024.07.14 Sommer am See“ liegt jetzt in „2025.05.03 Wanderung im Harz“.", "the message over the photo");
+        Assert.NotNull(AlbumService.Find(moved));
+        await TestData.SettleAsync();
+
+        // back from the photo view: the album at its new place with its photos, marked in the menu
+        window.GoBack();
+        await TestData.UntilAsync(() => window.CurrentPage is PhotosPage && window.PhotosPage.Grid.Photos.Count == 4, "its photos after going back");
+        Assert.Equal(moved, window.PhotosPage.Query.AlbumPath);
+        Assert.Equal("2024.07.14 Sommer am See", window.PhotosPage.TitleText);
+        Assert.Equal("album:" + moved, menu.Current);
+        await TestData.UntilAsync(() => menu.ItemOf("album:" + moved)?.IsCurrent == true, "the album marked in the menu");
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task An_album_dragged_beside_the_settings_or_about_says_so_there_and_every_page_has_a_place_for_what_the_window_says()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        window.Menu.Reveal($"{Summer}/x");
+        window.Menu.Reveal($"{Harz}/x");
+
+        // dragged while Einstellungen are shown: the message stands above their tabs; while Über is shown: under its title – never on the desktop
+        window.ShowSettings();
+        var summer = new DataTransfer();
+        summer.Add(DataTransferItem.Create(PhotoSidebar.AlbumPathFormat, Summer));
+        await DropOnAsync(window, "album:" + Harz, summer);
+        await TestData.UntilAsync(() => window.CurrentPage is SettingsPage settings && Shows(settings, "„2024.07.14 Sommer am See“ liegt jetzt in „2025.05.03 Wanderung im Harz“."),
+            "the message on the settings");
+        window.ShowAbout();
+        var back = new DataTransfer();
+        back.Add(DataTransferItem.Create(PhotoSidebar.AlbumPathFormat, $"{Harz}/2024.07.14 Sommer am See"));
+        await DropOnAsync(window, PhotoSidebar.AlbumsKey, back);
+        await TestData.UntilAsync(() => window.CurrentPage is AboutPage about && Shows(about, "„2024.07.14 Sommer am See“ liegt jetzt in „2024“."), "the message on about");
+
+        // every page the window shows has its place for it
+        var photo = CatalogService.Query(new PhotoQuery()).Items[0];
+        var pages = new (string Name, Action Show)[]
+        {
+            ("Alle Fotos", () => window.ShowPhotos(PhotoScope.All)),
+            ("Fotoansicht", () => window.ShowDevelop(photo.Id, [photo])),
+            ("Alben", () => window.ShowAlbums()),
+            ("Album", () => window.ShowAlbumForm(Summer)),
+            ("Sammlungen", () => window.ShowCollections()),
+            ("Sammlung", () => window.ShowCollectionForm(null)),
+            ("Importieren", () => window.ShowImport()),
+            ("Bibliotheken", () => window.ShowLibraries()),
+            ("Bibliothek", () => window.ShowLibraryForm(null)),
+            ("Vorgaben", () => window.ShowPresets()),
+            ("Entwicklungsvorgabe", () => window.ShowDevelopPresetForm(null, null)),
+            ("Exportvorgabe", () => window.ShowExportPresetForm(null)),
+            ("Papierkorb", () => window.ShowTrash()),
+            ("Einstellungen", () => window.ShowSettings()),
+            ("Über", () => window.ShowAbout()),
+        };
+        foreach (var (name, show) in pages)
+        {
+            show();
+            await TestData.SettleAsync(2);
+            var text = $"Eine Nachricht auf „{name}“.";
+            window.ShowInfo(text, InfoSeverity.Success);
+            await TestData.SettleAsync(1);
+            Assert.True(Shows((Control)window.CurrentPage!, text), name);
+        }
+
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_list_keeps_the_row_chosen_on_screen_when_a_search_goes_and_a_moved_entry_until_the_page_names_its_new_key()
+    {
+        var entries = new List<string> { "Familienfotos", "Archiv auf der NAS", "Urlaub" };
+        var list = new EntryList<string>("Suchen", "Liste", () => [.. entries], (entry, search) => EntryList<string>.Has(entry, search), entry => entry);
+        var window = new Window { Width = 800, Height = 600, Content = new DockPanel { Children = { Ui.Docked(list.Toolbar, Dock.Top), list.Table } } };
+        window.Show();
+        list.Refresh();
+        await TestData.SettleAsync(1);
+        Assert.Equal("Familienfotos", list.Table.SelectedItem);
+
+        // the person chooses one; a search that hides it chooses another – the row on screen, which stays chosen when the search goes (and the actions are for it)
+        list.Table.SelectedItem = "Urlaub";
+        list.Toolbar.SearchBox.Text = "NAS";
+        await TestData.SettleAsync(1);
+        Assert.Equal("Archiv auf der NAS", list.Table.SelectedItem);
+        list.Toolbar.SearchBox.Text = "";
+        await TestData.SettleAsync(1);
+        Assert.Equal(("Archiv auf der NAS", "Archiv auf der NAS"), (list.Table.SelectedItem, list.ChosenKey));
+
+        // an entry that left the list itself (an album moved) stays the chosen one until the page names its new key
+        list.Table.SelectedItem = "Urlaub";
+        entries[2] = "Urlaub 2024";
+        list.Refresh();
+        Assert.Equal("Urlaub", list.ChosenKey);
+        list.ChosenKey = "Urlaub 2024";
+        list.Refresh();
+        Assert.Equal(("Urlaub 2024", "Urlaub 2024"), (list.Table.SelectedItem, list.ChosenKey));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_photos_directly_in_the_library_folder_open_but_are_no_album_to_edit_move_or_delete()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        File.Copy(Path.Combine(folder, "2024", "2024.07.14 Sommer am See", "IMG_2041.JPG"), Path.Combine(folder, "IMG_9999.JPG"));
+        await LibraryService.ScanAsync();
+        var window = await TestData.WindowAsync();
+        window.ShowAlbums();
+        await TestData.SettleAsync();
+        var page = window.AlbumsPage;
+
+        page.Table.SelectedItem = AlbumService.List().Single(album => album.Path.Length == 0);
+        await TestData.SettleAsync();
+        Assert.Equal((false, false, false), (page.EditButton.IsEnabled, page.MoveButton.IsEnabled, page.DeleteButton.IsEnabled));
+        page.Table.SelectedItem = AlbumService.Find(Summer);
+        await TestData.SettleAsync();
+        Assert.Equal((true, true, true), (page.EditButton.IsEnabled, page.MoveButton.IsEnabled, page.DeleteButton.IsEnabled));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_year_folder_with_photos_of_its_own_is_no_album_to_edit_move_or_drag()
+    {
+        await _data.OpenSamplesAsync();
+        var christmasPhoto = CatalogService.Query(new PhotoQuery()).Items.Single(photo => photo.FileName == "DSC_0815.JPG");
+        await AlbumService.MovePhotosAsync([christmasPhoto.Id], "2024");
+        var window = await TestData.WindowAsync();
+        window.ShowAlbums();
+        await TestData.SettleAsync();
+        var page = window.AlbumsPage;
+
+        // the albums page lists it (photos lie in it) – it can be opened and deleted, not edited or moved
+        page.Table.SelectedItem = AlbumService.Find("2024");
+        await TestData.SettleAsync();
+        Assert.Equal((false, false, true), (page.EditButton.IsEnabled, page.MoveButton.IsEnabled, page.DeleteButton.IsEnabled));
+
+        // the menu drags it nowhere – its albums as ever
+        var menu = window.Menu;
+        await TestData.UntilAsync(() => menu.ItemOf("album:2024") is not null, "the year in the menu");
+        Assert.False(menu.CanDrag("2024"));
+        Assert.True(menu.CanDrag(Summer));
+        var year = new DataTransfer();
+        year.Add(DataTransferItem.Create(PhotoSidebar.AlbumPathFormat, "2024"));
+        Assert.Equal(DragDropEffects.None, menu.DropEffect(year, null, Harz));
+        Assert.Equal(DragDropEffects.None, menu.DropEffect(year, null, ""));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_album_form_beside_the_menu_goes_on_with_its_album_when_that_one_or_the_album_it_lies_in_is_dragged_elsewhere()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var menu = window.Menu;
+        var form = window.AlbumForm;
+        menu.Reveal($"{Summer}/x");
+        menu.Reveal($"{Harz}/x");
+        await TestData.UntilAsync(() => menu.ItemOf("album:" + Summer) is not null && menu.ItemOf("album:" + Harz)?.Bounds.Width > 0, "both albums in the menu");
+
+        // a new title typed, then the album dragged onto the hike: the form shows it there and saves it there with the title
+        window.ShowAlbumForm(Summer);
+        await TestData.SettleAsync();
+        form.TitleBox.Text = "Sommer am Badesee";
+        var summer = new DataTransfer();
+        summer.Add(DataTransferItem.Create(PhotoSidebar.AlbumPathFormat, Summer));
+        await DropOnAsync(window, "album:" + Harz, summer);
+        await TestData.UntilAsync(() => AlbumService.Find($"{Harz}/2024.07.14 Sommer am See") is not null, "the album moved");
+        await TestData.SettleAsync();
+        Assert.Same(form, window.CurrentPage);
+        Assert.Equal(Harz, ((AlbumPlace)form.PlaceBox.SelectedItem!).Path);
+        Assert.Equal("Sommer am Badesee", form.TitleBox.Text);
+        Assert.Equal($"Ordner: {Harz}/2024.07.14 Sommer am Badesee", form.FolderText.Text);
+        form.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => window.CurrentPage is not AlbumForm, "back from the form");
+        Assert.True(Directory.Exists(Path.Combine(folder, "2025", "2025.05.03 Wanderung im Harz", "2024.07.14 Sommer am Badesee")));
+
+        // the form of an album inside one that is dragged: at the new place too, and Löschen asks about it
+        var boat = await AlbumService.CreateAsync(new DateOnly(2024, 12, 25), "Schlittenfahrt", Christmas);
+        menu.Reveal($"{Wedding}/x");
+        await TestData.UntilAsync(() => menu.ItemOf("album:" + Wedding)?.Bounds.Width > 0, "the wedding in the menu");
+        window.ShowAlbumForm(boat);
+        await TestData.SettleAsync();
+        var christmas = new DataTransfer();
+        christmas.Add(DataTransferItem.Create(PhotoSidebar.AlbumPathFormat, Christmas));
+        await DropOnAsync(window, "album:" + Wedding, christmas);
+        var inside = $"{Wedding}/2024.12.24 Weihnachten";
+        await TestData.UntilAsync(() => AlbumService.Find($"{inside}/2024.12.25 Schlittenfahrt") is not null, "the album it lies in moved");
+        await TestData.SettleAsync();
+        Assert.Equal(inside, ((AlbumPlace)form.PlaceBox.SelectedItem!).Path);
+        Assert.Equal($"Ordner: {inside}/2024.12.25 Schlittenfahrt", form.FolderText.Text);
+        form.DeleteButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => Dialogs.ConfirmDialog.Current is not null, "the question");
+        Assert.Equal("„2024.12.25 Schlittenfahrt“ löschen?", Dialogs.ConfirmDialog.Current!.Title);
+        Dialogs.ConfirmDialog.Current!.Answer(false);
+        await TestData.UntilAsync(() => Dialogs.ConfirmDialog.Current is null, "the question answered");
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Typing_in_Liegt_in_looks_for_a_place_by_its_name()
+    {
+        await _data.OpenSamplesAsync();
+        var moved = await AlbumService.MoveAsync(Summer, Harz);
+        var window = await TestData.WindowAsync();
+        var form = window.AlbumForm;
+        window.ShowAlbumForm(moved);
+        await TestData.SettleAsync();
+        AlbumPlace Chosen() => (AlbumPlace)form.PlaceBox.SelectedItem!;
+        Assert.Equal(Harz, Chosen().Path);
+
+        void Type(string text) => form.PlaceBox.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = text, Source = form.PlaceBox });
+
+        // a letter no place starts with changes nothing (it never jumps to "Oberste Ebene")
+        Type("a");
+        await TestData.SettleAsync();
+        Assert.Equal(Harz, Chosen().Path);
+
+        // the beginning of a name finds it
+        await Task.Delay(1500);
+        Type("2025.09");
+        await TestData.SettleAsync();
+        Assert.Equal(Wedding, Chosen().Path);
+        Assert.Equal($"Ordner: {Wedding}/2024.07.14 Sommer am See", form.FolderText.Text);
         window.IsExiting = true;
         window.Close();
     }
@@ -1103,9 +1604,9 @@ public sealed class WindowTests : IDisposable
         window.LibraryForm.Tabs.SelectedIndex = 1;
         window.LibraryForm.FolderBox.Text = third;
         window.LibraryForm.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        await TestData.UntilAsync(() => LibraryService.Current?.Name == "Dritte", "the new library is open");
-        await TestData.SettleAsync();
-        Assert.IsType<PhotosPage>(window.CurrentPage);
+
+        // the end of the save, not its start: the library is "current" before it finished opening, the grid comes back only after it
+        await TestData.UntilAsync(() => LibraryService.Current?.Name == "Dritte" && window.CurrentPage is PhotosPage, "the new library is open and back leads to the grid");
         window.IsExiting = true;
         window.Close();
     }
@@ -1740,6 +2241,77 @@ public sealed class WindowTests : IDisposable
     }
 
     /// <summary>Holds the writes of the open library (a slow NAS): every change waits until <c>Release</c> is set; <c>Held</c> ends after that.</summary>
+    [AvaloniaFact]
+    public async Task The_import_review_shows_thumbnails_and_places_and_puts_albums_where_the_person_chose()
+    {
+        if (!Core.Imaging.MagickSupport.IsAvailable)
+        {
+            // without ImageMagick the samples have no EXIF: no dates, no places to suggest albums by (the core's [MagickFact] tests skip alike)
+            return;
+        }
+
+        var library = Path.Combine(_data.Folder, "Neu");
+        Directory.CreateDirectory(library);
+        var created = LibraryService.Save(new LibraryInput { Name = "Neu", Kind = LibraryKind.Folder, FolderPath = library });
+        await LibraryService.OpenAsync(created.Id);
+        await LibraryService.ScanAsync();
+        var trips = await AlbumService.CreateAsync(null, "Reisen");
+
+        // a card as a camera writes it: every sample photo in DCIM/100CANON
+        var samples = Path.Combine(_data.Folder, "Fotos");
+        SamplePhotos.Write(samples, 480);
+        var card = Path.Combine(_data.Folder, "Karte");
+        Directory.CreateDirectory(Path.Combine(card, "DCIM", "100CANON"));
+        foreach (var file in Directory.EnumerateFiles(samples, "*.*", SearchOption.AllDirectories).Where(file => MediaFormats.IsMedia(Path.GetFileName(file))))
+        {
+            File.Copy(file, Path.Combine(card, "DCIM", "100CANON", Path.GetFileName(file)));
+        }
+
+        var window = await TestData.WindowAsync();
+        window.ShowImport();
+        var page = window.ImportPage;
+        await page.AnalyzeAsync(card);
+        await page.PicturesLoaded;
+        await TestData.SettleAsync();
+
+        // an album per day of the samples, each with its thumbnails – the first ones loaded –, its places and its fields
+        Assert.Equal(5, page.GroupFields.Count);
+        var firstStrip = page.GroupFields[0].Strip;
+        Assert.All(firstStrip.Children.Take(4).Select(tile => tile.GetVisualDescendants().OfType<Image>().Single()), image => Assert.NotNull(image.Source));
+        Assert.Equal("Hamburg", page.GroupFields[0].Title.Text);
+        Assert.True(Shows(page, "Hamburg"));
+        Assert.True(Shows(page, "Kein Ort in den Fotos (sie haben keine GPS-Position)"));
+
+        // the new albums into "Reisen"; Christmas into "Reisen" itself (its name follows); the wedding not
+        page.IntoBox.SelectedItem = page.IntoBox.Items.OfType<AlbumPlace>().Single(place => place.Path == trips);
+        page.GroupFields[1].Album.SelectedItem = trips;
+        await TestData.SettleAsync();
+        Assert.Equal(("Reisen", false), (page.GroupFields[1].Title.Text, page.GroupFields[1].Title.IsEnabled));
+        page.GroupFields[3].Include.IsChecked = false;
+        await TestData.SettleAsync();
+        Assert.Equal(trips, page.Groups[1].ExistingAlbumPath);
+        Assert.Equal(0, page.Groups[3].SelectedCount);
+
+        page.ImportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => CatalogService.Count(PhotoScope.All) == 14, "14 photos imported");
+        await TestData.SettleAsync();
+        Assert.True(File.Exists(Path.Combine(library, "Reisen", "DSC_0815.JPG")));
+        Assert.Equal(4, Directory.GetDirectories(Path.Combine(library, "Reisen")).Length + 1); // three new albums in "Reisen", Christmas in it
+        Assert.False(Directory.Exists(Path.Combine(library, "2025")));
+
+        // the history of this computer; the same card again leaves out what the library has, with the reason
+        page.ShowSources();
+        await TestData.SettleAsync();
+        Assert.True(Shows(page, "Zuletzt importiert"));
+        await page.AnalyzeAsync(card);
+        await TestData.SettleAsync();
+        Assert.Equal(14, page.Plan!.Duplicates.Count);
+        Assert.Single(page.GroupFields);
+        Assert.Contains(page.GetVisualDescendants().OfType<Expander>(), expander => AutomationProperties.GetName(expander)?.StartsWith("14 Dateien bleiben draußen", StringComparison.Ordinal) == true);
+        window.IsExiting = true;
+        window.Close();
+    }
+
     private static (TaskCompletionSource Release, Task Held) HoldWrites()
     {
         var release = new TaskCompletionSource();
@@ -1816,7 +2388,33 @@ public sealed class WindowTests : IDisposable
         }
     }
 
+    /// <summary>Whether a page shows this text where a person sees it (a message bar, the note over the photo).</summary>
+    private static bool Shows(Control page, string text) => page.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == text && block.IsEffectivelyVisible);
+
     private static void Press(Control target, Key key, KeyModifiers modifiers = KeyModifiers.None) =>
         target.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers, Source = target });
+
+    /// <summary>
+    /// A drag (an album of the menu, photos of the grid) comes over the item of the menu with this key and is dropped on it, as the system delivers it – once the
+    /// item is laid out where the drop hits it (the menu is built again after a move: until then an item may have no size or stand where another one goes).
+    /// </summary>
+    private static async Task DropOnAsync(MainWindow window, string key, IDataTransfer data)
+    {
+        Point? Target() => window.Menu.ItemOf(key) is { Bounds: { Width: > 0, Height: > 0 } } item
+                           && item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), window) is { } center
+                           && window.InputHitTest(center) is Visual hit && (hit == item || item.IsVisualAncestorOf(hit))
+            ? center
+            : null;
+        // the menu scrolls to it as a person would (a long tree of albums does not fit the window)
+        await TestData.UntilAsync(() =>
+        {
+            window.Menu.ItemOf(key)?.BringIntoView();
+            return Target() is not null;
+        }, $"{key} laid out in the menu where a drop hits it");
+        var point = Target()!.Value;
+        window.DragDrop(point, Avalonia.Input.Raw.RawDragEventType.DragEnter, data, DragDropEffects.Move, RawInputModifiers.None);
+        window.DragDrop(point, Avalonia.Input.Raw.RawDragEventType.DragOver, data, DragDropEffects.Move, RawInputModifiers.None);
+        window.DragDrop(point, Avalonia.Input.Raw.RawDragEventType.Drop, data, DragDropEffects.Move, RawInputModifiers.None);
+    }
 
 }

@@ -27,6 +27,10 @@ internal sealed class TestData : IDisposable
         MatPhotoClient.HandlerFactory = () => null;
         AiClient.HandlerFactory = () => null;
         AiService.ResetForTests();
+        FaceService.WaitForBackgroundAsync().GetAwaiter().GetResult();
+        FaceService.AnalyzerForTests = null;
+        FaceService.FindForTests = null;
+        FaceService.ResetForTests();
         FileSystemActions.ForTests = (action, path) => Actions.Add((action, path));
         CloudSyncService.ResetForTests();
         UseComputer("anna-pc");
@@ -43,6 +47,9 @@ internal sealed class TestData : IDisposable
     /// </summary>
     public void UseComputer(string name)
     {
+        // the sync of the computer before ends first, while its own settings are still the current ones: a round of it after the switch would write into
+        // the settings and libraries of the next computer
+        CloudSyncService.ResetForTests();
         Database.Close();
         ThumbnailService.ClearMemory();
         AppPaths.UseDirectoryForTests(Path.Combine(Folder, "computers", name));
@@ -87,6 +94,9 @@ internal sealed class TestData : IDisposable
 
     public void Dispose()
     {
+        FaceService.WaitForBackgroundAsync().GetAwaiter().GetResult();
+        FaceService.AnalyzerForTests = null;
+        FaceService.FindForTests = null;
         CloudSyncService.Stop();
         Database.Close();
         ThumbnailService.ClearMemory();
@@ -96,10 +106,11 @@ internal sealed class TestData : IDisposable
         AiService.ResetForTests();
         FileSystemActions.ForTests = null;
         AccessPolicy.UsePolicyReaderForTests(null);
-        TokenStore.UseMemoryForTests(false);
+        // what still ends after the test finds a token store in memory and a data folder of the tests, never the Keychain or the real data
+        TokenStore.UseMemoryForTests(true);
         CloudHandoff.Folder = CloudHandoff.DefaultFolder();
         SettingsStore.Reset();
-        AppPaths.UseDirectoryForTests(null);
+        AppPaths.UseDirectoryForTests(Path.Combine(Path.GetTempPath(), "thixphoto-tests", "after-the-tests"));
         try
         {
             Directory.Delete(Folder, recursive: true);

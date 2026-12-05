@@ -10,8 +10,8 @@ using ThixPhoto.Controls;
 
 namespace ThixPhoto.Dialogs;
 
-/// <summary>One entry to choose from: its key, the name shown and a line below it.</summary>
-internal sealed record ChoiceEntry(string Key, string Icon, string Title, string Detail);
+/// <summary>One entry to choose from: its key, the name shown and a line below it; <see cref="Depth"/> indents it as a level of a tree.</summary>
+internal sealed record ChoiceEntry(string Key, string Icon, string Title, string Detail, int Depth = 0);
 
 /// <summary>Chooses one entry of a long list with a search above it (the album to move photos to, the collection to add them to). Enter takes it, Esc cancels.</summary>
 internal sealed class ChooseDialog : MatWindow
@@ -19,11 +19,13 @@ internal sealed class ChooseDialog : MatWindow
     private readonly IReadOnlyList<ChoiceEntry> _entries;
     private readonly TextBox _search = new() { Watermark = "Suchen …" };
     private readonly ListBox _list = new() { Height = 340 };
+    private readonly string? _selectedKey;
     private string? _chosen;
 
-    private ChooseDialog(string title, string confirmText, IReadOnlyList<ChoiceEntry> entries)
+    private ChooseDialog(string title, string confirmText, IReadOnlyList<ChoiceEntry> entries, string? selectedKey)
     {
         _entries = entries;
+        _selectedKey = selectedKey;
         Title = title;
         Width = 480;
         SizeToContent = SizeToContent.Height;
@@ -82,10 +84,13 @@ internal sealed class ChooseDialog : MatWindow
         Close();
     }
 
-    /// <summary>The key of the chosen entry, or null when cancelled.</summary>
-    public static async Task<string?> ShowAsync(Window? owner, string title, string confirmText, IReadOnlyList<ChoiceEntry> entries)
+    /// <summary>The entries to choose from (tests).</summary>
+    internal IReadOnlyList<ChoiceEntry> Entries => _entries;
+
+    /// <summary>The key of the chosen entry, or null when cancelled; <paramref name="selectedKey"/>: the entry chosen at first (else the first one).</summary>
+    public static async Task<string?> ShowAsync(Window? owner, string title, string confirmText, IReadOnlyList<ChoiceEntry> entries, string? selectedKey = null)
     {
-        var dialog = new ChooseDialog(title, confirmText, entries);
+        var dialog = new ChooseDialog(title, confirmText, entries, selectedKey);
         if (owner is null)
         {
             return null;
@@ -111,7 +116,8 @@ internal sealed class ChooseDialog : MatWindow
             ? _entries
             : [.. _entries.Where(entry => entry.Title.Contains(text, StringComparison.CurrentCultureIgnoreCase) || entry.Detail.Contains(text, StringComparison.CurrentCultureIgnoreCase))];
         _list.ItemsSource = shown;
-        _list.SelectedIndex = shown.Count > 0 ? 0 : -1;
+        var selected = text.Length == 0 && _selectedKey is not null ? shown.ToList().FindIndex(entry => entry.Key == _selectedKey) : -1;
+        _list.SelectedIndex = selected >= 0 ? selected : shown.Count > 0 ? 0 : -1;
     }
 
     private static Control Row(ChoiceEntry entry)
@@ -120,7 +126,7 @@ internal sealed class ChooseDialog : MatWindow
         tile.Margin = new Thickness(0, 0, 12, 0);
         return new DockPanel
         {
-            Margin = new Thickness(4, 2),
+            Margin = new Thickness(4 + (entry.Depth * 16), 2, 4, 2),
             Children =
             {
                 Ui.Docked(tile, Dock.Left),

@@ -21,6 +21,9 @@ public static partial class MetadataReader
     [GeneratedRegex(@"(?<!\d)((?:19|20)\d{2})[-_.]?(0[1-9]|1[0-2])[-_.]?(0[1-9]|[12]\d|3[01])(?:[ _T-]?(?:at |um )?([01]\d|2[0-3])[-_.:h]?([0-5]\d)[-_.:m]?([0-5]\d)(?:\d{1,3})?)?(?!\d)", RegexOptions.IgnoreCase)]
     private static partial Regex DateInNameRegex();
 
+    [GeneratedRegex(@"^(screenshot|screen shot|bildschirmfoto|capture d.écran|schermafbeelding|captura de pantalla|scr_|screencapture)", RegexOptions.IgnoreCase)]
+    private static partial Regex ScreenshotNameRegex();
+
     [GeneratedRegex(@"([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)([+-]\d+(?:\.\d+)?)?")]
     private static partial Regex Iso6709Regex();
 
@@ -51,6 +54,11 @@ public static partial class MetadataReader
                 result.Orientation = orientation;
             }
 
+            var software = ifd0.GetDescription(ExifDirectoryBase.TagSoftware);
+            if (software is not null && software.Contains("screenshot", StringComparison.OrdinalIgnoreCase))
+            {
+                result.SaysScreenshot = true;
+            }
         }
 
         if (sub is not null)
@@ -87,6 +95,11 @@ public static partial class MetadataReader
                 result.Height = h;
             }
 
+            var comment = sub.GetDescription(ExifDirectoryBase.TagUserComment);
+            if (comment is not null && comment.Contains("screenshot", StringComparison.OrdinalIgnoreCase))
+            {
+                result.SaysScreenshot = true;
+            }
         }
 
         if (result.TakenDate is null && ifd0 is not null && TryDate(ifd0, ExifDirectoryBase.TagDateTime, out var changed))
@@ -116,6 +129,10 @@ public static partial class MetadataReader
         }
 
         result.EmbeddedMarks = EmbeddedMarks(directories);
+        if (directories.OfType<XmpDirectory>().Any(xmp => xmp.GetXmpProperties().Values.Any(value => value.Contains("screenshot", StringComparison.OrdinalIgnoreCase))))
+        {
+            result.SaysScreenshot = true;
+        }
 
         if (format.Kind == MediaKind.Video)
         {
@@ -213,6 +230,9 @@ public static partial class MetadataReader
         var second = match.Groups[6].Success ? int.Parse(match.Groups[6].Value, CultureInfo.InvariantCulture) : 0;
         return new DateTime(year, month, day, hour, minute, second, DateTimeKind.Unspecified);
     }
+
+    /// <summary>A file named like a screenshot of a phone or a computer (<c>Screenshot_20231109-142233.png</c>, <c>Bildschirmfoto 2023-11-09 um 14.22.33.png</c>).</summary>
+    public static bool IsScreenshotName(string fileName) => ScreenshotNameRegex().IsMatch(fileName);
 
     /// <summary>A UTC time in the time zone of this computer: a video stores UTC, the timeline shows the local time.</summary>
     public static DateTime ToLocal(DateTime utc)

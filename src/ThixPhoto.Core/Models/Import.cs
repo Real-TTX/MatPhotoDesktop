@@ -1,5 +1,40 @@
 namespace ThixPhoto.Core.Models;
 
+/// <summary>Where the time of a file of an import comes from – the grouping trusts only the first three.</summary>
+public enum ImportDateSource
+{
+    /// <summary>EXIF or the QuickTime boxes of a video.</summary>
+    Metadata = 0,
+
+    /// <summary>The name of the file (<c>IMG_20231109_142233.jpg</c>).</summary>
+    FileName = 1,
+
+    /// <summary>The date in the name of the folder it lies in (<c>2023.11.09 Hochzeit</c>), at noon.</summary>
+    Folder = 2,
+
+    /// <summary>Only the time the file was written: no date of its own (a scan, a file a messenger made anew).</summary>
+    FileTime = 3,
+}
+
+/// <summary>Why the import put files together into one album (as MatPhoto's import says it).</summary>
+public enum ImportReason
+{
+    /// <summary>Taken close together in time.</summary>
+    Time = 0,
+
+    /// <summary>Close in time, and the photos have a place (the album is named after it).</summary>
+    Place = 1,
+
+    /// <summary>A folder a person named: one album, whatever the dates say.</summary>
+    Folder = 2,
+
+    /// <summary>The screenshots of a month.</summary>
+    Screenshots = 3,
+
+    /// <summary>The files without a date of their own.</summary>
+    NoDate = 4,
+}
+
 /// <summary>A file the import found in the source (a memory card, a folder, a phone).</summary>
 public sealed record ImportItem
 {
@@ -12,23 +47,55 @@ public sealed record ImportItem
 
     public long Size { get; init; }
 
+    /// <summary>The time of the file's <see cref="ImportDateSource"/>: when it was taken, else the time it was written.</summary>
     public DateTime TakenDate { get; init; }
+
+    public ImportDateSource DateSource { get; init; }
 
     public MediaKind Kind { get; init; }
 
     public bool IsRaw { get; init; }
 
-    /// <summary>The library has this photo already (name, size and time taken): left out unless the person picks it.</summary>
-    public bool IsDuplicate { get; init; }
+    /// <summary>A screenshot (its name or what the file says): the screenshots of a month are one album.</summary>
+    public bool IsScreenshot { get; init; }
+
+    public string? CameraModel { get; init; }
+
+    public double? Latitude { get; init; }
+
+    public double? Longitude { get; init; }
+
+    /// <summary>The town nearest to where it was taken (GeoNames), or null.</summary>
+    public string? Place { get; init; }
+
+    /// <summary>The country it was taken in (German), or null.</summary>
+    public string? Country { get; init; }
+
+    /// <summary>The fingerprint of its content (<c>ContentHash</c>); empty when it could not be read.</summary>
+    public string ContentHash { get; init; } = "";
+
+    /// <summary>The photo of the library with the same content (its path in the library), or empty.</summary>
+    public string DuplicateOf { get; init; } = "";
+
+    /// <summary>The file of this import with the same content that comes in (its path in the source), or empty: twice on the card, it comes in once.</summary>
+    public string TwinOf { get; init; } = "";
+
+    /// <summary>Why it could not be read (the import leaves it out), or empty.</summary>
+    public string Error { get; init; } = "";
+
+    /// <summary>The library has this file already: <see cref="DuplicateOf"/> names the photo.</summary>
+    public bool IsDuplicate => DuplicateOf.Length > 0;
 
     /// <summary>Chosen for the import.</summary>
     public bool IsSelected { get; init; } = true;
 }
 
-/// <summary>One album the import suggests: a day (or a folder a person named) with its photos; the person checks the name.</summary>
+/// <summary>One album the import suggests: files close in time and place, a folder a person named, the screenshots of a month or the files without a date.</summary>
 public sealed record ImportGroup
 {
     public string Key { get; init; } = "";
+
+    public ImportReason Reason { get; init; }
 
     /// <summary>The date of the album name.</summary>
     public DateOnly? Date { get; init; }
@@ -36,12 +103,21 @@ public sealed record ImportGroup
     /// <summary>The title of the album name (empty: only the date).</summary>
     public string Title { get; init; } = "";
 
+    /// <summary>The town (or country) most of its photos were taken in, or null.</summary>
+    public string? Place { get; init; }
+
     /// <summary>An album the photos go into that exists already (its path), or empty for a new one.</summary>
     public string ExistingAlbumPath { get; init; } = "";
 
     public IReadOnlyList<ImportItem> Items { get; init; } = [];
 
     public int SelectedCount => Items.Count(item => item.IsSelected);
+
+    /// <summary>The towns (else countries) of its photos, the one with the most photos first – the place line of an album of the review.</summary>
+    public IReadOnlyList<string> Places => [.. Items.Select(item => item.Place ?? item.Country).OfType<string>().GroupBy(place => place).OrderByDescending(group => group.Count()).Select(group => group.Key)];
+
+    /// <summary>How many of its files have a place.</summary>
+    public int LocatedCount => Items.Count(item => item.Place is not null || item.Country is not null);
 }
 
 /// <summary>What the import found and suggests.</summary>
@@ -49,11 +125,25 @@ public sealed record ImportPlan
 {
     public string SourceFolder { get; init; } = "";
 
+    /// <summary>
+    /// Where the new albums go – a place of <c>AlbumService.MoveTargets</c>: "" "Oberste Ebene" (the year folder of an album's date), "/" the top of a
+    /// library with year folders, else a folder (an album) of the library.
+    /// </summary>
+    public string Into { get; init; } = "";
+
     public IReadOnlyList<ImportGroup> Groups { get; init; } = [];
 
-    public int FileCount => Groups.Sum(group => group.Items.Count);
+    /// <summary>The files left out because the library has them already, or because they came twice (the first comes in).</summary>
+    public IReadOnlyList<ImportItem> Duplicates { get; init; } = [];
 
-    public int DuplicateCount => Groups.Sum(group => group.Items.Count(item => item.IsDuplicate));
+    /// <summary>The files that could not be read.</summary>
+    public IReadOnlyList<ImportItem> Unreadable { get; init; } = [];
+
+    /// <summary>Every file found: in the albums, left out as duplicates, unreadable.</summary>
+    public int FileCount => Groups.Sum(group => group.Items.Count) + Duplicates.Count + Unreadable.Count;
+
+    /// <summary>The files the library has already or that came twice (in the albums too when they are not skipped).</summary>
+    public int DuplicateCount => Duplicates.Count + Groups.Sum(group => group.Items.Count(item => item.IsDuplicate || item.TwinOf.Length > 0));
 
     public long SelectedBytes => Groups.Sum(group => group.Items.Where(item => item.IsSelected).Sum(item => item.Size));
 }
@@ -64,8 +154,44 @@ public sealed record WorkProgress(int Done, int Total, string Current)
     public double Fraction => Total == 0 ? 0 : (double)Done / Total;
 }
 
-/// <summary>What an import did (<see cref="DescribedLater"/>: photos the AI describes now in the background).</summary>
-public sealed record ImportResult(int Imported, int Skipped, int Failed, IReadOnlyList<string> Albums, IReadOnlyList<string> Errors, int DescribedLater = 0);
+/// <summary>
+/// What an import did (<see cref="DescribedLater"/>: photos the AI describes now in the background; <see cref="AlreadyThere"/>: files the library turned out
+/// to have already while they were imported – MatPhoto keeps one copy of a file).
+/// </summary>
+public sealed record ImportResult(int Imported, int Skipped, int Failed, IReadOnlyList<string> Albums, IReadOnlyList<string> Errors, int DescribedLater = 0, int AlreadyThere = 0);
+
+/// <summary>
+/// One import of this computer into a library (the history of the import page, kept in this computer's database): when, from where, what came in and where to.
+/// </summary>
+public sealed record ImportRun
+{
+    public long Id { get; init; }
+
+    public Guid LibraryId { get; init; }
+
+    public DateTime Date { get; init; }
+
+    /// <summary>The folder the files came from.</summary>
+    public string Source { get; init; } = "";
+
+    public bool Moved { get; init; }
+
+    public int Imported { get; init; }
+
+    /// <summary>Files not imported: not chosen, or the library had them.</summary>
+    public int Skipped { get; init; }
+
+    public int Failed { get; init; }
+
+    /// <summary>The albums the files went into (paths in the library).</summary>
+    public IReadOnlyList<string> Albums { get; init; } = [];
+
+    /// <summary>The import was stopped before its end.</summary>
+    public bool Cancelled { get; init; }
+}
+
+/// <summary>A file an import put into a library: its path there, and whether the library had it already (MatPhoto answers the photo that has it).</summary>
+public sealed record ImportedFile(string Path, bool AlreadyThere = false);
 
 /// <summary>What an export did.</summary>
 public sealed record ExportResult(int Exported, int Failed, string Folder, IReadOnlyList<string> Errors);
