@@ -194,4 +194,8 @@ public sealed record ImportRun
 public sealed record ImportedFile(string Path, bool AlreadyThere = false);
 
 /// <summary>What an export did.</summary>
-public sealed record ExportResult(int Exported, int Failed, string Folder, IReadOnlyList<string> Errors);
+public sealed record ExportResult(int Exported, int Failed, string Folder, IReadOnlyList<string> Errors)
+{
+    /// <summary>Of <see cref="Exported"/>, the videos.</summary>
+    public int Videos { get; init; }
+}

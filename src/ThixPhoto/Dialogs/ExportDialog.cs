@@ -18,6 +18,8 @@ internal sealed class ExportDialog : MatWindow
     private readonly IReadOnlyList<long> _ids;
     private readonly ComboBox _preset = new() { MinWidth = 300, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
     private readonly TextBox _folder = new();
+    private readonly ComboBox _videos = new() { MinWidth = 300, HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch };
+    private readonly int _videoCount;
     private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap };
     private readonly ProgressBar _progress = new() { Maximum = 1, IsVisible = false };
     private readonly TextBlock _progressText = new() { IsVisible = false };
@@ -44,12 +46,28 @@ internal sealed class ExportDialog : MatWindow
         AutomationProperties.SetName(_preset, "Vorgabe");
         AutomationProperties.SetName(_folder, "Ordner");
 
+        // what the videos become – only when there are any; "Als MP4" only where MatPhoto renders
+        _videoCount = CatalogService.FindMany([.. ids]).Count(photo => photo.Kind == MediaKind.Video);
+        var modes = new List<(VideoExportMode Mode, string Text)> { (VideoExportMode.Original, "Original"), (VideoExportMode.LosslessEdit, "Gekürzt, gedreht und ohne Ton – verlustfrei") };
+        if (LibraryService.Current?.Kind == LibraryKind.MatPhoto)
+        {
+            modes.Add((VideoExportMode.ServerMp4, "Als MP4 (von MatPhoto umgewandelt)"));
+        }
+
+        _videoModes = modes;
+        _videos.ItemsSource = modes.Select(mode => mode.Text).ToList();
+        AutomationProperties.SetName(_videos, "Videos");
         var presets = PresetService.ListExport();
         var settings = SettingsService.Get();
         _preset.ItemsSource = presets.Select(preset => preset.Name).ToList();
         var chosen = presets.ToList().FindIndex(preset => preset.Id == settings.ExportPresetId);
         _preset.SelectedIndex = presets.Count == 0 ? -1 : Math.Max(0, chosen);
-        _preset.SelectionChanged += (_, _) => ShowSummary();
+        _preset.SelectionChanged += (_, _) =>
+        {
+            ShowSummary();
+            _videos.SelectedIndex = Math.Max(0, _videoModes.FindIndex(mode => mode.Mode == (Preset?.VideoMode ?? VideoExportMode.Original)));
+        };
+        _videos.SelectedIndex = Math.Max(0, _videoModes.FindIndex(mode => mode.Mode == (Preset?.VideoMode ?? VideoExportMode.Original)));
         _folder.Text = settings.ExportFolder.Length > 0 ? settings.ExportFolder : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyPictures), "ThixPhoto Export");
 
         var browse = Ui.Button("folder-open", "Durchsuchen …");
@@ -77,7 +95,7 @@ internal sealed class ExportDialog : MatWindow
 
         var folderRow = new DockPanel { Children = { Ui.Docked(browse, Dock.Right), _folder } };
         browse.Margin = new Thickness(8, 0, 0, 0);
-        var heading = new TextBlock { Text = ids.Count == 1 ? "1 Foto exportieren" : $"{Formats.Count(ids.Count)} Fotos exportieren", FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 14) };
+        var heading = new TextBlock { Text = Counted(ids.Count - _videoCount, _videoCount) + " exportieren", FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 14) };
         Content = new StackPanel
         {
             Margin = new Thickness(24, 22),
@@ -88,6 +106,7 @@ internal sealed class ExportDialog : MatWindow
                 _message,
                 _fields.Add("Preset", "Vorgabe", _preset, "Format, Größe, Qualität, Dateinamen und Wasserzeichen – unter Vorgaben › Export anpassen."),
                 _fields.Add("Folder", "Ordner", folderRow),
+                VideoField(),
                 _summary,
                 _progress,
                 _progressText,
@@ -101,6 +120,34 @@ internal sealed class ExportDialog : MatWindow
             _running?.Cancel();
             Current = Current == this ? null : Current;
         };
+    }
+
+    private readonly List<(VideoExportMode Mode, string Text)> _videoModes;
+
+    /// <summary>"3 Fotos, 2 Videos" (only what there is).</summary>
+    internal static string Counted(int photos, int videos)
+    {
+        var parts = new List<string>();
+        if (photos > 0 || videos == 0)
+        {
+            parts.Add(photos == 1 ? "1 Foto" : $"{Formats.Count(photos)} Fotos");
+        }
+
+        if (videos > 0)
+        {
+            parts.Add(videos == 1 ? "1 Video" : $"{Formats.Count(videos)} Videos");
+        }
+
+        return string.Join(", ", parts);
+    }
+
+    internal ComboBox VideoModes => _videos;
+
+    private Control VideoField()
+    {
+        var field = _fields.Add("Videos", "Videos", _videos, "Ein MP4 von MatPhoto schneidet genau aufs Bild; die verlustfreie Kopie beginnt beim Schlüsselbild vor dem Anfang.");
+        field.IsVisible = _videoCount > 0;
+        return field;
     }
 
     /// <summary>The dialog shown now (tests).</summary>
@@ -153,8 +200,9 @@ internal sealed class ExportDialog : MatWindow
                 _progress.Value = work.Fraction;
                 _progressText.Text = work.Current.Length > 0 ? $"{work.Done + 1} von {work.Total}: {work.Current}" : "Fertig";
             });
-            var result = await ExportService.ExportAsync(_ids, preset, (_folder.Text ?? "").Trim(), progress, _running.Token);
-            var text = result.Exported == 1 ? "1 Foto exportiert" : $"{Formats.Count(result.Exported)} Fotos exportiert";
+            var mode = _videos.SelectedIndex >= 0 && _videos.SelectedIndex < _videoModes.Count ? _videoModes[_videos.SelectedIndex].Mode : preset.VideoMode;
+            var result = await ExportService.ExportAsync(_ids, preset, (_folder.Text ?? "").Trim(), progress, _running.Token, mode);
+            var text = Counted(result.Exported - result.Videos, result.Videos) + " exportiert";
             if (result.Failed > 0)
             {
                 _message.Show($"{text}, {result.Failed} nicht: {string.Join(" · ", result.Errors.Take(3))}", InfoSeverity.Warning);

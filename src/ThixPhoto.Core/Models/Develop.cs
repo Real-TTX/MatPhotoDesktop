@@ -393,6 +393,19 @@ public enum ExportFormat
     WebP = 2,
 }
 
+/// <summary>What a video becomes in an export.</summary>
+public enum VideoExportMode
+{
+    /// <summary>The file as it is.</summary>
+    Original = 0,
+
+    /// <summary>Its edit kept losslessly: from the keyframe at the start, turned in the header, without the sound when removed.</summary>
+    LosslessEdit = 1,
+
+    /// <summary>A frame-exact MP4 MatPhoto renders (MatPhoto libraries).</summary>
+    ServerMp4 = 2,
+}
+
 /// <summary>An export preset: format, size, quality and the names of the files (Exportieren, the ThixCloud).</summary>
 public sealed record ExportPreset
 {
@@ -416,6 +429,9 @@ public sealed record ExportPreset
 
     /// <summary>A text in the lower right corner (empty: none).</summary>
     public string Watermark { get; init; } = "";
+
+    /// <summary>What the videos of an export become (an older client that does not know it: the original).</summary>
+    public VideoExportMode VideoMode { get; init; }
 
     public DateTimeOffset CreateDate { get; init; }
 

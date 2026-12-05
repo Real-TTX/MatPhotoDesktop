@@ -145,6 +145,8 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
 
     public bool CanEditVideos => false;
 
+    public Task<string?> RenderVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken) => Task.FromResult<string?>(null);
+
     public Task<VideoEditWritten> WriteVideoEditAsync(CatalogStore store, PhotoRecord photo, VideoEditChange change, CancellationToken cancellationToken) =>
         throw new BusinessException("Zum Bearbeiten von Videos braucht MatPhoto ein Update.");
 

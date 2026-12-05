@@ -65,6 +65,23 @@ internal sealed unsafe class MediaReader : IDisposable
 
     public VideoFacts Facts { get; private set; } = new();
 
+    /// <summary>The demuxer (the lossless copy reads its packets itself).</summary>
+    internal AVFormatContext* Format => _format;
+
+    /// <summary>The picture's stream (−1: none).</summary>
+    internal int VideoIndex => _videoIndex;
+
+    /// <summary>The time of a packet in ms (second 0 = the first frame shown).</summary>
+    internal double PacketMs(AVPacket* packet)
+    {
+        var stream = _format->streams[packet->stream_index];
+        var pts = packet->pts != ffmpeg.AV_NOPTS_VALUE ? packet->pts : packet->dts;
+        return pts == ffmpeg.AV_NOPTS_VALUE ? double.NaN : ToMs(pts, stream->time_base);
+    }
+
+    /// <summary>A time in ms (second 0 = the first frame shown) in a stream's time base, the format's start included.</summary>
+    internal long ToStream(double ms, AVRational timeBase) => (long)Math.Round(ms / 1000 / ffmpeg.av_q2d(timeBase)) + StartIn(timeBase);
+
     public bool HasVideo => _video is not null;
 
     public bool HasAudio => _audioCodec is not null;
@@ -154,7 +171,13 @@ internal sealed unsafe class MediaReader : IDisposable
         var index = _videoIndex >= 0 ? _videoIndex : _audioIndex;
         var stream = _format->streams[index];
         var target = (long)Math.Floor(Math.Max(0, ms) / 1000 / ffmpeg.av_q2d(stream->time_base)) + StartIn(stream->time_base);
-        var result = ffmpeg.av_seek_frame(_format, index, target, ffmpeg.AVSEEK_FLAG_BACKWARD);
+
+        // to the start: the first byte where the file can (a transport stream's timestamp seek lands behind its first keyframe), else by time
+        var result = ms <= 0 ? ffmpeg.av_seek_frame(_format, -1, 0, ffmpeg.AVSEEK_FLAG_BYTE) : -1;
+        if (result < 0)
+        {
+            result = ffmpeg.av_seek_frame(_format, index, target, ffmpeg.AVSEEK_FLAG_BACKWARD);
+        }
         if (result < 0)
         {
             result = ffmpeg.av_seek_frame(_format, index, target, ffmpeg.AVSEEK_FLAG_BACKWARD | ffmpeg.AVSEEK_FLAG_ANY);

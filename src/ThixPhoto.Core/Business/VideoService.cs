@@ -196,6 +196,149 @@ public static class VideoService
         ? "Das Original bleibt unverändert. MatPhoto speichert die Änderungen."
         : $"Das Original bleibt unverändert. Die Änderungen stehen in {video.FileName}.xmp.";
 
+    /// <summary>
+    /// A video into an export folder as <paramref name="name"/> + its extension: the original as it is, its edit kept losslessly (nothing edited: the original),
+    /// or MatPhoto's frame-exact MP4 (MatPhoto libraries).
+    /// </summary>
+    internal static async Task<string> ExportAsync(PhotoRecord video, VideoExportMode mode, string folder, string name, CancellationToken cancellationToken)
+    {
+        var session = LibraryService.RequireSession();
+        if (mode == VideoExportMode.ServerMp4)
+        {
+            if (await session.Source.RenderVideoAsync(video, null, cancellationToken) is not { } rendered)
+            {
+                throw new BusinessException("Als MP4 umwandeln kann nur MatPhoto – hier wird das Original exportiert.");
+            }
+
+            var mp4 = Sources.FolderSource.UniquePath(Path.Combine(folder, name + ".mp4"));
+            File.Copy(rendered, mp4);
+            return mp4;
+        }
+
+        var original = await session.Source.GetOriginalAsync(video, cancellationToken);
+        var edited = !video.VideoEdit.IsDefault || video.VideoRotation != 0 || video.VideoFlip;
+        if (mode == VideoExportMode.Original || !edited)
+        {
+            var target = Sources.FolderSource.UniquePath(Path.Combine(folder, name + Path.GetExtension(video.FileName)));
+            await Task.Run(() => File.Copy(original, target), cancellationToken);
+            return target;
+        }
+
+        var copy = Sources.FolderSource.UniquePath(Path.Combine(folder, name + VideoRemux.OutputExtension(video.FileName)));
+        await CopyLosslessAsync(video, original, copy, cancellationToken);
+        return copy;
+    }
+
+    /// <summary>The lossless copy of a video with its edit into <paramref name="target"/> (a thread of its own; a failed copy leaves no file).</summary>
+    private static async Task<VideoCut> CopyLosslessAsync(PhotoRecord video, string original, string target, CancellationToken cancellationToken)
+    {
+        var edit = video.VideoEdit;
+        var duration = video.DurationMs ?? 0;
+        try
+        {
+            return await VideoWork.RunAsync(() => VideoInput.FromFile(original),
+                input => VideoRemux.Write(input, target, edit, video.VideoRotation, video.VideoFlip, duration), TimeSpan.FromMinutes(30), cancellationToken);
+        }
+        catch
+        {
+            try
+            {
+                File.Delete(target);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                // the half copy stays
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>
+    /// "Kopie speichern": the video with its edit as a lossless copy beside the original in its album (<c>CLIP0001 (bearbeitet).3gp</c>) – a new video of the
+    /// library with the marks of the original but its flag. Answers the copy and where it really starts (the keyframe at or before the range's start: the page
+    /// says so when that is not the start).
+    /// </summary>
+    public static async Task<(PhotoRecord Copy, VideoCut Cut)> SaveCopyAsync(long id, CancellationToken cancellationToken = default)
+    {
+        var session = LibraryService.RequireSession();
+        session.EnsureWritable();
+        var video = session.Store.Find(id) is { Kind: MediaKind.Video } found ? found : throw new BusinessException("Dieses Video gibt es nicht mehr.");
+        var original = await session.Source.GetOriginalAsync(video, cancellationToken);
+        var folder = Path.Combine(Path.GetTempPath(), "thixphoto-copy", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var file = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(video.FileName)} (bearbeitet){VideoRemux.OutputExtension(video.FileName)}");
+            var cut = await CopyLosslessAsync(video, original, file, cancellationToken);
+            File.SetLastWriteTimeUtc(file, File.GetLastWriteTimeUtc(original));
+            var copy = await ImportBesideAsync(session, file, video, cancellationToken);
+            return (copy, cut);
+        }
+        finally
+        {
+            DeleteQuietly(folder);
+        }
+    }
+
+    /// <summary>
+    /// "Standbild speichern": the frame at <paramref name="atMs"/> as a JPEG (quality 92) at the video's size, turned and mirrored as it is shown, into the
+    /// album as a new photo (<c>CLIP0001 (Standbild 00-12).jpg</c>) with the video's date plus the time and its place, and the marks of the video but its flag.
+    /// </summary>
+    public static async Task<PhotoRecord> SaveFrameAsync(long id, int atMs, CancellationToken cancellationToken = default)
+    {
+        var session = LibraryService.RequireSession();
+        session.EnsureWritable();
+        VideoSupport.EnsureAvailable();
+        var video = session.Store.Find(id) is { Kind: MediaKind.Video } found ? found : throw new BusinessException("Dieses Video gibt es nicht mehr.");
+        var original = await session.Source.GetOriginalAsync(video, cancellationToken);
+        var jpeg = await VideoWork.RunAsync(() => VideoInput.FromFile(original), input =>
+        {
+            using var frame = VideoFrames.Read(input, atMs, 0);
+            using var turned = DevelopEngine.ApplyGeometry(frame, DevelopSettings.Default with { Rotation = video.VideoRotation, FlipHorizontal = video.VideoFlip });
+            return ImageEncoder.Jpeg(turned, 92);
+        }, TimeSpan.FromMinutes(2), cancellationToken);
+        var taken = video.TakenDate.AddMilliseconds(atMs);
+        jpeg = Imaging.StillMetadata.WithDateAndPlace(jpeg, taken, video.Latitude, video.Longitude);
+        var seconds = Math.Max(0, atMs / 1000);
+        var at = seconds >= 3600 ? $"{seconds / 3600}-{seconds / 60 % 60:00}-{seconds % 60:00}" : $"{seconds / 60:00}-{seconds % 60:00}";
+        var folder = Path.Combine(Path.GetTempPath(), "thixphoto-still", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var file = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(video.FileName)} (Standbild {at}).jpg");
+            await File.WriteAllBytesAsync(file, jpeg, cancellationToken);
+            File.SetLastWriteTime(file, taken);
+            return await ImportBesideAsync(session, file, video, cancellationToken);
+        }
+        finally
+        {
+            DeleteQuietly(folder);
+        }
+    }
+
+    /// <summary>A file made from a video into the video's album (a name taken: <c>(2)</c>), with the video's marks but its flag.</summary>
+    private static async Task<PhotoRecord> ImportBesideAsync(LibrarySession session, string file, PhotoRecord video, CancellationToken cancellationToken)
+    {
+        var path = (await session.Source.ImportFileAsync(session.Store, file, video.AlbumPath, move: true, keepDuplicate: true, cancellationToken)).Path;
+        LibraryService.RaiseChanged();
+        var made = session.Store.FindByPath(path) ?? throw new BusinessException("Die Datei ist gespeichert, aber noch nicht im Verzeichnis – lies die Bibliothek neu ein.");
+        await CatalogService.ChangeMarksAsync([made.Id], _ => video.Marks with { Flag = PhotoFlag.None, Faces = [] }, cancellationToken);
+        return session.Store.Find(made.Id) ?? made;
+    }
+
+    private static void DeleteQuietly(string folder)
+    {
+        try
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // the system cleans its temporary folder
+        }
+    }
+
     /// <summary>An edit a library takes (amendment 2): a range of at least 100 ms, no time below 0.</summary>
     public static void EnsureValid(VideoEdit edit)
     {

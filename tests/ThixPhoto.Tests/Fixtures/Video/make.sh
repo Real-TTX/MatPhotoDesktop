@@ -49,6 +49,8 @@ $F -f lavfi -i testsrc2=s=160x90:r=25:d=1 -f lavfi -i "sine=f=440:sample_rate=48
 $F -f lavfi -i testsrc2=s=160x90:r=25:d=1 -f lavfi -i "sine=f=660:sample_rate=48000:d=1" -map 0:v -map 1:a -c:v libx264 -preset veryfast -crf 34 -pix_fmt yuv420p -c:a ac3 -ac 2 -b:a 64k -output_ts_offset 1 -f mpegts b.ts
 cat a.ts b.ts > ac3-layout-change.mts
 rm a.ts b.ts
+# 15 H.264 + AAC MOV with a date and a place (QuickTime metadata) and a keyframe every 12 frames (the lossless copy keeps them)
+$F -f lavfi -i testsrc2=s=320x180:r=25:d=2 -f lavfi -i "sine=f=440:sample_rate=48000:d=2" -c:v libx264 -preset veryfast -crf 32 -pix_fmt yuv420p -g 12 -keyint_min 12 -sc_threshold 0 -c:a aac -b:a 32k -ac 1 -metadata creation_time=2007-05-01T12:34:56Z -metadata location=+52.5200+013.4050/ -movflags +faststart h264-meta.mov
 chmod 644 *
 sha256sum $(ls | grep -v make.sh | grep -v SHA256SUMS | grep -v probe.txt) > SHA256SUMS
 for f in *.3gp *.avi *.mov *.mp4 *.wmv *.mts *.webm; do

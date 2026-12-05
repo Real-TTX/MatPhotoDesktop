@@ -79,7 +79,10 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     properties – the table MatPhoto has too –, the writing with at most three decimals, a round trip, marks and developments keeping them byte for
     byte, element forms and several descriptions, a photo ignoring them, Adobe's sidecar of a Live Photo staying the photo's, an edit into sidecar +
     journal + index and a second computer, only what the view changed going onto what the library has, a range under 0.1 s refused, a sidecar that
-    cannot be read never written over, schema 6 → 7 reading the sidecars of videos again), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`: frames in order by the
+    cannot be read never written over, schema 6 → 7 reading the sidecars of videos again), the lossless copy and the export of videos
+    (`VideoExportTests`: a 3GP stays a 3GP from its keyframe, the sound removed, the turn in the header (also on a file's own turn), an AVI and an MTS
+    (→ MKV, its only keyframe found by going back), WMV/mirror/a turned AVI refused, "Kopie speichern" keeping date, place and marks but the flag,
+    "Standbild speichern" at the time of its frame, an export of originals and lossless copies – a folder library has no MatPhoto MP4), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`: frames in order by the
     sound's clock, the range and its end, the loop, frame steps also with VFR, a seek while playing and a keyframe seek while dragging, fifty openings and
     stops, a stop from its own event, a stop while a read hangs, no sound device, sound only, OpenAL through its `null` driver – `ALSOFT_DRIVERS=null`);
     `VideoSyncReport` only with `THIXPHOTO_VIDEO_SYNC=<folder>` and alone (OpenAL's `wave` driver records what is played; the report compares the
@@ -218,7 +221,10 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        four BGRA frames the view gives back; IAudioOutput: OpenAlAudioOutput (OpenAL Soft by NativeLibrary from VideoSupport's
                        folder, ONE device for the app, four buffers of 100 ms, ALC_EXT_disconnect → the wall clock; every AL call under the device's
                        lock, an output of an earlier opening of the device (OpenAl.Generation) calls nothing) and NullAudioOutput (plays by
-                       a clock: tests, no device); FakeVideoPlayer for the UI tests and the snapshots)
+                       a clock: tests, no device); FakeVideoPlayer for the UI tests and the snapshots),
+                       VideoRemux (the lossless copy: streams copied from the keyframe at or before the start – a file without an index is searched
+                       back 5 s at a time –, the sound left out, the turn as the display matrix (MP4/MOV/3GP; av_display_rotation_set turns
+                       clockwise), the metadata kept (a phone's com.apple keys as keys); MTS → MKV; WMV, a mirror or a turned AVI/MKV refused)
   Faces/               FaceEngine (the port of MatPhoto's: YuNet 640 × 640 + five points, the face onto the ArcFace template 112 × 112, SFace
                        128 numbers of length 1; Skia pixels; IFaceAnalyzer; ONNX Runtime 1.32 has no osx-x64 library: IsAvailable false
                        there), FaceGrouping (MatPhoto's rule: the person of the most alike face ≥ 0.42, else 3 faces ≥ 0.47 make a person without
@@ -304,7 +310,10 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        for the photo first, so "Entwicklung kopieren" and the photo view never start from a reading the server replaced;
                        GetToCopyAsync for the copy: a BusinessException while MatPhoto is offline or answers `developRead` false; ReadAsync for
                        the photo view: DevelopReading with a Doubt when the library cannot confirm it – the index stands in, no preset of it),
-                       VideoService (SaveEditAsync – one after the other per library, EnsureValid: a range of at least 0.1 s –, EditBlockedReason,
+                       VideoService (ExportAsync per ExportPreset.VideoMode – Original, LosslessEdit, ServerMp4 (IPhotoSource.RenderVideoAsync);
+                       SaveCopyAsync "Kopie speichern" (CLIP0001 (bearbeitet).3gp beside it, the real keyframe start back), SaveFrameAsync
+                       "Standbild speichern" (a JPEG of the frame shown, turned, with the video's date + the time and place: Imaging/StillMetadata);
+                       SaveEditAsync – one after the other per library, EnsureValid: a range of at least 0.1 s –, EditBlockedReason,
                        EditFooter; PosterAsync for the tiles; CreatePlayerAsync – the player reading where the library has the video, in the
                        crash guard while it opens; StripAsync – the seek strip, kept in libraries/<id>/strips; SystemPlayerFileAsync; Retry;
                        PlayerFactory/AvailableForTests for the UI tests and the snapshots), ThumbnailService.TrimThumbnails (after a scan: this computer's thumbnail cache loses what no photo shows any more; the
@@ -356,7 +365,7 @@ src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, t
                        device: a note; a sound without a picture: "Nur Ton"; VideoPage.Edit: the edit shown at once – the player's range, the
                        view's turn, the sound –, saved 600 ms after the last change or when a handle is let go, one save after the other and never
                        onto the next video, undo/redo, another computer's change taken while nothing waits; Rückgängig, Wiederholen, turn, Spiegeln,
-                       Als Titelbild (T), the save chip and "Bearbeiten" (E) in its bar; I/O/T, Strg+← →, Strg+Z/Y). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to
+                       Als Titelbild (T), Standbild speichern, Kopie speichern (the note names the real keyframe start), the save chip and "Bearbeiten" (E) in its bar; I/O/T, Strg+← →, Strg+Z/Y). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to
                        its library id and to a version that changes in the same step as the photo – develops, marks and answers of the assistant
                        compare it; its saves run one at a time, each from what was written last, and what one brings back counts only for its
                        photo; a switch of the library through the window takes the view away, choosing the open one changes nothing; cropping is modal and keeps frame and
@@ -367,7 +376,7 @@ src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, t
                        taken when nothing waits to be saved and the view changed nothing, or it is what the view shows);
                        DevelopForTests/DevelopFullForTests: a develop that waits or fails in the UI tests;
                        PhotosPage.ReadDevelopForTests: the read of "Entwicklung kopieren", which a paste waits for);
-                       Dialogs/ (ChooseDialog, ExportDialog, ConfirmDialog, FolderPicker), Tray/, Setup/, SelfTest, Snapshot
+                       Dialogs/ (ChooseDialog, ExportDialog ("Videos": Original / verlustfrei / Als MP4 von MatPhoto, shown when videos are chosen), ConfirmDialog, FolderPicker), Tray/, Setup/, SelfTest, Snapshot
 tests/                 ThixPhoto.Tests, ThixPhoto.UiTests
 docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what MatPhoto provides), images/ (snapshots)
 ```

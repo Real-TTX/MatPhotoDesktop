@@ -96,6 +96,9 @@ public sealed record VideoEditChange(VideoEdit Edit, int Rotation, bool Flip, Vi
         Flip != FromFlip ? Flip : flip);
 }
 
+/// <summary>Where a lossless copy really starts (the keyframe at or before the range's start) and ends, in ms of the original.</summary>
+public sealed record VideoCut(int StartMs, int EndMs);
+
 /// <summary>What the library has after a video edit was written.</summary>
 public sealed record VideoEditWritten(PhotoMarks Marks, DevelopSettings Develop, VideoEdit Edit, long SidecarModified);
 

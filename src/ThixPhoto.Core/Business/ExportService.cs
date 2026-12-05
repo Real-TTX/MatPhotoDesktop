@@ -12,8 +12,9 @@ namespace ThixPhoto.Core.Business;
 /// </summary>
 public static class ExportService
 {
+    /// <param name="videoMode">What the videos become (null: the preset's <see cref="ExportPreset.VideoMode"/>).</param>
     public static async Task<ExportResult> ExportAsync(IReadOnlyCollection<long> ids, ExportPreset preset, string folder, IProgress<WorkProgress>? progress = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, VideoExportMode? videoMode = null)
     {
         var session = LibraryService.RequireSession();
         if (!Path.IsPathFullyQualified(folder))
@@ -30,19 +31,36 @@ public static class ExportService
             throw new BusinessException($"In den Ordner „{folder}“ kann nicht geschrieben werden.", "Folder");
         }
 
-        var photos = session.Store.FindMany(ids).Where(photo => photo.Kind == MediaKind.Photo).OrderBy(photo => photo.TakenDate).ToList();
+        var photos = session.Store.FindMany(ids).OrderBy(photo => photo.TakenDate).ToList();
         if (photos.Count == 0)
         {
-            throw new BusinessException("Wähle Fotos für den Export (Videos werden nicht exportiert).");
+            throw new BusinessException("Wähle Fotos oder Videos für den Export.");
         }
 
         var errors = new List<string>();
         var exported = 0;
+        var videos = 0;
         for (var index = 0; index < photos.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var photo = photos[index];
             progress?.Report(new WorkProgress(index, photos.Count, photo.FileName));
+            if (photo.Kind == MediaKind.Video)
+            {
+                try
+                {
+                    await VideoService.ExportAsync(photo, videoMode ?? preset.VideoMode, folder, FileNameOf(preset, photo, index + 1, photos.Count), cancellationToken);
+                    exported++;
+                    videos++;
+                }
+                catch (Exception ex) when (ex is BusinessException or IOException or UnauthorizedAccessException or Platform.StorageException or Video.VideoDecodeException)
+                {
+                    errors.Add($"{photo.FileName}: {ex.Message}");
+                }
+
+                continue;
+            }
+
             try
             {
                 var original = await session.Source.GetOriginalAsync(photo, cancellationToken);
@@ -61,7 +79,7 @@ public static class ExportService
 
         progress?.Report(new WorkProgress(photos.Count, photos.Count, ""));
         SettingsService.Remember(settings => settings with { ExportFolder = folder, ExportPresetId = preset.Id });
-        return new ExportResult(exported, errors.Count, folder, errors);
+        return new ExportResult(exported, errors.Count, folder, errors) { Videos = videos };
     }
 
     /// <summary>
@@ -165,7 +183,7 @@ public static class ExportService
     }
 
     /// <summary>Puts an EXIF segment (APP1) right after the start of a JPEG.</summary>
-    private static byte[]? InsertExif(byte[] jpeg, byte[]? exif)
+    internal static byte[]? InsertExif(byte[] jpeg, byte[]? exif)
     {
         if (exif is null || exif.Length == 0 || exif.Length > 65000 || jpeg.Length < 4 || jpeg[0] != 0xFF || jpeg[1] != 0xD8)
         {

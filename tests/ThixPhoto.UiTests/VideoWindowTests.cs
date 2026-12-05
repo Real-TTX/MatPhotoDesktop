@@ -357,6 +357,37 @@ public sealed class VideoWindowTests : IDisposable
         await real.Ended;
     }
 
+    [VideoFact]
+    public async Task With_the_engine_a_still_and_a_copy_go_into_the_album()
+    {
+        await _data.OpenSamplesAsync(withVideo: true);
+        var clock = new ManualClock();
+        VideoService.PlayerFactory = photo =>
+        {
+            var file = Path.Combine(_data.Folder, "Familienfotos", photo.Path.Replace('/', Path.DirectorySeparatorChar));
+            return new FfmpegVideoPlayer(() => Core.Video.VideoInput.FromFile(file), photo.VideoEdit, clock, () => new NullAudioOutput(clock, hasDevice: true));
+        };
+        var window = await TestData.WindowAsync();
+        await TestData.UntilAsync(() => window.PhotosPage.Grid.Photos.Count == 18, "17 photos and the video in the grid");
+        var video = window.PhotosPage.Grid.Photos.Single(item => item.Kind == MediaKind.Video);
+        window.ShowDevelop(video.Id, window.PhotosPage.Grid.Photos);
+        var page = await VideoPageAsync(window, video);
+        page.Player!.Seek(1200);
+        await TestData.UntilAsync(() => page.Player.PositionMs >= 1133, "the frame of 1.2 s");
+
+        page.StillButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await page.Saving;
+        page.CopyButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        await page.Saving;
+
+        var album = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Album, AlbumPath = SamplePhotos.VideoAlbum }).Items;
+        Assert.Contains(album, item => item.FileName == "CLIP0001 (Standbild 00-01).jpg" && item.Kind == MediaKind.Photo);
+        Assert.Contains(album, item => item.FileName == "CLIP0001 (bearbeitet).3gp" && item.Kind == MediaKind.Video);
+        Assert.Equal("Kopie „CLIP0001 (bearbeitet).3gp“ gespeichert.", page.Note);
+        Assert.Equal("1 Foto, 2 Videos", Dialogs.ExportDialog.Counted(1, 2));
+        Assert.Equal("3 Fotos", Dialogs.ExportDialog.Counted(3, 0));
+    }
+
     /// <summary>The samples with the sample video (its facts in the index as the engine would read them) and a window; the players are fakes.</summary>
     private async Task<(MainWindow Window, PhotoRecord Video)> OpenAsync(string? failure = null, VideoFacts? facts = null, bool noAudioDevice = false)
     {

@@ -27,6 +27,15 @@ public sealed partial class VideoPage
     private readonly Button _turnRight = IconButton(Ui.TurnIcon(right: true, 18), $"Nach rechts drehen ({Ui.CommandKey.Name}+→)");
     private readonly ToggleButton _mirror = new() { Content = new MatIcon { Icon = "columns", Size = 18 }, Padding = new Thickness(8, 6), MinHeight = 34 };
     private readonly Button _posterButton = IconButton(new MatIcon { Icon = "image", Size = 18 }, "Als Titelbild (T)");
+    private readonly Button _stillButton = IconButton(new MatIcon { Icon = "save", Size = 18 }, "Standbild speichern");
+    private readonly Button _copyButton = IconButton(new MatIcon { Icon = "save-as", Size = 18 }, "Kopie speichern");
+
+    /// <summary>The last "Standbild speichern" or "Kopie speichern" (tests wait for it).</summary>
+    internal Task Saving { get; private set; } = Task.CompletedTask;
+
+    internal Button StillButton => _stillButton;
+
+    internal Button CopyButton => _copyButton;
     private readonly Border _saveChip = new() { Padding = new Thickness(10, 5), CornerRadius = new CornerRadius(14), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _saveText = new() { FontSize = MatTokens.Type.FsSm };
     private readonly Border _side = new() { Width = 320, BorderThickness = new Thickness(1, 0, 0, 0) };
@@ -82,6 +91,10 @@ public sealed partial class VideoPage
             }
         };
         _posterButton.Click += (_, _) => PosterHere();
+        _stillButton.Click += (_, _) => Saving = SaveStillAsync();
+        _copyButton.Click += (_, _) => Saving = SaveCopyAsync();
+        ToolTip.SetTip(_stillButton, "Das Bild, das gerade zu sehen ist, als Foto ins Album legen");
+        ToolTip.SetTip(_copyButton, "Das Video gekürzt, gedreht und ohne Ton als neue Datei ins Album legen – verlustfrei, ab dem Schlüsselbild vor dem Anfang");
         _panelToggle.IsChecked = _isPanelOpen;
         _panelToggle.IsCheckedChanged += (_, _) => ShowPanel(_panelToggle.IsChecked == true);
         ToolTip.SetTip(_panelToggle, "Kürzen, Drehen, Ton und Titelbild zeigen oder ausblenden (E)");
@@ -113,7 +126,7 @@ public sealed partial class VideoPage
             Orientation = Orientation.Horizontal,
             Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _undo, _redo, Separator(), _turnLeft, _turnRight, _mirror, _posterButton, Separator(), _saveChip, new Border { Width = 4 }, _panelToggle },
+            Children = { _undo, _redo, Separator(), _turnLeft, _turnRight, _mirror, _posterButton, _stillButton, _copyButton, Separator(), _saveChip, new Border { Width = 4 }, _panelToggle },
         };
     }
 
@@ -133,6 +146,7 @@ public sealed partial class VideoPage
         _panel.Lock(canWrite ? VideoService.EditBlockedReason() : "Diese Bibliothek kann hier nicht geändert werden.");
         _undo.IsEnabled = _redo.IsEnabled = false;
         _turnLeft.IsEnabled = _turnRight.IsEnabled = _mirror.IsEnabled = _posterButton.IsEnabled = canWrite && VideoService.EditBlockedReason() is null;
+        _stillButton.IsEnabled = _copyButton.IsEnabled = canWrite;
         ShowEdit();
     }
 
@@ -340,6 +354,50 @@ public sealed partial class VideoPage
             ShowEdit();
         }
     });
+
+    /// <summary>"Standbild speichern": the frame shown into the album as a photo.</summary>
+    private async Task SaveStillAsync()
+    {
+        if (_video is not { } video || _controller.Player is not { } player || !IsOwnLibrary)
+        {
+            return;
+        }
+
+        try
+        {
+            var still = await VideoService.SaveFrameAsync(video.Id, player.PositionMs);
+            ShowNote($"Standbild „{still.FileName}“ gespeichert.");
+        }
+        catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException
+                                              or Core.Video.VideoDecodeException)
+        {
+            ShowNote($"Das Standbild konnte nicht gespeichert werden: {exception.Message}");
+        }
+    }
+
+    /// <summary>"Kopie speichern": the edit as a lossless copy beside the video; the note says where it really starts when a keyframe moved it.</summary>
+    private async Task SaveCopyAsync()
+    {
+        if (_video is not { } video || !IsOwnLibrary)
+        {
+            return;
+        }
+
+        try
+        {
+            await FlushAsync();
+            var (copy, cut) = await VideoService.SaveCopyAsync(video.Id);
+            var (start, _) = _edit.Range(_controller.Player?.Facts?.DurationMs ?? video.DurationMs ?? 0);
+            ShowNote(cut.StartMs < start - 1
+                ? $"Kopie gespeichert. Sie beginnt beim Schlüsselbild bei {Formats.VideoTimeExact(cut.StartMs)} – genau schneiden kann ThixPhoto noch nicht."
+                : $"Kopie „{copy.FileName}“ gespeichert.");
+        }
+        catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException
+                                              or Core.Video.VideoDecodeException)
+        {
+            ShowNote($"Die Kopie konnte nicht gespeichert werden: {exception.Message}");
+        }
+    }
 
     private static Control Separator()
     {

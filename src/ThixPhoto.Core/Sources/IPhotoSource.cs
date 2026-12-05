@@ -53,6 +53,12 @@ internal interface IPhotoSource : IDisposable
     /// <summary>The library's videos get their posters made on this computer (a folder library); MatPhoto renders its own, like its photos' pictures.</summary>
     bool MakesVideoPosters { get; }
 
+    /// <summary>
+    /// A frame-exact MP4 of the video with its edit, rendered by the server (MatPhoto's <c>render</c>), downloaded to a file of this computer; null when the library
+    /// cannot render (a folder library).
+    /// </summary>
+    Task<string?> RenderVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken);
+
     /// <summary>The library takes video edits (a MatPhoto older than the video API does not).</summary>
     bool CanEditVideos { get; }
 
