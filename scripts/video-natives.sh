@@ -61,6 +61,6 @@ done
 # A package of this version restored before (perhaps with other RIDs) would win over the new one: NuGet keeps it by version.
 packages=${NUGET_PACKAGES:-$HOME/.nuget/packages}
 rm -rf "$packages/thix.videonatives/$version"
-rm -f "$feed"/thix.videonatives.*.nupkg
+rm -f "$feed"/*.nupkg
 dotnet pack "$root/natives/Thix.VideoNatives.csproj" -c Release -p:PackageVersion="$version" -o "$feed" --nologo -v:q
 ls -la "$feed"
