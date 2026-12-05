@@ -44,8 +44,70 @@ public sealed class VideoFormatTests : IDisposable
     [InlineData("99999999999999999999999999999999", null)]
     [InlineData("0x10", null)]
     [InlineData("1 2", null)]
+    [InlineData("00001.5", 1500)]
+    [InlineData("000001.5", null)]
+    [InlineData("99999", null)]
+    [InlineData("86399.9995", 86_400_000)]
+    [InlineData("0.0005", 1)]
+    [InlineData("0.000499999", 0)]
+    [InlineData("1.123456789", 1123)]
+    [InlineData("1.1234567891", null)]
+    [InlineData("7922816251426433759354395033.5", null)]
+    [InlineData("79228162514264337593543950336", null)]
+    [InlineData("1.5\n", 1500)]
+    [InlineData("1.5\n2", null)]
+    [InlineData("１.5", null)]
     public void The_numbers_of_the_video_properties_are_read_strictly(string? text, int? milliseconds) =>
         Assert.Equal(milliseconds, XmpSidecar.ParseSeconds(text));
+
+    [Fact]
+    public void A_long_text_counts_as_absent_without_throwing()
+    {
+        Assert.Null(XmpSidecar.ParseSeconds(new string('9', 100_000)));
+        Assert.Null(XmpSidecar.ParseSeconds("1." + new string('0', 100_000)));
+        Assert.Null(XmpSidecar.ParseSeconds(new string(' ', 1000) + "1.5x"));
+    }
+
+    [Fact]
+    public void Garbage_in_the_sidecar_of_a_photo_or_a_video_never_makes_the_read_throw()
+    {
+        var folder = Directory.CreateDirectory(Path.Combine(_data.Folder, "garbage")).FullName;
+        var garbage = new[] { "NaN", "Infinity", "-Infinity", "1e400", "-1e400", "79228162514264337593543950336", "abc", "", "1,5", new string('9', 5000) };
+        foreach (var (value, index) in garbage.Select((value, index) => (value, index)))
+        {
+            foreach (var name in new[] { $"IMG_{index}.JPG", $"MVI_{index}.MOV" })
+            {
+                var media = Path.Combine(folder, name);
+                File.WriteAllBytes(media, []);
+                var escaped = System.Security.SecurityElement.Escape(value);
+                File.WriteAllText(LibraryLayout.SidecarOf(media), $"""
+                    <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
+                    <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
+                      xmlns:thixphoto="https://thixphoto.de/ns/1.0/" xmlns:mwg-rs="http://www.metadataworkinggroup.com/schemas/regions/"
+                      xmlns:stArea="http://ns.adobe.com/xmp/sType/Area#"
+                      xmp:Rating="{escaped}" crs:Exposure2012="{escaped}" crs:Contrast2012="{escaped}" thixphoto:Rotation="{escaped}"
+                      thixphoto:CropLeft="{escaped}" thixphoto:Angle="{escaped}" thixphoto:TrimStart="{escaped}" thixphoto:TrimEnd="{escaped}"
+                      thixphoto:PosterTime="{escaped}" thixphoto:Mute="{escaped}">
+                      <mwg-rs:Regions rdf:parseType="Resource"><mwg-rs:RegionList><rdf:Bag><rdf:li rdf:parseType="Resource">
+                        <mwg-rs:Type>Face</mwg-rs:Type><mwg-rs:Name>Lena</mwg-rs:Name>
+                        <mwg-rs:Area stArea:x="{escaped}" stArea:y="0.5" stArea:w="{escaped}" stArea:h="0.2" stArea:unit="normalized"/>
+                      </rdf:li></rdf:Bag></mwg-rs:RegionList></mwg-rs:Regions>
+                    </rdf:Description></rdf:RDF></x:xmpmeta>
+                    """);
+
+                var read = XmpSidecar.Read(media, out var status);
+
+                Assert.Equal(SidecarStatus.Read, status);
+                Assert.NotNull(read);
+                Assert.InRange(read.Marks.Rating, 0, 5);
+                Assert.True(double.IsFinite(read.Develop.Exposure) && double.IsFinite(read.Develop.Contrast) && double.IsFinite(read.Develop.Angle)
+                    && double.IsFinite(read.Develop.CropLeft), value);
+                Assert.InRange(read.Develop.Rotation, 0, 3);
+                Assert.All(read.Marks.Faces, face => Assert.True(double.IsFinite(face.X) && double.IsFinite(face.Width), value));
+                Assert.True(read.Video.IsDefault, value);
+            }
+        }
+    }
 
     [Theory]
     [InlineData(1200, "1.2")]

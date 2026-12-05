@@ -197,7 +197,8 @@ public static class XmpSidecar
     {
         var descriptions = Descriptions(document).ToList();
         var ratingText = Simple(descriptions, Xmp + "Rating");
-        var rating = double.TryParse(ratingText, NumberStyles.Float, CultureInfo.InvariantCulture, out var stars) ? (int)Math.Round(stars) : 0;
+        var rating = double.TryParse(ratingText, NumberStyles.Float, CultureInfo.InvariantCulture, out var stars) && double.IsFinite(stars)
+            ? (int)Math.Round(Math.Clamp(stars, -1, 5)) : 0;
         var flag = Simple(descriptions, Thix + "Flag") switch
         {
             "pick" => PhotoFlag.Pick,
@@ -427,19 +428,16 @@ public static class XmpSidecar
     }
 
     /// <summary>
-    /// The strict number of the video properties (both apps, one table test): the trimmed text must be digits with at most one point and digits after it
-    /// (<c>^[0-9]+(.[0-9]+)?$</c>), rounded to the millisecond; anything else – a sign, an exponent, NaN, a comma, nothing – and more than 24 h count as
-    /// absent (null).
+    /// The strict number of the video properties – ONE rule in both apps, one table test (VideoFormatTests; MatPhoto has the same table): the trimmed text
+    /// must match <c>^[0-9]{1,5}(\.[0-9]{1,9})?$</c> (leading zeros count as digits), rounded half away from zero to the millisecond; anything else – a sign,
+    /// an exponent, NaN, a comma, nothing, more digits – and more than 86,400,000 ms count as absent (null). It never throws: five digits and nine decimals
+    /// stay far inside a decimal.
     /// </summary>
     public static int? ParseSeconds(string? text)
     {
         var value = text?.Trim();
-        if (string.IsNullOrEmpty(value) || !System.Text.RegularExpressions.Regex.IsMatch(value, "^[0-9]+(\\.[0-9]+)?$"))
-        {
-            return null;
-        }
-
-        if (!decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds))
+        if (string.IsNullOrEmpty(value) || !SecondsPattern.IsMatch(value)
+            || !decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds))
         {
             return null;
         }
@@ -447,6 +445,10 @@ public static class XmpSidecar
         var milliseconds = Math.Round(seconds * 1000, MidpointRounding.AwayFromZero);
         return milliseconds > MaxVideoMs ? null : (int)milliseconds;
     }
+
+    /// <summary>The text of a time of the video properties (after trimming; <c>\z</c>: no line break may follow, as in a JavaScript <c>$</c>).</summary>
+    private static readonly System.Text.RegularExpressions.Regex SecondsPattern = new("^[0-9]{1,5}(\\.[0-9]{1,9})?\\z",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 
     /// <summary>Milliseconds as the video properties write them: seconds with at most three decimals, trailing zeros dropped (<c>1.2</c>, <c>45</c>, <c>0.033</c>).</summary>
     public static string FormatSeconds(int milliseconds) => (Math.Max(0, milliseconds) / 1000m).ToString("0.###", CultureInfo.InvariantCulture);
@@ -507,7 +509,8 @@ public static class XmpSidecar
                 continue;
             }
 
-            double? Number(XName name) => double.TryParse(Value(area, name), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
+            double? Number(XName name) =>
+                double.TryParse(Value(area, name), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) && double.IsFinite(value) ? value : null;
             if (Number(StArea + "x") is not { } cx || Number(StArea + "y") is not { } cy || Number(StArea + "w") is not { } w || Number(StArea + "h") is not { } h
                 || w <= 0 || h <= 0)
             {
@@ -669,8 +672,10 @@ public static class XmpSidecar
         return null;
     }
 
+    /// <summary>A number of a property – null for anything else, also NaN and infinity (a garbage value never reaches the development).</summary>
     private static double? Number(IEnumerable<XElement> descriptions, XName name) =>
-        Simple(descriptions, name) is { } text && double.TryParse(text.TrimStart('+'), NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ? value : null;
+        Simple(descriptions, name) is { } text && double.TryParse(text.TrimStart('+'), NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+            && double.IsFinite(value) ? value : null;
 
     /// <summary>The items of an array property (Bag, Seq, Alt), or a simple value as one item.</summary>
     private static List<string> Array(IEnumerable<XElement> descriptions, XName name)

@@ -167,8 +167,10 @@ denselben Ausschnitt, dasselbe Titelbild und dieselbe Drehung.
 - Ein Ende hinter dem Schluss gilt als Schluss (der Wert bleibt stehen). Ist der Ausschnitt kürzer als 0,1 s, gelten Anfang und Ende nicht.
 - Das Titelbild gilt nur innerhalb des Ausschnitts; sonst – und ohne Titelbild – ist es das Bild 1 s nach dem Anfang, bei einem
   Ausschnitt von höchstens 2 s das Bild am Anfang.
-- Zahlen werden streng gelesen: nur Ziffern, höchstens ein Punkt mit Ziffern danach (`1.2`, `45`, `0.033`), auf die Millisekunde gerundet;
-  ein Vorzeichen, ein Exponent, ein Komma, `NaN` oder mehr als 24 Stunden gelten als nicht da. Geschrieben werden höchstens drei
+- Zahlen werden streng gelesen, in beiden Programmen nach derselben Regel: der Text ohne Leerraum davor und danach muss
+  `^[0-9]{1,5}(\.[0-9]{1,9})?$` sein (`1.2`, `45`, `0.033`; führende Nullen zählen als Ziffern), gerundet wird auf die Millisekunde,
+  ab der halben weg von null; alles andere – ein Vorzeichen, ein Exponent, ein Komma, `NaN`, mehr Ziffern – und mehr als 86.400.000 ms
+  gelten als nicht da (ohne Fehler: ein unsinniger Wert macht die Datei nie unlesbar). Geschrieben werden höchstens drei
   Nachkommastellen ohne Nullen am Ende. Die vier Eigenschaften werden als Attribut und als Element jeder `rdf:Description` gelesen; wer sie
   schreibt oder entfernt, tut es in jeder Form.
 - Fotos haben diese Eigenschaften nicht (ein Foto, das sie hat, übergeht sie). Andere Entwicklungswerte an einem Video bleiben in der

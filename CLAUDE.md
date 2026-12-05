@@ -76,7 +76,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     video not "bearbeitet", a poster of this computer's cache surviving the trimming and a second computer using the shared one without reading the
     video, a broken file and a voice memo, a video that crashed ThixPhoto twice, thirty videos that hang never taking a photo's slot and giving their
     own back, an index set back to schema 5 by an older ThixPhoto), the video format (`VideoFormatTests`: the strict number of the four video
-    properties – the table MatPhoto has too –, the writing with at most three decimals, a round trip, marks and developments keeping them byte for
+    properties (one shared rule: five digits, nine decimals at most – the table MatPhoto has too, with the overflow and the long text), garbage in any value of a photo's or video's sidecar never making the read throw, the writing with at most three decimals, a round trip, marks and developments keeping them byte for
     byte, element forms and several descriptions, a photo ignoring them, Adobe's sidecar of a Live Photo staying the photo's, an edit into sidecar +
     journal + index and a second computer, only what the view changed going onto what the library has, a range under 0.1 s refused, a sidecar that
     cannot be read never written over, schema 6 → 7 reading the sidecars of videos again), the lossless copy and the export of videos
