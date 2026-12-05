@@ -50,6 +50,13 @@ public static unsafe class VideoRemux
             var other => throw new BusinessException($"In {other} speichert ThixPhoto keine Kopie."),
         };
 
+        // a build without the 3GP writer (FFmpeg calls it "tgp" in configure): the QuickTime writer takes the same streams (H.263, AMR) – the copy keeps
+        // its .3gp name and plays everywhere a 3GP does
+        if (muxer == "3gp" && ffmpeg.av_guess_format("3gp", null, null) is null)
+        {
+            muxer = "mov";
+        }
+
         using var reader = new MediaReader(input, withAudio: false, threads: 1);
         var source = reader.Format;
         var facts = reader.Facts;

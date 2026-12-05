@@ -31,9 +31,11 @@
   -->
   <PropertyGroup>
     <VideoNativesFeed>$(MSBuildThisFileDirectory)natives/feed/</VideoNativesFeed>
-    <VideoNativesVersion Condition="'$(VideoNativesVersion)' == ''">9.1.0.0</VideoNativesVersion>
-    <HasVideoNatives Condition="Exists('$(VideoNativesFeed)thix.videonatives.$(VideoNativesVersion).nupkg')">true</HasVideoNatives>
-    <RestoreAdditionalProjectSources Condition="'$(HasVideoNatives)' == 'true'">$(VideoNativesFeed)</RestoreAdditionalProjectSources>
+    <!-- the "version" of natives/video-natives.json: the release video-natives-n9.1-2 -->
+    <VideoNativesVersion Condition="'$(VideoNativesVersion)' == ''">9.1.0.2</VideoNativesVersion>
+    <!-- the name dotnet pack writes (the package id as it is, capitalised); a file system that minds the case would miss the lower-case name -->
+    <HasVideoNatives Condition="Exists('$(VideoNativesFeed)Thix.VideoNatives.$(VideoNativesVersion).nupkg')">true</HasVideoNatives>
+    <RestoreAdditionalProjectSources Condition="Exists('$(VideoNativesFeed)')">$(VideoNativesFeed)</RestoreAdditionalProjectSources>
   </PropertyGroup>
 
   <!--
