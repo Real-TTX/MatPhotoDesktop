@@ -27,18 +27,29 @@ public static class ThumbnailService
     /// </summary>
     private const string PreviewRevision = "p3";
 
-    /// <summary>How many thumbnails and previews are made at once (before <see cref="Gate"/>: static fields start in the order they are written).</summary>
-    internal static int SlotCount { get; } = Math.Clamp(Environment.ProcessorCount - 2, 2, 6);
+    /// <summary>How many thumbnails and previews of photos are made at once (before <see cref="Gate"/>: static fields start in the order they are written).</summary>
+    private static readonly int PhotoSlots = Math.Clamp(Environment.ProcessorCount - 2, 2, 6);
 
-    private static readonly SemaphoreSlim Gate = new(SlotCount);
+    private static readonly SemaphoreSlim Gate = new(PhotoSlots);
+
+    /// <summary>
+    /// The posters of videos are made one at a time in the background (FFmpeg is heavy, a share slow), apart from the photos' slots, so videos never starve the
+    /// photos' thumbnails; the poster of the video being opened has a slot of its own and never waits behind the grid's tiles.
+    /// </summary>
+    private static readonly SemaphoreSlim VideoGate = new(1);
+
+    private static readonly SemaphoreSlim VideoPreviewGate = new(1);
+
+    /// <summary>Every slot of the thumbnails, previews and posters.</summary>
+    internal static int SlotCount => PhotoSlots + 2;
 
     /// <summary>The slots free now: all of them while nothing is being made (the UI tests wait for it before a library closes, and check that none was lost).</summary>
-    internal static int FreeSlots => Gate.CurrentCount;
+    internal static int FreeSlots => Gate.CurrentCount + VideoGate.CurrentCount + VideoPreviewGate.CurrentCount;
     private static readonly Lock BaseGate = new();
     private static readonly LinkedList<(string Key, SKBitmap Bitmap)> Bases = new();
     private static (string Key, SKBitmap Bitmap)? _full;
 
-    /// <summary>The thumbnail of a photo as JPEG (null: a video of a folder library, or a file that cannot be read).</summary>
+    /// <summary>The thumbnail of a photo as JPEG (null: a video without a poster – no engine, broken, no picture –, or a file that cannot be read).</summary>
     public static async Task<byte[]?> GetThumbnailAsync(PhotoRecord photo, CancellationToken cancellationToken = default) =>
         (await GetThumbnailPictureAsync(photo, cancellationToken))?.Jpeg;
 
@@ -158,7 +169,57 @@ public static class ThumbnailService
 
         // the slot is taken, used and given back on the thread pool, never through the caller's thread: a continuation posted to a UI dispatcher that has ended
         // meanwhile (the end of a UI test) never runs, its finally neither, and the slot was gone for good – with every slot gone, every later preview waited forever
+        if (photo.Kind == MediaKind.Video && session.Source.MakesVideoPosters)
+        {
+            // before the photos' gate: a video waits for its own slot without holding one of theirs
+            return await Task.Run(() => MakePosterAsync(session, photo, edge, shared, cache, key, cancellationToken), cancellationToken);
+        }
+
         return await Task.Run(() => MakeAsync(session, photo, edge, shared, cache, key, cancellationToken), cancellationToken);
+    }
+
+    /// <summary>The poster of a video of a folder library made (or read from the cache once its slot is free), on the thread pool.</summary>
+    private static async Task<PhotoPicture?> MakePosterAsync(LibrarySession session, PhotoRecord photo, int edge, bool shared, string cache, string key,
+        CancellationToken cancellationToken)
+    {
+        if (!VideoService.IsAvailable)
+        {
+            return null;
+        }
+
+        var gate = shared ? VideoGate : VideoPreviewGate;
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            if (ThumbnailCache.Read(cache, key) is { } made)
+            {
+                return new PhotoPicture(made, IsStandIn: false);
+            }
+
+            // the index may know newer facts than the record of the grid (a failure of another tile)
+            var known = session.Store.Find(photo.Id) is { } fresh && fresh.Size == photo.Size && fresh.Modified == photo.Modified ? fresh : photo;
+            if (await VideoService.PosterAsync(session, known, edge, cancellationToken) is not { } bytes)
+            {
+                return null;
+            }
+
+            ThumbnailCache.Write(cache, key, bytes);
+            if (!shared)
+            {
+                TrimPreviews(cache);
+            }
+
+            return new PhotoPicture(bytes, IsStandIn: false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or Video.VideoDecodeException or LibraryClosedException)
+        {
+            Log.Warning($"Poster of {photo.Path}: {ex.Message}");
+            return null;
+        }
+        finally
+        {
+            gate.Release();
+        }
     }
 
     /// <summary>The thumbnail or preview made (or read from the cache once a slot is free), with one of the slots of <see cref="Gate"/> (on the thread pool).</summary>
@@ -203,7 +264,7 @@ public static class ThumbnailService
 
             return new PhotoPicture(bytes, IsStandIn: false);
         }
-        catch (Exception ex) when (ex is ImageDecodeException or IOException or UnauthorizedAccessException or Platform.StorageException)
+        catch (Exception ex) when (ex is ImageDecodeException or IOException or UnauthorizedAccessException or Platform.StorageException or Video.VideoDecodeException)
         {
             Log.Warning($"Thumbnail of {photo.Path}: {ex.Message}");
             return null;
@@ -257,8 +318,18 @@ public static class ThumbnailService
     /// The key of a photo's picture in the cache: per development (a preview of a RAW or a developed photo also per the engine's preview revision) and – the
     /// pictures of a server – per the version of the server's pictures: it renders a photo anew when its engine changed, whatever this ThixPhoto's stamp says.
     /// </summary>
-    private static string KeyOf(PhotoRecord photo, int edge, bool shared)
+    internal static string KeyOf(PhotoRecord photo, int edge, bool shared)
     {
+        if (photo.Kind == MediaKind.Video && photo.PictureVersion == 0)
+        {
+            // the poster of a video of a folder library: per its turn, mirror, range and poster as stored – never per the sound or its length, so a second
+            // computer finds the poster of the shared cache without reading the video (vp1: the revision of the poster's rendering)
+            var edit = photo.VideoEdit;
+            var poster = string.Join('|', "vp1", ((photo.VideoRotation % 4) + 4) % 4, photo.VideoFlip ? 1 : 0, edit.TrimStartMs, edit.TrimEndMs?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "",
+                edit.PosterTimeMs?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "");
+            return ThumbnailCache.Key(photo.Path, photo.Size, photo.Modified, poster, edge);
+        }
+
         var stamp = shared || (photo.EditStamp.Length == 0 && !photo.IsRaw) ? photo.EditStamp : photo.EditStamp + "|" + PreviewRevision;
         if (photo.PictureVersion != 0)
         {

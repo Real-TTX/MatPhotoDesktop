@@ -137,6 +137,38 @@ public sealed record PhotoRecord
     /// </summary>
     public string? ContentHash { get; init; }
 
+    /// <summary>
+    /// What the video engine read from a video (null: a photo, or a video not read yet – its poster tile reads it). Kept per file: a file that changed forgets it.
+    /// </summary>
+    public VideoFacts? Video { get; init; }
+
+    /// <summary>The length of a video when it is known (<see cref="Video"/>, or the server's for MatPhoto).</summary>
+    public int? DurationMs { get; init; }
+
+    /// <summary>What a person set on a video (range, poster, sound); <see cref="VideoEdit.Empty"/> for a photo.</summary>
+    public VideoEdit VideoEdit { get; init; } = VideoEdit.Empty;
+
+    /// <summary>The person's turn of a video in quarter turns clockwise (its development's <see cref="DevelopSettings.Rotation"/>): what its poster shows.</summary>
+    public int VideoRotation { get; init; }
+
+    /// <summary>The person's mirror of a video (<see cref="DevelopSettings.FlipHorizontal"/>).</summary>
+    public bool VideoFlip { get; init; }
+
+    /// <summary>The length a video shows (its range, §2.3 of the video format); null when not known.</summary>
+    public int? ShownDurationMs
+    {
+        get
+        {
+            if (DurationMs is not { } duration || duration <= 0)
+            {
+                return null;
+            }
+
+            var (start, end) = VideoEdit.Range(duration);
+            return end - start;
+        }
+    }
+
     /// <summary>The camera in words: the model, with the make in front when the model does not name it (<c>Canon EOS R6</c>, <c>NIKON Z 6</c>).</summary>
     public string Camera
     {

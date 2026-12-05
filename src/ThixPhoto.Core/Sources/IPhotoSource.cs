@@ -1,6 +1,7 @@
 using ThixPhoto.Core.Files;
 using ThixPhoto.Core.Infrastructure;
 using ThixPhoto.Core.Models;
+using ThixPhoto.Core.Video;
 
 namespace ThixPhoto.Core.Sources;
 
@@ -48,6 +49,15 @@ internal interface IPhotoSource : IDisposable
 
     /// <summary>A file of the photo on this computer that can be decoded: the file itself, or a download of the original (MatPhoto).</summary>
     Task<string> GetOriginalAsync(PhotoRecord photo, CancellationToken cancellationToken);
+
+    /// <summary>The library's videos get their posters made on this computer (a folder library); MatPhoto renders its own, like its photos' pictures.</summary>
+    bool MakesVideoPosters { get; }
+
+    /// <summary>
+    /// Where the video engine reads a video from: a function that opens it on the thread that reads it (engine rule 1). A folder library: the file itself,
+    /// read without blocking a move. MatPhoto: for now its original downloaded as for a photo (later: by range requests above 64 MB).
+    /// </summary>
+    Task<Func<VideoInput>> OpenVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken);
 
     /// <summary>
     /// A rendered picture the server has (MatPhoto: its thumbnail or preview); null when the source has none and the photo is decoded here. It may be the

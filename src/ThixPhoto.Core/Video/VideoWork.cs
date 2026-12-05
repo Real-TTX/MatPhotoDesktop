@@ -77,6 +77,6 @@ public static class VideoWork
         Interlocked.Increment(ref _abandoned);
         _ = work.ContinueWith(_ => Interlocked.Decrement(ref _abandoned), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
         cancellationToken.ThrowIfCancellationRequested();
-        throw new VideoDecodeException("the video did not answer in time");
+        throw new VideoDecodeException("the video did not answer in time", isStopped: true);
     }
 }

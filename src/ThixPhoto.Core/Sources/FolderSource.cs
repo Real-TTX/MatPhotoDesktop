@@ -5,6 +5,7 @@ using ThixPhoto.Core.Imaging;
 using ThixPhoto.Core.Infrastructure;
 using ThixPhoto.Core.Models;
 using ThixPhoto.Core.Platform;
+using ThixPhoto.Core.Video;
 
 namespace ThixPhoto.Core.Sources;
 
@@ -548,6 +549,14 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         Task.FromResult(LibraryLayout.ToLocal(RootOrThrow, photo.Path));
 
     public Task<ServerPicture?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken) => Task.FromResult<ServerPicture?>(null);
+
+    public bool MakesVideoPosters => true;
+
+    public Task<Func<VideoInput>> OpenVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
+    {
+        var path = LibraryLayout.ToLocal(RootOrThrow, photo.Path);
+        return Task.FromResult<Func<VideoInput>>(() => VideoInput.FromFile(path));
+    }
 
     public Task<SidecarContent> ReadMarksAsync(PhotoRecord photo, CancellationToken cancellationToken) => Task.Run(() =>
         ReadSidecar(LibraryLayout.ToLocal(RootOrThrow, photo.Path), photo.FileName) ?? new SidecarContent(photo.Marks, DevelopSettings.Default), cancellationToken);

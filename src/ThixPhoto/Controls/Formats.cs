@@ -63,6 +63,20 @@ public static class Formats
             : $"{(int)duration.TotalHours} Std. {duration.Minutes} Min.";
     }
 
+    /// <summary>A time of a video as players write it: "0:12", "12:05", from an hour "1:02:05" (whole seconds, a length under a second is "0:01").</summary>
+    public static string VideoTime(int milliseconds, bool isLength = false)
+    {
+        var seconds = isLength ? Math.Max(milliseconds > 0 ? 1 : 0, (int)Math.Round(milliseconds / 1000.0)) : Math.Max(0, milliseconds / 1000);
+        return seconds >= 3600 ? $"{seconds / 3600}:{seconds / 60 % 60:00}:{seconds % 60:00}" : $"{seconds / 60}:{seconds % 60:00}";
+    }
+
+    /// <summary>A time of a video to the millisecond: "0:01,200", from an hour "1:00:01,200".</summary>
+    public static string VideoTimeExact(int milliseconds)
+    {
+        var value = Math.Max(0, milliseconds);
+        return $"{VideoTime(value)},{value % 1000:000}";
+    }
+
     /// <summary>"noch 2 Min." / "noch 40 s" / "wird berechnet …".</summary>
     public static string Remaining(TimeSpan? remaining) => remaining is { } left
         ? left.TotalSeconds < 60 ? $"noch {Math.Max(1, Math.Round(left.TotalSeconds)):0} s" : left.TotalMinutes < 60 ? $"noch {Math.Ceiling(left.TotalMinutes):0} Min." : $"noch {(int)left.TotalHours} Std. {left.Minutes} Min."

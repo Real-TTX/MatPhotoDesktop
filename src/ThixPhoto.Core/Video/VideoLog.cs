@@ -19,6 +19,15 @@ internal static unsafe class VideoLog
     /// <summary>The lines written so far (tests).</summary>
     internal static int Written { get; private set; }
 
+    /// <summary>A new minute of lines (tests).</summary>
+    internal static void ResetLimitForTests()
+    {
+        lock (Gate)
+        {
+            _lines = 0;
+        }
+    }
+
     public static void Attach()
     {
         if (_callback is not null)

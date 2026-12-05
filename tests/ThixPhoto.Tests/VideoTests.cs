@@ -146,6 +146,7 @@ public sealed class VideoTests : IDisposable
     [VideoFact]
     public void A_broken_or_empty_file_fails_with_a_reason_and_FFmpeg_says_why_in_the_log()
     {
+        VideoLog.ResetLimitForTests();
         var written = VideoLog.Written;
         foreach (var file in new[] { "truncated.mov", "empty.mp4" })
         {

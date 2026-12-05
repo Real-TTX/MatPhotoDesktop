@@ -64,6 +64,36 @@ public static unsafe class VideoFrames
     }
 
     /// <summary>
+    /// The facts of a video and its poster in one read: the frame at <paramref name="posterMs"/> (given the facts – the poster rule needs the length), upright,
+    /// at most <paramref name="maxEdge"/> pixels. The picture is null for a video without a picture (a voice memo).
+    /// </summary>
+    public static (SKBitmap? Picture, VideoFacts Facts) Poster(VideoInput input, Func<VideoFacts, int> posterMs, int maxEdge)
+    {
+        VideoSupport.EnsureAvailable();
+        using var reader = new MediaReader(input, withAudio: false, threads: BackgroundThreads);
+        if (!reader.HasVideo)
+        {
+            return (null, reader.Facts);
+        }
+
+        using var scaler = new FrameScaler();
+        var frame = FrameAt(reader, posterMs(reader.Facts), exact: true);
+        if (frame is null)
+        {
+            throw new VideoDecodeException($"{input.Name}: no frame");
+        }
+
+        try
+        {
+            return (Picture(reader.Facts, frame, scaler, maxEdge), reader.Facts);
+        }
+        finally
+        {
+            MediaReader.Free(frame);
+        }
+    }
+
+    /// <summary>
     /// <paramref name="count"/> frames spread over <paramref name="durationMs"/> (each the middle of its slice), <paramref name="height"/> pixels high, in one sheet
     /// of ten columns – exact frames up to <see cref="ExactStripMs"/>, the keyframes near them beyond.
     /// </summary>

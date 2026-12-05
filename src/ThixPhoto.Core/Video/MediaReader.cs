@@ -220,7 +220,7 @@ internal sealed unsafe class MediaReader : IDisposable
 
         if (_input.IsStopped)
         {
-            throw new VideoDecodeException($"{_input.Name}: reading was stopped ({what})");
+            throw new VideoDecodeException($"{_input.Name}: reading was stopped ({what})", isStopped: true);
         }
 
         throw new VideoDecodeException($"{_input.Name}: {what}: {(_input.ReadError is { } read ? read.Message : ErrorText(result))}");

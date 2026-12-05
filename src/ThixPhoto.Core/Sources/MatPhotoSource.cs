@@ -5,6 +5,7 @@ using ThixPhoto.Core.Files;
 using ThixPhoto.Core.Infrastructure;
 using ThixPhoto.Core.Models;
 using ThixPhoto.Core.Platform;
+using ThixPhoto.Core.Video;
 
 namespace ThixPhoto.Core.Sources;
 
@@ -138,6 +139,15 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         }
 
         return path;
+    }
+
+    public bool MakesVideoPosters => false;
+
+    public async Task<Func<VideoInput>> OpenVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
+    {
+        // as today: the original downloaded, then played here (the stream above 64 MB comes with the MatPhoto-library work)
+        var path = await GetOriginalAsync(photo, cancellationToken);
+        return () => VideoInput.FromFile(path);
     }
 
     public async Task<ServerPicture?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken) =>

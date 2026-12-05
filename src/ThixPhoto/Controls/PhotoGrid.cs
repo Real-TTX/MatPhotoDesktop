@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using MatDesktop;
+using ThixPhoto.Core.Business;
 using ThixPhoto.Core.Models;
 
 namespace ThixPhoto.Controls;
@@ -402,6 +403,8 @@ public sealed class PhotoTile : Border
     private readonly TextBlock _stars = new() { FontSize = 12, IsVisible = false };
     private readonly Border _label = new() { Width = 10, Height = 10, CornerRadius = new CornerRadius(5), IsVisible = false };
     private readonly TextBlock _raw = new() { Text = "RAW", FontSize = 10, FontWeight = FontWeight.SemiBold, IsVisible = false };
+    private readonly TextBlock _duration = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
+    private readonly Border _durationBadge = new() { Padding = new Thickness(6, 1, 7, 1), CornerRadius = new CornerRadius(8), IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)) };
     private CancellationTokenSource? _loading;
 
     public PhotoTile(PhotoRecord photo, double size)
@@ -427,6 +430,15 @@ public sealed class PhotoTile : Border
         top.Children.Add(Ui.Docked(_edited, Dock.Left));
         var bottom = new DockPanel { Margin = new Thickness(8, 4), VerticalAlignment = VerticalAlignment.Bottom };
         bottom.Children.Add(Ui.Docked(_raw, Dock.Right));
+
+        // a video: its length where "RAW" goes (a video is never RAW) – on the picture, so white on a shade of black
+        _durationBadge.Child = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 3,
+            Children = { new MatIcon { Icon = "play", Size = 10, IsFilled = true, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center }, _duration },
+        };
+        bottom.Children.Add(Ui.Docked(_durationBadge, Dock.Right));
         bottom.Children.Add(Ui.Docked(_label, Dock.Left));
         _label.Margin = new Thickness(0, 0, 6, 0);
         bottom.Children.Add(_stars);
@@ -487,7 +499,12 @@ public sealed class PhotoTile : Border
         _label.Background = LabelColors.Brush(marks.Label);
         _edited.IsVisible = Photo.IsEdited;
         _raw.IsVisible = Photo.IsRaw;
-        _video.IsVisible = Photo.Kind == MediaKind.Video;
+        var isVideo = Photo.Kind == MediaKind.Video;
+        _video.IsVisible = isVideo && _image.Source is null;
+        _durationBadge.IsVisible = isVideo;
+        _duration.Text = Photo.ShownDurationMs is { } length ? Formats.VideoTime(length, isLength: true) : "";
+        _duration.IsVisible = _duration.Text.Length > 0;
+        AutomationProperties.SetName(_durationBadge, _duration.Text.Length > 0 ? $"Video, {_duration.Text}" : "Video");
         _image.Opacity = marks.Flag == PhotoFlag.Reject ? 0.4 : 1;
         AutomationProperties.SetName(this, Photo.FileName);
         ToolTip.SetTip(this, $"{Photo.FileName}\n{Photo.TakenDate.ToString("dd.MM.yyyy HH:mm", Formats.German)}");
@@ -510,6 +527,13 @@ public sealed class PhotoTile : Border
             if (!loading.IsCancellationRequested && ReferenceEquals(photo, Photo))
             {
                 _image.Source = bitmap;
+                _video.IsVisible = Photo.Kind == MediaKind.Video && bitmap is null;
+                if (Photo.Kind == MediaKind.Video && Photo.DurationMs is null && CatalogService.Find(Photo.Id) is { DurationMs: not null } read && read.Path == Photo.Path)
+                {
+                    // the poster's read brought the length into the index: the badge comes with the tile
+                    Photo = read;
+                    Show();
+                }
             }
         }
         catch (OperationCanceledException)

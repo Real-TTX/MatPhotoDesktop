@@ -4,7 +4,11 @@ using FFmpeg.AutoGen;
 namespace ThixPhoto.Core.Video;
 
 /// <summary>A video the engine cannot read (broken, cut off, unknown codec) or a read that was stopped (deadline, cancel).</summary>
-public sealed class VideoDecodeException(string message) : Exception(message);
+public sealed class VideoDecodeException(string message, bool isStopped = false) : Exception(message)
+{
+    /// <summary>The read was stopped (deadline, cancel, a watchdog): it says nothing about the file.</summary>
+    public bool IsStopped { get; } = isStopped;
+}
 
 /// <summary>
 /// Where the engine reads a video from: a file (opened by .NET with <see cref="FileShare.ReadWrite"/> | <see cref="FileShare.Delete"/>, so a video shown or

@@ -71,7 +71,11 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     `THIXPHOTO_REQUIRE_VIDEO=1`, which CI sets – the version/licence, the probe of every fixture (length, display size with SAR then the file's
     rotation, codecs, start time), exact seeks, VFR times, second 0 of a WMV and an MTS, bwdif, colours by matrix and range, the strip, the sound,
     broken and empty files, umlauts, a file moved and deleted while it is open, the GC and the callbacks, the watchdog over a read that hangs, the crash
-    guard; the reading rules of `VideoEdit` without the engine). The **shared video fixtures** are in `tests/ThixPhoto.Tests/Fixtures/Video` with
+    guard; the reading rules of `VideoEdit` without the engine), videos in a folder library (`VideoLibraryTests`: the poster tile and the facts with it,
+    a phone's SAR, the turn of the sidecar, the poster key (turn, mirror, range, poster – never the sound or the length), Lightroom's values on a
+    video not "bearbeitet", a poster of this computer's cache surviving the trimming and a second computer using the shared one without reading the
+    video, a broken file and a voice memo, a video that crashed ThixPhoto twice, thirty videos that hang never taking a photo's slot and giving their
+    own back, an index set back to schema 5 by an older ThixPhoto). The **shared video fixtures** are in `tests/ThixPhoto.Tests/Fixtures/Video` with
     `SHA256SUMS` (synthetic, made by its `make.sh` in a throwaway `linuxserver/ffmpeg` container on ve-docker-2 – never Docker Desktop here;
     MatPhoto copies the same bytes; never commit real videos). No internet, no accounts.
   - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
@@ -225,7 +229,11 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        from MatPhoto's `contentHash`, forgotten by the upsert when size or time changed; CatalogStore.Faces: Photo.Faces = the
                        regions of the sidecar, Face (box, features, person, Confirmed, Ignored, Grouped, InFile), Person (a name or none),
                        FaceRejection (a person of this computer or a name of the sidecar), FaceLook (the file looked at, the regions applied);
-                       ApplyRegions: a region on the face it overlaps by 30 %, else a face of its own; schema 5 reads every sidecar again),
+                       ApplyRegions: a region on the face it overlaps by 30 %, else a face of its own; schema 5 reads every sidecar again; schema 6:
+                       VideoFacts (+ the size and time of the file read: facts of a changed file count as none), DurationMs, VideoEdit (the edit
+                       with the turn and mirror its poster shows); every writer takes the stamp from StampOf – a video's is its edit's, never
+                       the crs: values Lightroom left on it; the columns are added by pragma_table_info, so an index an older ThixPhoto set back
+                       to 5 opens again),
                        GeoPlaces (towns offline), AppPaths, AppInfo, SettingsStore,
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
   Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
@@ -260,7 +268,11 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        GetToCopyAsync for the copy: a BusinessException while MatPhoto is offline or answers `developRead` false; ReadAsync for
                        the photo view: DevelopReading with a Doubt when the library cannot confirm it – the index stands in, no preset of it),
                        ThumbnailService.TrimThumbnails (after a scan: this computer's thumbnail cache loses what no photo shows any more; the
-                       library's own cache on a share is never trimmed; its slots for making thumbnails and previews (SlotCount, FreeSlots) are taken and given back
+                       library's own cache on a share is never trimmed; the poster of a video of a folder library (VideoService.PosterAsync: the
+                       frame of the poster rule, the turn and mirror of the development, the facts into the index; a broken file is kept as
+                       failed until it changes, one that crashed ThixPhoto twice or the engine missing gives no poster) is made before the
+                       photos' gate behind a slot of its own – one for the grid, one for the page's poster –, keyed by KeyOf: `vp1|turn|mirror|
+                       TrimStart|TrimEnd|PosterTime` as stored, so a second computer finds it without reading the video; its slots for making thumbnails and previews (SlotCount, FreeSlots) are taken and given back
                        on the thread pool (MakeAsync in Task.Run), never through the caller's thread – a continuation posted to a UI dispatcher that ended never ran its
                        finally, and with every slot lost every preview waited forever), DevelopService.SaveAsync
                        (with `from`, the settings the view started from: only what the view changed goes on what the library has),
@@ -287,7 +299,7 @@ src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, t
                        "Verschieben …" through ChooseDialog), CollectionPages,
                        LibraryPages, PresetPages, ImportPage (sources + "Zuletzt importiert"; the review: an album card per
                        group with its thumbnail strip, places, date, name, "Wohin"; "Neue Alben in"; duplicates and unreadable files folded), TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
-                       rows), PhotoSidebar (albums dragged onto albums: AlbumPathFormat, CanMoveAlbum, CanDragAlbum, AlbumDropped), PageFrame, EntryList (ChosenKey: the row chosen on screen – one a search hid stays unchosen; an entry that left the list itself stays chosen until AlbumsPage.FollowAlbum/Choose names its new key after a move), DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
+                       rows; a video's tile: its poster, its length where "RAW" goes, the play icon while it has no poster), PhotoSidebar (albums dragged onto albums: AlbumPathFormat, CanMoveAlbum, CanDragAlbum, AlbumDropped), PageFrame, EntryList (ChosenKey: the row chosen on screen – one a search hid stays unchosen; an entry that left the list itself stays chosen until AlbumsPage.FollowAlbum/Choose names its new key after a move), DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
                        that open and close), PhotoStage (fit/zoom/pan, before | after divider), CropOverlay (the crop frame on the
                        photo), LookGallery, MarkEditors, PhotoImages, …). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to
                        its library id and to a version that changes in the same step as the photo – develops, marks and answers of the assistant

@@ -29,8 +29,11 @@ internal sealed partial class CatalogStore : IDisposable
     /// 2: the developments are read with Struktur, Farbstimmung, Korn and Rauschen, and the stamps know the engine's blur revision. 3: the stamps know the
     /// engine revision of grain, foliage and noise reduction. 4: the content hash of a photo (the import's duplicates). 5: the photos know the face
     /// regions of their sidecars (Faces), and the index keeps faces and people (Face, Person, FaceRejection, FaceLook) – the next scan reads every sidecar again.
+    /// 6: videos – what the engine read (VideoFacts, DurationMs) and what a person set (VideoEdit, with the turn and mirror the poster shows); the stamp of a video
+    /// is the stamp of its edit (<see cref="StampOf"/>). Every column is added only when it is not there (an index an older ThixPhoto opened meanwhile is
+    /// version 5 again with the columns kept).
     /// </summary>
-    private const int SchemaVersion = 5;
+    private const int SchemaVersion = 6;
 
     private const string DevelopOutdatedKey = "develop-outdated";
 
@@ -39,7 +42,7 @@ internal sealed partial class CatalogStore : IDisposable
     private const string PhotoColumns = """
         Id, Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber, ExposureTime, Iso,
         FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId, SidecarModified, ContentHash,
-        Faces
+        Faces, DurationMs, VideoFacts, VideoEdit
         """;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -251,8 +254,10 @@ internal sealed partial class CatalogStore : IDisposable
                     Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f, ExposureTime = $exposure, Iso = $iso,
                     FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title,
                     Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar,
-                    Faces = $faces, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2,
-                    ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END
+                    Faces = $faces, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2, VideoEdit = $videoedit,
+                    ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END,
+                    VideoFacts = CASE WHEN $facts IS NOT NULL THEN $facts WHEN Size = $size AND Modified = $modified THEN VideoFacts ELSE NULL END,
+                    DurationMs = CASE WHEN $duration IS NOT NULL THEN $duration WHEN Size = $size AND Modified = $modified THEN DurationMs ELSE NULL END
                 WHERE Id = $id
                 """;
             var parameters = PhotoParameters(command);
@@ -272,15 +277,20 @@ internal sealed partial class CatalogStore : IDisposable
         command.CommandText = """
             INSERT INTO Photo (Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber,
                 ExposureTime, Iso, FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp,
-                SidecarModified, Faces, RemoteId, SearchText, ContentHash, ChangeDate, CreateDate, CreateUserId, UpdateDate, UpdateUserId, UpdateState)
+                SidecarModified, Faces, RemoteId, SearchText, ContentHash, VideoFacts, DurationMs, VideoEdit, ChangeDate, CreateDate, CreateUserId, UpdateDate,
+                UpdateUserId, UpdateState)
             VALUES ($path, $album, $name, $kind, $raw, $size, $modified, $taken, $width, $height, $make, $model, $lens, $f, $exposure, $iso, $focal, $lat, $lon,
-                $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $faces, $remote, $search, $hash, $now, $now, 1, $now, 1, 1)
+                $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $faces, $remote, $search, $hash, $facts,
+                $duration, $videoedit, $now, $now, 1, $now, 1, 1)
             ON CONFLICT (Path) DO UPDATE SET AlbumPath = $album, FileName = $name, Kind = $kind, IsRaw = $raw, Size = $size, Modified = $modified,
                 TakenDate = $taken, Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f,
                 ExposureTime = $exposure, Iso = $iso, FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label,
                 Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp,
                 SidecarModified = $sidecar, Faces = $faces, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2,
-                ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END
+                VideoEdit = $videoedit,
+                ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END,
+                VideoFacts = CASE WHEN $facts IS NOT NULL THEN $facts WHEN Size = $size AND Modified = $modified THEN VideoFacts ELSE NULL END,
+                DurationMs = CASE WHEN $duration IS NOT NULL THEN $duration WHEN Size = $size AND Modified = $modified THEN DurationMs ELSE NULL END
             """;
         var parameters = PhotoParameters(command);
         foreach (var (photo, develop, sidecarModified) in photos)
@@ -294,7 +304,7 @@ internal sealed partial class CatalogStore : IDisposable
     private static Dictionary<string, SqliteParameter> PhotoParameters(SqliteCommand command) =>
         new[] { "$path", "$album", "$name", "$kind", "$raw", "$size", "$modified", "$taken", "$width", "$height", "$make", "$model", "$lens",
             "$f", "$exposure", "$iso", "$focal", "$lat", "$lon", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright",
-            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$hash", "$now", "$faces" }
+            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$hash", "$now", "$faces", "$facts", "$duration", "$videoedit" }
             .ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
 
     private static void SetPhoto(Dictionary<string, SqliteParameter> parameters, PhotoRecord photo, DevelopSettings develop, long sidecarModified)
@@ -321,7 +331,10 @@ internal sealed partial class CatalogStore : IDisposable
         Set("$lon", photo.Longitude);
         SetMarks(parameters, photo.Marks);
         Set("$develop", DevelopJson(develop));
-        Set("$stamp", develop.Stamp());
+        Set("$stamp", StampOf(photo.Kind, develop, photo.VideoEdit));
+        Set("$videoedit", VideoEditJson(photo.Kind, photo.VideoEdit, develop));
+        Set("$facts", photo.Video is { } facts ? FactsJson(facts, photo.Size, photo.Modified.ToUnixTimeMilliseconds()) : null);
+        Set("$duration", photo.Video is { Failed: false } known && known.DurationMs > 0 ? known.DurationMs : photo.DurationMs);
         Set("$sidecar", sidecarModified);
         Set("$remote", photo.RemoteId);
         Set("$search", SearchTextOf(photo));
@@ -369,18 +382,22 @@ internal sealed partial class CatalogStore : IDisposable
             command.Transaction = transaction;
             command.CommandText = $"""
                 UPDATE Photo SET Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator,
-                    Copyright = $copyright, Faces = $faces, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar, {(changed ? "ChangeDate = $now, " : "")}UpdateDate = $now,
-                    UpdateUserId = 1, UpdateState = 2
+                    Copyright = $copyright, Faces = $faces, Develop = $develop, EditStamp = $stamp, VideoEdit = $videoedit, SidecarModified = $sidecar,
+                    {(changed ? "ChangeDate = $now, " : "")}UpdateDate = $now, UpdateUserId = 1, UpdateState = 2
                 WHERE Id = $id
                 """;
             var parameters = new[] { "$id", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright", "$develop", "$stamp",
-                "$sidecar", "$now", "$faces" }.ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
+                "$sidecar", "$now", "$faces", "$videoedit" }.ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
+            var videos = VideoEditsOf(transaction, changes.Select(change => change.Id));
             foreach (var (id, marks, develop, sidecarModified) in changes)
             {
+                // a change of marks or of the development leaves a video's edit as it is (only a video edit writes it); its turn and mirror follow the development
+                var (kind, edit) = videos.GetValueOrDefault(id, (MediaKind.Photo, VideoEdit.Empty));
                 parameters["$id"].Value = id;
                 SetMarks(parameters, marks);
                 parameters["$develop"].Value = (object?)DevelopJson(develop) ?? DBNull.Value;
-                parameters["$stamp"].Value = develop.Stamp();
+                parameters["$stamp"].Value = StampOf(kind, develop, edit);
+                parameters["$videoedit"].Value = (object?)VideoEditJson(kind, edit, develop) ?? DBNull.Value;
                 parameters["$sidecar"].Value = sidecarModified;
                 parameters["$now"].Value = Now();
                 command.ExecuteNonQuery();
@@ -449,6 +466,49 @@ internal sealed partial class CatalogStore : IDisposable
             return command.ExecuteScalar() is string json ? Deserialize<DevelopSettings>(json) ?? DevelopSettings.Default : DevelopSettings.Default;
         }
     }
+
+    /// <summary>
+    /// What the video engine read from a video – kept only while the file is the one that was read (size and time): a file that changed meanwhile keeps
+    /// nothing. A failed reading is kept too, so a broken file is not read again until it changes. False when nothing was written.
+    /// </summary>
+    public bool SetVideoFacts(long id, VideoFacts facts, long size, DateTimeOffset modified)
+    {
+        lock (_gate)
+        {
+            using var command = Connection.CreateCommand();
+            command.CommandText = """
+                UPDATE Photo SET VideoFacts = $facts, DurationMs = $duration, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2
+                WHERE Id = $id AND Size = $size AND Modified = $modified
+                """;
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$facts", FactsJson(facts, size, modified.ToUnixTimeMilliseconds()));
+            command.Parameters.AddWithValue("$duration", facts is { Failed: false, DurationMs: > 0 } ? facts.DurationMs : DBNull.Value);
+            command.Parameters.AddWithValue("$size", size);
+            command.Parameters.AddWithValue("$modified", modified.ToUnixTimeMilliseconds());
+            command.Parameters.AddWithValue("$now", Now());
+            return command.ExecuteNonQuery() > 0;
+        }
+    }
+
+    /// <summary>Forgets what the engine read from a video ("Erneut versuchen": read it again).</summary>
+    public void ForgetVideoFacts(long id)
+    {
+        lock (_gate)
+        {
+            using var command = Connection.CreateCommand();
+            command.CommandText = "UPDATE Photo SET VideoFacts = NULL, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2 WHERE Id = $id";
+            command.Parameters.AddWithValue("$id", id);
+            command.Parameters.AddWithValue("$now", Now());
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>
+    /// The stamp of a photo's picture – the one place every writer takes it from: a photo's development (<see cref="DevelopSettings.Stamp"/>), a video's edit
+    /// with its turn and mirror (<see cref="VideoEdit.Stamp"/>; other development values on a video are kept but not applied).
+    /// </summary>
+    internal static string StampOf(MediaKind kind, DevelopSettings develop, VideoEdit edit) =>
+        kind == MediaKind.Video ? edit.Stamp(develop.Rotation, develop.FlipHorizontal) : develop.Stamp();
 
     /// <summary>The size of a photo as its pixels are, upright (the metadata did not say it, or said it wrongly).</summary>
     public void UpdateSize(long id, int width, int height)
@@ -1046,6 +1106,9 @@ internal sealed partial class CatalogStore : IDisposable
                 Faces TEXT NOT NULL DEFAULT '',
                 RemoteId TEXT NULL,
                 ContentHash TEXT NULL,
+                DurationMs INTEGER NULL,
+                VideoFacts TEXT NULL,
+                VideoEdit TEXT NULL,
                 SearchText TEXT NOT NULL DEFAULT '',
                 ChangeDate INTEGER NOT NULL DEFAULT 0,
                 CreateDate INTEGER NOT NULL,
@@ -1086,6 +1149,14 @@ internal sealed partial class CatalogStore : IDisposable
 
         command.CommandText = FaceSchema;
         command.ExecuteNonQuery();
+        if (version > 0)
+        {
+            // also at version 5 again: an older ThixPhoto opened an index of this one and set its version back, the columns stayed
+            AddColumn("DurationMs", "INTEGER NULL");
+            AddColumn("VideoFacts", "TEXT NULL");
+            AddColumn("VideoEdit", "TEXT NULL");
+        }
+
         if (version is > 0 and < SchemaVersion)
         {
             Upgrade(version);
@@ -1101,24 +1172,17 @@ internal sealed partial class CatalogStore : IDisposable
     /// </summary>
     private void Upgrade(int version)
     {
-        using (var columns = Connection.CreateCommand())
-        {
-            columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Photo') WHERE name = 'ContentHash'";
-            if (Convert.ToInt64(columns.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
-            {
-                columns.CommandText = "ALTER TABLE Photo ADD COLUMN ContentHash TEXT NULL";
-                columns.ExecuteNonQuery();
-            }
-        }
-
+        AddColumn("ContentHash", "TEXT NULL");
         var stamps = new List<(long Id, string Stamp)>();
         using (var select = Connection.CreateCommand())
         {
-            select.CommandText = "SELECT Id, Develop FROM Photo WHERE Develop IS NOT NULL";
+            select.CommandText = "SELECT Id, Develop, Kind, VideoEdit FROM Photo WHERE Develop IS NOT NULL OR Kind = 1";
             using var reader = select.ExecuteReader();
             while (reader.Read())
             {
-                stamps.Add((reader.GetInt64(0), (Deserialize<DevelopSettings>(reader.GetString(1)) ?? DevelopSettings.Default).Stamp()));
+                var develop = reader.IsDBNull(1) ? DevelopSettings.Default : Deserialize<DevelopSettings>(reader.GetString(1)) ?? DevelopSettings.Default;
+                var edit = reader.IsDBNull(3) ? null : Deserialize<IndexedVideoEdit>(reader.GetString(3));
+                stamps.Add((reader.GetInt64(0), StampOf((MediaKind)reader.GetInt32(2), develop, edit?.Edit ?? VideoEdit.Empty)));
             }
         }
 
@@ -1144,6 +1208,20 @@ internal sealed partial class CatalogStore : IDisposable
         }
 
         transaction.Commit();
+    }
+
+    /// <summary>A column of the photos, added when the index does not have it yet.</summary>
+    private void AddColumn(string name, string type)
+    {
+        using var columns = Connection.CreateCommand();
+        columns.CommandText = "SELECT COUNT(*) FROM pragma_table_info('Photo') WHERE name = $name";
+        columns.Parameters.AddWithValue("$name", name);
+        if (Convert.ToInt64(columns.ExecuteScalar(), CultureInfo.InvariantCulture) == 0)
+        {
+            columns.Parameters.Clear();
+            columns.CommandText = $"ALTER TABLE Photo ADD COLUMN {name} {type}";
+            columns.ExecuteNonQuery();
+        }
     }
 
     private static void SetMarks(Dictionary<string, SqliteParameter> parameters, PhotoMarks marks)
@@ -1288,6 +1366,7 @@ internal sealed partial class CatalogStore : IDisposable
     {
         string? Text(int index) => reader.IsDBNull(index) ? null : reader.GetString(index);
         double? Real(int index) => reader.IsDBNull(index) ? null : reader.GetDouble(index);
+        var edit = Text(36) is { } editJson ? Deserialize<IndexedVideoEdit>(editJson) : null;
         return new PhotoRecord
         {
             Id = reader.GetInt64(0),
@@ -1330,7 +1409,45 @@ internal sealed partial class CatalogStore : IDisposable
             PictureVersion = reader.IsDBNull(30) ? 0 : reader.GetInt64(31),
             SidecarUnread = reader.GetInt64(31) == SidecarUnread,
             ContentHash = Text(32),
+            DurationMs = reader.IsDBNull(34) ? null : reader.GetInt32(34),
+            Video = ReadFacts(Text(35), reader.GetInt64(6), reader.GetInt64(7)),
+            VideoEdit = edit?.Edit ?? VideoEdit.Empty,
+            VideoRotation = edit?.Rotation ?? 0,
+            VideoFlip = edit?.FlipHorizontal ?? false,
         };
+    }
+
+    /// <summary>A video's edit with the turn and mirror its poster shows, as the index keeps it (null: a photo, or a video neither edited nor turned).</summary>
+    private static string? VideoEditJson(MediaKind kind, VideoEdit edit, DevelopSettings develop)
+    {
+        var rotation = ((develop.Rotation % 4) + 4) % 4;
+        return kind != MediaKind.Video || (edit.IsDefault && rotation == 0 && !develop.FlipHorizontal)
+            ? null
+            : JsonSerializer.Serialize(new IndexedVideoEdit(edit, rotation, develop.FlipHorizontal), Json);
+    }
+
+    private static string FactsJson(VideoFacts facts, long size, long modified) => JsonSerializer.Serialize(new IndexedVideoFacts(facts, size, modified), Json);
+
+    /// <summary>The facts of a video – only when they are of the file as it is now (an older ThixPhoto may have indexed a changed file without forgetting them).</summary>
+    private static VideoFacts? ReadFacts(string? json, long size, long modified) =>
+        json is not null && Deserialize<IndexedVideoFacts>(json) is { } indexed && indexed.Size == size && indexed.Modified == modified ? indexed.Facts : null;
+
+    /// <summary>The kind and the video edit of photos (within a transaction that is open).</summary>
+    private Dictionary<long, (MediaKind Kind, VideoEdit Edit)> VideoEditsOf(SqliteTransaction transaction, IEnumerable<long> ids)
+    {
+        using var command = Connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "SELECT Id, Kind, VideoEdit FROM Photo WHERE Id IN (SELECT value FROM json_each($ids))";
+        command.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(ids.ToList()));
+        using var reader = command.ExecuteReader();
+        var edits = new Dictionary<long, (MediaKind, VideoEdit)>();
+        while (reader.Read())
+        {
+            var edit = reader.IsDBNull(2) ? null : Deserialize<IndexedVideoEdit>(reader.GetString(2));
+            edits[reader.GetInt64(0)] = ((MediaKind)reader.GetInt32(1), edit?.Edit ?? VideoEdit.Empty);
+        }
+
+        return edits;
     }
 
     /// <summary>
@@ -1361,3 +1478,9 @@ internal sealed partial class CatalogStore : IDisposable
 
     private static long Now() => AppClock.Now.ToUnixTimeMilliseconds();
 }
+
+/// <summary>The column VideoEdit: a video's edit and the turn and mirror of its development (what its poster and stamp need without the development).</summary>
+internal sealed record IndexedVideoEdit(VideoEdit Edit, int Rotation, bool FlipHorizontal);
+
+/// <summary>The column VideoFacts: what the engine read, with the size and time of the file it read.</summary>
+internal sealed record IndexedVideoFacts(VideoFacts Facts, long Size, long Modified);
