@@ -12,7 +12,7 @@ namespace ThixPhoto.Core.Sources;
 /// Every error comes out as an <see cref="IOException"/> (the engine's read callback tells it, nothing goes back into FFmpeg) – a lost sign-in with a
 /// <see cref="StorageException"/> of <see cref="StorageErrorKind.Authentication"/> inside. Synchronous reads on the engine's thread; one reader at a time.
 /// </summary>
-public sealed class HttpRangeStream : Stream
+public sealed class HttpRangeStream : Stream, Video.IStoppableStream
 {
     /// <summary>A seek forward up to this reads on in the open response instead of opening a new one.</summary>
     private const int SkipLimit = 256 * 1024;
@@ -35,21 +35,16 @@ public sealed class HttpRangeStream : Stream
     /// <summary>How many responses it opened (the first one and one per seek it could not read on).</summary>
     public int Opened { get; private set; }
 
-    /// <summary>Asks the server for the length of the file (<c>HEAD</c>) and opens nothing yet.</summary>
+    /// <summary>
+    /// Asked about every 100 ms while a request waits: true ends it at once (the engine's input: its cancel, its deadline, a watchdog that gave up on it).
+    /// </summary>
+    public Func<bool>? StopWhen { get; set; }
+
+    /// <summary>Asks the server for the length of the file (<c>HEAD</c>, waited for the idle timeout at most) and opens nothing yet.</summary>
     public static async Task<HttpRangeStream> OpenAsync(HttpClient client, Uri address, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Head, address);
-        HttpResponseMessage response;
-        try
-        {
-            response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-        }
-        catch (HttpRequestException ex)
-        {
-            throw new StorageException(StorageErrorKind.Unreachable, $"MatPhoto ist nicht erreichbar ({ex.Message}).", ex);
-        }
-
-        using (response)
+        using var response = await MatPhotoClient.SendWithinIdleAsync(client, request, cancellationToken);
         {
             await MatPhotoClient.EnsureSuccessAsync(response, cancellationToken);
             var length = response.Content.Headers.ContentLength
@@ -251,18 +246,45 @@ public sealed class HttpRangeStream : Stream
         }
     }
 
-    /// <summary>Waits for a request of this stream: the idle timeout and the stream's end stop it, both as an <see cref="IOException"/>.</summary>
+    /// <summary>
+    /// Waits for a request of this stream: the idle timeout, the stream's end and <see cref="StopWhen"/> (the engine's cancel and deadline) stop it, each as an
+    /// <see cref="IOException"/>.
+    /// </summary>
     private T Wait<T>(Func<CancellationToken, Task<T>> work)
     {
+        var stopped = false;
+        if (StopWhen?.Invoke() == true)
+        {
+            throw new IOException("Das Lesen des Videos wurde beendet.");
+        }
+
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(_disposed.Token);
         idle.CancelAfter(MatPhotoClient.IdleTimeout);
+        using var watch = StopWhen is { } stop
+            ? new Timer(_ =>
+            {
+                try
+                {
+                    if (stop())
+                    {
+                        stopped = true;
+                        idle.Cancel();
+                    }
+                }
+                catch (ObjectDisposedException)
+                {
+                    // the wait ended meanwhile
+                }
+            }, null, 100, 100)
+            : null;
         try
         {
             return work(idle.Token).GetAwaiter().GetResult();
         }
         catch (OperationCanceledException ex)
         {
-            throw new IOException(_disposed.IsCancellationRequested ? "Das Video wurde geschlossen." : "MatPhoto sendet nicht weiter.", ex);
+            throw new IOException(
+                _disposed.IsCancellationRequested ? "Das Video wurde geschlossen." : stopped ? "Das Lesen des Videos wurde beendet." : "MatPhoto sendet nicht weiter.", ex);
         }
     }
 

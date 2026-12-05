@@ -143,6 +143,31 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
     /// <summary>True: the rendition fails (<c>play</c> and <c>render</c> answer 422).</summary>
     public bool RenditionFails { get; set; }
 
+    /// <summary>How many times <c>play</c> and <c>render</c> first answer 503 <c>{ state: "unavailable" }</c> (the storage cannot be reached a moment).</summary>
+    public int UnavailableRounds { get; set; }
+
+    /// <summary>True: a 202 keeps its progress at 0 (a long queue); <see cref="QueueMoves"/> says whether its place in the queue changes.</summary>
+    public bool ProgressStands { get; set; }
+
+    /// <summary>With <see cref="ProgressStands"/>: the place in the queue goes down each time (else it stays).</summary>
+    public bool QueueMoves { get; set; }
+
+    /// <summary>How long a 202 or 503 takes to come.</summary>
+    public TimeSpan PrepareDelay { get; set; }
+
+    /// <summary>Not null: <c>original</c>, <c>play</c> and their HEAD wait for this before any header comes (a server that hangs).</summary>
+    public TaskCompletionSource? HoldFiles { get; set; }
+
+    /// <summary>Removes a media as another device does (no trace in the trash).</summary>
+    public void RemoveFromElsewhere(string id)
+    {
+        lock (_gate)
+        {
+            _media.Remove(id);
+            _changedAt[id] = ++_revision;
+        }
+    }
+
     /// <summary>A video with these bytes as its original and the facts of <paramref name="video"/>.</summary>
     public void AddVideo(string id, string album, string name, byte[] original, MatPhotoVideoDto video)
     {
@@ -160,8 +185,8 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                 Size = original.Length,
                 Modified = new DateTimeOffset(2024, 6, 1, 10, 0, 0, TimeSpan.Zero),
                 TakenDate = new DateTime(2024, 6, 1, 10, 0, 0),
-                Width = video.Width,
-                Height = video.Height,
+                Width = video.Width ?? 0,
+                Height = video.Height ?? 0,
                 Marks = Marks(0),
                 Version = "v1",
             });
@@ -341,6 +366,16 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         }
 
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+        if (HoldFiles is { } holdFiles && parts.Length > 4 && parts[2] == "media" && parts[4] is "original" or "play" or "render")
+        {
+            await holdFiles.Task.WaitAsync(cancellationToken);
+        }
+
+        if (PrepareDelay > TimeSpan.Zero && parts.Length > 4 && parts[2] == "media" && parts[4] is "play" or "render")
+        {
+            await Task.Delay(PrepareDelay, cancellationToken);
+        }
+
         if (parts[2..] is ["media", var one] && request.Method == HttpMethod.Get)
         {
             // the answer is taken now; a hold sends it later (the photo may be moved or trashed meanwhile)
@@ -405,8 +440,28 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
                 case ["media", var id, "original"] when _files.TryGetValue(id, out var file):
                     return FileAnswer(request, file, "video/quicktime", null);
+                case ["media", var id, "play" or "render" or "video"] when VideoApi && !_media.ContainsKey(id):
+                    // MatPhoto's own 404, in its words: the video is gone
+                    return new HttpResponseMessage(HttpStatusCode.NotFound)
+                    {
+                        Content = JsonContent.Create(new { message = "Nicht gefunden (oder du darfst es nicht sehen).", field = (string?)null }, options: Json),
+                    };
+                case ["media", var id, "render"] when VideoApi && _videos.TryGetValue(id, out var silent) && silent.Mute == true && silent.VideoCodec is null:
+                    // nothing to render (sound alone, removed): MatPhoto's bare 404
+                    return new HttpResponseMessage(HttpStatusCode.NotFound);
                 case ["media", var id, "play" or "render"] when VideoApi && _files.TryGetValue(id, out var file):
                 {
+                    if (UnavailableRounds > 0)
+                    {
+                        UnavailableRounds--;
+                        var unavailable = new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
+                        {
+                            Content = JsonContent.Create(new { state = "unavailable", retryAfter = 0 }, options: Json),
+                        };
+                        unavailable.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.Zero);
+                        return unavailable;
+                    }
+
                     if (RenditionFails)
                     {
                         return new HttpResponseMessage(HttpStatusCode.UnprocessableEntity)
@@ -422,15 +477,27 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                         _preparing[key] = rounds - 1;
                         var pending = new HttpResponseMessage(HttpStatusCode.Accepted)
                         {
-                            Content = JsonContent.Create(new { state = "pending", phase = "convert", progress = (PrepareRounds - rounds + 1) * 100 / (PrepareRounds + 1), queue = 0 }, options: Json),
+                            Content = JsonContent.Create(ProgressStands
+                                ? new { state = "pending", phase = "queued", progress = 0, queue = QueueMoves ? rounds : 3 }
+                                : new { state = "pending", phase = "convert", progress = (PrepareRounds - rounds + 1) * 100 / (PrepareRounds + 1), queue = 0 }, options: Json),
                         };
                         pending.Headers.RetryAfter = new System.Net.Http.Headers.RetryConditionHeaderValue(TimeSpan.Zero);
                         return pending;
                     }
 
-                    // the rendition: the original's bytes as an MP4 here (what counts is which file comes)
+                    // a video every browser plays: its original (served as video/mp4, as MatPhoto does), else the rendition – the original's bytes and the name of
+                    // the request here (what counts is which file comes)
+                    if (parts[4] == "play" && _videos[id].Play == "direct")
+                    {
+                        var original = FileAnswer(request, file, "video/mp4", null);
+                        original.Headers.Add(MatPhotoClient.PlayHeader, "original");
+                        return original;
+                    }
+
                     var name = Path.GetFileNameWithoutExtension(_media[id].FileName) + " (bearbeitet).mp4";
-                    return FileAnswer(request, [.. file, .. System.Text.Encoding.ASCII.GetBytes(parts[4])], "video/mp4", parts[4] == "render" ? name : null);
+                    var rendition = FileAnswer(request, [.. file, .. System.Text.Encoding.ASCII.GetBytes(parts[4])], "video/mp4", parts[4] == "render" ? name : null);
+                    rendition.Headers.Add(MatPhotoClient.PlayHeader, "rendition");
+                    return rendition;
                 }
 
                 case ["media", var id, "video"] when VideoApi && request.Method == HttpMethod.Put:
@@ -805,7 +872,7 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
             }
         }
 
-        if (video.TrimEndMs is { } trimEnd && trimEnd < video.TrimStartMs + 100)
+        if (video.TrimEndMs is { } trimEnd && trimEnd < (video.TrimStartMs ?? 0) + 100)
         {
             return Invalid("trimEndMs");
         }

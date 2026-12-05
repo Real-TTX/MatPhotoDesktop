@@ -22,4 +22,10 @@ public sealed class StorageException(StorageErrorKind kind, string message, Exce
 
     /// <summary>The server answered that it does not know what was asked (HTTP 404) – an older MatPhoto, a photo gone.</summary>
     public bool IsNotFound { get; init; }
+
+    /// <summary>
+    /// The server answered in its own words (a JSON <c>{ message }</c>): a 404 of a route it has – the thing asked for is gone –, not one of a route an older
+    /// version does not have.
+    /// </summary>
+    public bool IsAnswered { get; init; }
 }

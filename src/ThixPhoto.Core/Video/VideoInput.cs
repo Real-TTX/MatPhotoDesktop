@@ -10,6 +10,12 @@ public sealed class VideoDecodeException(string message, bool isStopped = false)
     public bool IsStopped { get; } = isStopped;
 }
 
+/// <summary>A stream whose reads wait (a server): it asks <see cref="StopWhen"/> while it waits and ends the read when it says so.</summary>
+public interface IStoppableStream
+{
+    Func<bool>? StopWhen { get; set; }
+}
+
 /// <summary>
 /// Where the engine reads a video from: a file (opened by .NET with <see cref="FileShare.ReadWrite"/> | <see cref="FileShare.Delete"/>, so a video shown or
 /// paused never stops an album move, the trash or another computer – FFmpeg's own file protocol opens without FILE_SHARE_DELETE on Windows) or any seekable
@@ -71,7 +77,7 @@ public sealed unsafe class VideoInput : IDisposable
         return new VideoInput(stream, Path.GetFileName(path), ownsStream: true);
     }
 
-    /// <summary>A seekable stream (it is disposed with the input).</summary>
+    /// <summary>A seekable stream (it is disposed with the input); one that waits for a server stops with the input's cancel and deadline (<see cref="IStoppableStream"/>).</summary>
     public static VideoInput FromStream(Stream stream, string name)
     {
         if (!stream.CanSeek || !stream.CanRead)
@@ -79,7 +85,13 @@ public sealed unsafe class VideoInput : IDisposable
             throw new ArgumentException("The engine needs a readable, seekable stream.", nameof(stream));
         }
 
-        return new VideoInput(stream, name, ownsStream: true);
+        var input = new VideoInput(stream, name, ownsStream: true);
+        if (stream is IStoppableStream stoppable)
+        {
+            stoppable.StopWhen = () => input.IsStopped;
+        }
+
+        return input;
     }
 
     /// <summary>Makes every further read fail at once (a watchdog gave up on the thread reading it).</summary>

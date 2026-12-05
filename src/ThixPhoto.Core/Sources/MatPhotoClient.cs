@@ -117,37 +117,41 @@ public sealed record MatPhotoMediaDto
 
 /// <summary>
 /// The <c>video</c> of a Media (docs/MATPHOTO-API.md): the facts (width and height upright: SAR and the file's rotation applied, before the person's turn),
-/// the edit of the video format, and how MatPhoto plays it (<c>direct|browser|ready|pending|failed|none</c>).
+/// the edit of the video format, and how MatPhoto plays it (<c>direct|browser|ready|pending|failed|none</c>). Every field may be null: a video MatPhoto has not
+/// read yet, one with sound alone, a MatPhoto without ffmpeg send <c>null</c> for what they do not know – null is "not known" (0, none), never an error.
 /// </summary>
 public sealed record MatPhotoVideoDto
 {
     public int? DurationMs { get; init; }
 
-    public int Width { get; init; }
+    public int? Width { get; init; }
 
-    public int Height { get; init; }
+    public int? Height { get; init; }
 
-    public double FrameRate { get; init; }
+    public double? FrameRate { get; init; }
 
     public string? VideoCodec { get; init; }
 
-    /// <summary>Null: no sound.</summary>
+    /// <summary>Null: no sound (or not known yet).</summary>
     public string? AudioCodec { get; init; }
 
-    public int TrimStartMs { get; init; }
+    public int? TrimStartMs { get; init; }
 
     public int? TrimEndMs { get; init; }
 
     public int? PosterTimeMs { get; init; }
 
-    public bool Mute { get; init; }
+    public bool? Mute { get; init; }
 
-    public int Rotation { get; init; }
+    public int? Rotation { get; init; }
 
-    public bool FlipHorizontal { get; init; }
+    public bool? FlipHorizontal { get; init; }
 
-    public string Play { get; init; } = "none";
+    public string? Play { get; init; }
 }
+
+/// <summary>What a download got: the media type of the file and what <c>X-MatPhoto-Play</c> says came (<c>original</c>, <c>rendition</c>; null: not said).</summary>
+public sealed record DownloadAnswer(string? MediaType, string? Played);
 
 /// <summary>The answer of an upload: the photo, and whether MatPhoto had the file already and answered the photo that has it (<c>X-MatPhoto-Duplicate</c>).</summary>
 public sealed record MatPhotoUpload(MatPhotoMediaDto Media, bool AlreadyThere);
@@ -302,119 +306,173 @@ internal sealed class MatPhotoClient : IDisposable
     public HttpClient Streaming => _streaming;
 
     /// <summary>
-    /// Downloads a file of a media (<c>original</c>, <c>play</c>, <c>render</c>) to the file <paramref name="target"/> names for the media type of the answer
-    /// (answered: that file), streamed to disk through a file of its own
-    /// (<c>.part</c>, renamed at its end; two downloads of one file never meet). <c>play</c> and <c>render</c> may first answer 202 while MatPhoto prepares the
-    /// file: then it asks again after <c>Retry-After</c>, reporting the progress, and gives up after 2 minutes without progress. 422: MatPhoto could not make
-    /// it (a <see cref="BusinessException"/> with its message).
+    /// Downloads a file of a media (<c>original</c>, <c>play</c>, <c>render</c>) to the file <paramref name="target"/> names for the answer (its media type and
+    /// <c>X-MatPhoto-Play</c>: <c>original</c> or <c>rendition</c>), streamed to disk through a <c>.part</c> file of its own, renamed at its end (two downloads of
+    /// one file never meet); answers that file. Waiting for the headers takes at most <see cref="IdleTimeout"/>, so does every read of the body.
+    /// <c>play</c> and <c>render</c> may first answer 202 while MatPhoto prepares the file – and 503 <c>{ state: "unavailable" }</c> while its storage cannot be
+    /// reached: then it asks again after <c>Retry-After</c>, reporting the progress, and gives up after 2 minutes in which neither the progress, the phase nor
+    /// the place in the queue changed. 422: MatPhoto could not make it (a <see cref="BusinessException"/> with its message).
     /// </summary>
-    public async Task<string> DownloadAsync(string library, string mediaId, string kind, Func<string?, string> target, IProgress<WorkProgress>? progress,
+    public async Task<string> DownloadAsync(string library, string mediaId, string kind, Func<DownloadAnswer, string> target, IProgress<WorkProgress>? progress,
         CancellationToken cancellationToken)
     {
-        var lastProgress = (Value: -1, At: DateTime.UtcNow);
+        var last = (State: "", At: DateTime.UtcNow);
         while (true)
         {
             using var request = new HttpRequestMessage(HttpMethod.Get, FileAddress(library, mediaId, kind));
-            HttpResponseMessage response;
-            try
+            using var response = await SendWithinIdleAsync(_streaming, request, cancellationToken);
+            if (response.StatusCode is HttpStatusCode.Accepted or HttpStatusCode.ServiceUnavailable)
             {
-                response = await _streaming.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
-            }
-            catch (HttpRequestException ex)
-            {
-                throw new StorageException(StorageErrorKind.Unreachable, $"MatPhoto ist nicht erreichbar ({ex.Message}).", ex);
-            }
-
-            using (response)
-            {
-                if (response.StatusCode == HttpStatusCode.Accepted)
+                // the state of the preparation: what counts as progress is any change of it
+                var (state, percent) = await PreparationAsync(response, cancellationToken);
+                if (state != last.State)
                 {
-                    var state = await response.Content.ReadFromJsonAsync<JsonElement>(Json, cancellationToken);
-                    var percent = state.ValueKind == JsonValueKind.Object && state.TryGetProperty("progress", out var value) && value.TryGetInt32(out var number) ? number : 0;
-                    if (percent != lastProgress.Value)
-                    {
-                        lastProgress = (percent, DateTime.UtcNow);
-                    }
-                    else if (DateTime.UtcNow - lastProgress.At > TimeSpan.FromMinutes(2))
-                    {
-                        throw new StorageException(StorageErrorKind.Unknown, "MatPhoto wird mit dem Video nicht fertig – später noch einmal versuchen.");
-                    }
-
-                    progress?.Report(new WorkProgress(percent, 100, kind));
-                    var wait = response.Headers.RetryAfter?.Delta ?? TimeSpan.FromSeconds(2);
-                    await Task.Delay(wait < TimeSpan.Zero ? TimeSpan.Zero : wait, cancellationToken);
-                    continue;
+                    last = (state, DateTime.UtcNow);
+                }
+                else if (DateTime.UtcNow - last.At > PreparationPatience)
+                {
+                    throw new StorageException(StorageErrorKind.Unknown, response.StatusCode == HttpStatusCode.ServiceUnavailable
+                        ? "MatPhoto kommt gerade nicht an das Video – später noch einmal versuchen."
+                        : "MatPhoto wird mit dem Video nicht fertig – später noch einmal versuchen.");
                 }
 
-                if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
-                {
-                    var message = "MatPhoto kann dieses Video nicht umwandeln.";
-                    try
-                    {
-                        var error = await response.Content.ReadFromJsonAsync<JsonElement>(Json, cancellationToken);
-                        if (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var text) && text.GetString() is { Length: > 0 } said)
-                        {
-                            message = said;
-                        }
-                    }
-                    catch (JsonException)
-                    {
-                        // the default message
-                    }
+                progress?.Report(new WorkProgress(percent, 100, kind));
+                var wait = response.Headers.RetryAfter?.Delta
+                    ?? (response.Headers.RetryAfter?.Date is { } date ? date - DateTimeOffset.UtcNow : TimeSpan.FromSeconds(2));
+                await Task.Delay(wait < TimeSpan.Zero ? TimeSpan.Zero : wait > TimeSpan.FromMinutes(1) ? TimeSpan.FromMinutes(1) : wait, cancellationToken);
+                continue;
+            }
 
-                    throw new BusinessException(message, kind);
-                }
-
-                await EnsureSuccessAsync(response, cancellationToken);
-                var file = target(response.Content.Headers.ContentType?.MediaType);
-                var part = file + "." + Guid.NewGuid().ToString("N")[..8] + ".part";
+            if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
+            {
+                var message = "MatPhoto kann dieses Video nicht umwandeln.";
                 try
                 {
-                    var length = response.Content.Headers.ContentLength;
-                    await using (var body = await response.Content.ReadAsStreamAsync(cancellationToken))
-                    await using (var output = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true))
+                    var error = await response.Content.ReadFromJsonAsync<JsonElement>(Json, cancellationToken);
+                    if (error.ValueKind == JsonValueKind.Object && error.TryGetProperty("message", out var text) && text.ValueKind == JsonValueKind.String
+                        && text.GetString() is { Length: > 0 } said)
                     {
-                        var buffer = new byte[1 << 16];
-                        long done = 0;
-                        while (true)
+                        message = said;
+                    }
+                }
+                catch (JsonException)
+                {
+                    // the default message
+                }
+
+                throw new BusinessException(message, kind);
+            }
+
+            await EnsureSuccessAsync(response, cancellationToken);
+            var played = response.Headers.TryGetValues(PlayHeader, out var values) ? values.FirstOrDefault()?.Trim().ToLowerInvariant() : null;
+            var file = target(new DownloadAnswer(response.Content.Headers.ContentType?.MediaType, played));
+            var part = file + "." + Guid.NewGuid().ToString("N")[..8] + ".part";
+            try
+            {
+                var length = response.Content.Headers.ContentLength;
+                await using (var body = await response.Content.ReadAsStreamAsync(cancellationToken))
+                await using (var output = new FileStream(part, FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, useAsync: true))
+                {
+                    var buffer = new byte[1 << 16];
+                    long done = 0;
+                    while (true)
+                    {
+                        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                        idle.CancelAfter(IdleTimeout);
+                        int read;
+                        try
                         {
-                            using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-                            idle.CancelAfter(IdleTimeout);
-                            int read;
-                            try
-                            {
-                                read = await body.ReadAsync(buffer, idle.Token);
-                            }
-                            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                            {
-                                throw new StorageException(StorageErrorKind.Unreachable, "MatPhoto sendet nicht weiter.");
-                            }
+                            read = await body.ReadAsync(buffer, idle.Token);
+                        }
+                        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+                        {
+                            throw new StorageException(StorageErrorKind.Unreachable, "MatPhoto sendet nicht weiter.");
+                        }
+                        catch (Exception ex) when (ex is HttpRequestException or IOException)
+                        {
+                            throw new StorageException(StorageErrorKind.Unreachable, $"MatPhoto hat die Verbindung verloren ({ex.Message}).", ex);
+                        }
 
-                            if (read == 0)
-                            {
-                                break;
-                            }
+                        if (read == 0)
+                        {
+                            break;
+                        }
 
-                            await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
-                            done += read;
-                            if (length is > 0)
-                            {
-                                progress?.Report(new WorkProgress((int)(done * 100 / length.Value), 100, kind));
-                            }
+                        await output.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
+                        done += read;
+                        if (length is > 0)
+                        {
+                            progress?.Report(new WorkProgress((int)(done * 100 / length.Value), 100, kind));
                         }
                     }
 
-                    File.Move(part, file, overwrite: true);
-                    return file;
-                }
-                finally
-                {
-                    if (File.Exists(part))
+                    if (length is { } expected && done != expected)
                     {
-                        File.Delete(part);
+                        throw new StorageException(StorageErrorKind.Unreachable, $"MatPhoto hat das Video nach {done} von {expected} Bytes abgebrochen.");
                     }
                 }
+
+                File.Move(part, file, overwrite: true);
+                return file;
             }
+            finally
+            {
+                if (File.Exists(part))
+                {
+                    File.Delete(part);
+                }
+            }
+        }
+    }
+
+    /// <summary>The header of an answer of <c>play</c> that says what came: <c>original</c> or <c>rendition</c>.</summary>
+    public const string PlayHeader = "X-MatPhoto-Play";
+
+    /// <summary>How long a preparation may stand still (neither its progress, its phase nor its place in the queue changing) before ThixPhoto gives up.</summary>
+    internal static TimeSpan PreparationPatience { get; set; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>
+    /// Sends a request and waits for the headers of its answer at most <see cref="IdleTimeout"/> (a server that hangs never holds the caller): a timeout and a
+    /// connection that cannot be made become a <see cref="StorageException"/>.
+    /// </summary>
+    internal static async Task<HttpResponseMessage> SendWithinIdleAsync(HttpClient client, HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        idle.CancelAfter(IdleTimeout);
+        try
+        {
+            return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, idle.Token);
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new StorageException(StorageErrorKind.Unreachable, "MatPhoto antwortet nicht.", ex);
+        }
+        catch (HttpRequestException ex)
+        {
+            throw new StorageException(StorageErrorKind.Unreachable, $"MatPhoto ist nicht erreichbar ({ex.Message}).", ex);
+        }
+    }
+
+    /// <summary>What a 202 or 503 says of the preparation: its state as text (phase, progress, queue, state) and its progress in percent.</summary>
+    private static async Task<(string State, int Percent)> PreparationAsync(HttpResponseMessage response, CancellationToken cancellationToken)
+    {
+        using var idle = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        idle.CancelAfter(IdleTimeout);
+        try
+        {
+            var body = await response.Content.ReadFromJsonAsync<JsonElement>(Json, idle.Token);
+            if (body.ValueKind != JsonValueKind.Object)
+            {
+                return ("", 0);
+            }
+
+            string Text(string name) => body.TryGetProperty(name, out var value) ? value.ToString() : "";
+            var percent = body.TryGetProperty("progress", out var progress) && progress.TryGetInt32(out var number) ? Math.Clamp(number, 0, 100) : 0;
+            return ($"{Text("state")}|{Text("phase")}|{Text("progress")}|{Text("queue")}", percent);
+        }
+        catch (Exception ex) when (ex is JsonException or OperationCanceledException or HttpRequestException or IOException && !cancellationToken.IsCancellationRequested)
+        {
+            return ("", 0);
         }
     }
 
@@ -544,6 +602,7 @@ internal sealed class MatPhotoClient : IDisposable
 
         var detail = "";
         string? field = null;
+        var answered = false;
         try
         {
             detail = await response.Content.ReadAsStringAsync(cancellationToken);
@@ -551,6 +610,7 @@ internal sealed class MatPhotoClient : IDisposable
                 && root.TryGetProperty("message", out var message))
             {
                 field = root.TryGetProperty("field", out var named) && named.ValueKind == JsonValueKind.String ? named.GetString() : null;
+                answered = true;
                 detail = message.GetString() ?? "";
             }
         }
@@ -565,7 +625,7 @@ internal sealed class MatPhotoClient : IDisposable
             HttpStatusCode.Unauthorized => new StorageException(StorageErrorKind.Authentication, "Die Anmeldung bei MatPhoto ist abgelaufen. Bitte neu anmelden."),
             HttpStatusCode.Forbidden => new StorageException(StorageErrorKind.AccessDenied, "MatPhoto erlaubt das nicht" + (detail.Length > 0 ? $": {detail}" : ".")),
             HttpStatusCode.NotFound => new StorageException(StorageErrorKind.Unreachable,
-                "MatPhoto kennt das nicht (oder hat noch keine API für Apps – MatPhoto aktualisieren).") { IsNotFound = true },
+                "MatPhoto kennt das nicht (oder hat noch keine API für Apps – MatPhoto aktualisieren).") { IsNotFound = true, IsAnswered = answered },
             HttpStatusCode.BadRequest when detail.Length > 0 => new BusinessException(detail, field),
             HttpStatusCode.RequestEntityTooLarge => new BusinessException("Die Datei ist größer, als MatPhoto annimmt (Einstellung von MatPhoto)."),
             HttpStatusCode.Conflict => new BusinessException(detail.Length > 0 ? detail : "Das wurde inzwischen in MatPhoto geändert."),

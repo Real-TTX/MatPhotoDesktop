@@ -79,16 +79,22 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     properties (one shared rule: five digits, nine decimals at most – the table MatPhoto has too, with the overflow and the long text), garbage in any value of a photo's or video's sidecar never making the read throw, the writing with at most three decimals, a round trip, marks and developments keeping them byte for
     byte, element forms and several descriptions, a photo ignoring them, Adobe's sidecar of a Live Photo staying the photo's, an edit into sidecar +
     journal + index and a second computer, only what the view changed going onto what the library has, a range under 0.1 s refused, a sidecar that
-    cannot be read never written over, schema 6 → 7 reading the sidecars of videos again), the lossless copy and the export of videos
+    cannot be read never written over, schema 6 → 7 reading the sidecars of videos again – a video that took the marks of its Live Photo's photo losing
+    them), the lossless copy and the export of videos
     (`VideoExportTests`: a 3GP stays a 3GP from its keyframe, the sound removed, the turn in the header (also on a file's own turn), an AVI and an MTS
     (→ MKV, its only keyframe found by going back), WMV/mirror/a turned AVI refused, "Kopie speichern" keeping date, place and marks but the flag,
-    "Standbild speichern" at the time of its frame, an export of originals and lossless copies – a folder library has no MatPhoto MP4), videos of a
+    "Standbild speichern" at the time of its frame and with the turn shown before it is saved, an export of originals and lossless copies – a folder
+    library has no MatPhoto MP4 –, the end cut by decode time so the B-frames of the H.264 MOV keep their references, a read that fails midway leaving
+    no copy and no `.part`), videos of a
     MatPhoto library (`MatPhotoVideoTests` against `FakeMatPhoto`'s videos: `video` of the answers in the index – the length, the edit, the turn
     and mirror, also after a star and through the change feed –, `PUT …/video` with only what changed and `null` clearing the end, a range under
     0.1 s refused here and MatPhoto's 400 with its field, a MatPhoto without the video API (or a PUT that is not there) locking the edit with
     "Zum Bearbeiten von Videos braucht MatPhoto ein Update.", a Viewer, an original downloaded once by three callers and the downloads kept under their
     limit, `play` and `render` through 202 and 422, `HttpRangeStream` keeping one response while reading on and failing as an IOException when the
-    server stops sending or the sign-in is gone; with `[VideoFact]` a large original read through ranges by the engine – a frame and a seek), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`: frames in order by the
+    server stops sending or the sign-in is gone, ending with the input that reads it; a video MatPhoto has not read yet (every field `null`) and a
+    sound alone; a video gone (MatPhoto's own 404) saying so without locking the edit, a bare 404 of a render of nothing; 503 and a queue that
+    moves waited for, a preparation that stands still given up; `X-MatPhoto-Play` naming the file; a server that never answers holding nothing
+    longer than the idle timeout; with `[VideoFact]` a large original read through ranges by the engine – a frame and a seek), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`: frames in order by the
     sound's clock, the range and its end, the loop, frame steps also with VFR, a seek while playing and a keyframe seek while dragging, fifty openings and
     stops, a stop from its own event, a stop while a read hangs, no sound device, sound only, OpenAL through its `null` driver – `ALSOFT_DRIVERS=null`);
     `VideoSyncReport` only with `THIXPHOTO_VIDEO_SYNC=<folder>` and alone (OpenAL's `wave` driver records what is played; the report compares the
@@ -230,7 +236,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        a clock: tests, no device); FakeVideoPlayer for the UI tests and the snapshots),
                        VideoRemux (the lossless copy: streams copied from the keyframe at or before the start – a file without an index is searched
                        back 5 s at a time –, the sound left out, the turn as the display matrix (MP4/MOV/3GP; av_display_rotation_set turns
-                       clockwise), the metadata kept (a phone's com.apple keys as keys); MTS → MKV; WMV, a mirror or a turned AVI/MKV refused)
+                       clockwise), the metadata kept (a phone's com.apple keys as keys); MTS → MKV; WMV, a mirror or a turned AVI/MKV refused; the picture's
+                       end cut by decode time as ffmpeg's stream copy does; written to `.part` and renamed only when whole – a read error or a stop throws)
   Faces/               FaceEngine (the port of MatPhoto's: YuNet 640 × 640 + five points, the face onto the ArcFace template 112 × 112, SFace
                        128 numbers of length 1; Skia pixels; IFaceAnalyzer; ONNX Runtime 1.32 has no osx-x64 library: IsAvailable false
                        there), FaceGrouping (MatPhoto's rule: the person of the most alike face ≥ 0.42, else 3 faces ≥ 0.47 make a person without
@@ -276,8 +283,10 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        PUT answered 404; originals downloaded once per file (DownloadOnceAsync: a lock per file, a `.part` of its own, the temporary folder
                        under DownloadLimit, 2 GB), above StreamAbove (64 MB) read through HttpRangeStream (HEAD, one open `bytes=N-` response, a new
                        one per seek back or far ahead, the idle timeout MatPhotoClient.IdleTimeout, every error an IOException); MatPhotoClient.DownloadAsync
-                       streams `original`, `play`, `render` without an overall timeout, waits through 202 (Retry-After, progress, 2 min without progress),
-                       turns 422 into its message; GetPlayableAsync (`play`) for the system player and the player's fallback, RenderVideoAsync (`render`))
+                       streams `original`, `play`, `render` without an overall timeout (the headers and every read: IdleTimeout), waits through 202 and 503
+                       (Retry-After; 2 min in which neither progress, phase, queue nor state changed: PreparationPatience), turns 422 into its message, names the
+                       file after `X-MatPhoto-Play`; a 404 in MatPhoto's words (StorageException.IsAnswered) = the video is gone, a bare one = an older
+                       MatPhoto; every field of `video` may be null (not known yet); GetPlayableAsync (`play`) for the system player and the player's fallback, RenderVideoAsync (`render`))
   Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state, ImportRun – the import history of this computer, never
                        synced), CatalogStore (index.db per library: the index – a cache, rebuilt from the files; also the vectors of the
                        search by meaning and the content hashes: ContentHash, filled lazily by the import (WithSizes/SetContentHash) or

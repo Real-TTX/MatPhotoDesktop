@@ -26,6 +26,7 @@ internal sealed class TestData : IDisposable
         CloudClient.HandlerForTests = null;
         MatPhotoClient.HandlerFactory = () => null;
         MatPhotoClient.IdleTimeout = TimeSpan.FromSeconds(60);
+        MatPhotoClient.PreparationPatience = TimeSpan.FromMinutes(2);
         MatPhotoSource.StreamAbove = 64L * 1024 * 1024;
         MatPhotoSource.DownloadLimit = 2L * 1024 * 1024 * 1024;
         AiClient.HandlerFactory = () => null;

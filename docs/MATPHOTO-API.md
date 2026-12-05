@@ -201,6 +201,9 @@ same NAS folder and a MatPhoto library see the same edit. Times are integer mill
 
 - `audioCodec: null` means no sound. `width` and `height` are upright: the sample aspect ratio applied, then the file's own rotation –
   before the person's turn.
+- **Any field of `video` may be `null`**: a video MatPhoto has not read yet, one with sound alone, a MatPhoto without ffmpeg send
+  `null` for what they do not know (`frameRate`, `durationMs`, `width`, `height`, the codecs). ThixPhoto reads `null` as "not known"
+  (0, no codec) – never as an error; a video without a length and without codecs has no facts yet.
 - `trimEndMs: null` = to the end, `posterTimeMs: null` = automatic (FORMAT.md's poster rule). A range shorter than 100 ms counts as
   none; values beyond the duration are kept and applied when read (FORMAT.md's reading rules).
 - For a video `develop` is `null`: its turn and mirror live in `video` (`rotation` 0–3 quarter turns clockwise, `flipHorizontal`).
@@ -212,10 +215,10 @@ same NAS folder and a MatPhoto library see the same edit. Times are integer mill
 
 | Request | Answer |
 |---|---|
-| `PUT libraries/{lib}/media/{id}/video` `{ "trimStartMs"?, "trimEndMs"?, "posterTimeMs"?, "mute"?, "rotation"?, "flipHorizontal"? }` | the Media. A field **left out keeps** its value. **`null` clears** `trimEndMs` (to the end) and `posterTimeMs` (automatic) – `null` for any other field is a 400. MatPhoto merges the body onto what it has and checks the result. **400** `{ message, field }` for `trimStartMs < 0`, `trimEndMs < trimStartMs + 100`, `posterTimeMs < 0`, `rotation` not 0–3, a wrong type, a name twice, a photo (`field: "video"`). Viewer: **403** (Editor and up). Hidden or unknown: **404**. |
+| `PUT libraries/{lib}/media/{id}/video` `{ "trimStartMs"?, "trimEndMs"?, "posterTimeMs"?, "mute"?, "rotation"?, "flipHorizontal"? }` | the Media. A field **left out keeps** its value. **`null` clears** `trimEndMs` (to the end) and `posterTimeMs` (automatic) – `null` for any other field is a 400. MatPhoto merges the body onto what it has and checks the result. **400** `{ message, field }` for `trimStartMs < 0`, `trimEndMs < trimStartMs + 100`, `posterTimeMs < 0`, `rotation` not 0–3, a wrong type, a name twice, a photo (`field: "video"`). Viewer: **403** (Editor and up). Hidden or unknown: **404** `{ message }` in MatPhoto's words. |
 | `PUT …/media/{id}/develop` on a video | **400** `{ "message": "Videos werden über …/video bearbeitet.", "field": "develop" }` |
-| `GET\|HEAD …/media/{id}/play` | **200**: the file, with a single `Range` and `HEAD` – the original with its MIME type when browsers play it (`direct`, `browser`), else MatPhoto's rendition (`video/mp4`). **202** `{ "state": "pending", "phase": "queued"\|"copy"\|"convert", "progress": 0–100, "queue": n }` with `Retry-After: 2` while MatPhoto prepares it (the request queues it). **422** `{ message, field: "play" }` when it failed. **404**. Viewer and up, shared links too. |
-| `GET\|HEAD …/media/{id}/render` | the frame-exact edited MP4 of the **current** edit: **200** (ranges, `Content-Disposition: attachment; filename="CLIP0001 (bearbeitet).mp4"`), **202** as above, **422** failed, **404** for a photo. Without an edit "Als MP4" of the whole video. Viewer and up (a download). |
+| `GET\|HEAD …/media/{id}/play` | **200**: the file, with a single `Range` and `HEAD` – the original with its MIME type when browsers play it (`direct`, `browser`), else MatPhoto's rendition (`video/mp4`). **202** `{ "state": "pending", "phase": "queued"\|"copy"\|"convert", "progress": 0–100, "queue": n }` with `Retry-After: 2` while MatPhoto prepares it (the request queues it). **503** `{ "state": "unavailable", "retryAfter": n }` with `Retry-After` while its storage cannot be reached. **422** `{ message, field: "play" }` when it failed. **404** `{ message }`. The header **`X-MatPhoto-Play: original|rendition`** says what came. Viewer and up, shared links too. |
+| `GET\|HEAD …/media/{id}/render` | the frame-exact edited MP4 of the **current** edit: **200** (ranges, `Content-Disposition: attachment; filename="CLIP0001 (bearbeitet).mp4"`), **202** and **503** as above, **422** failed (also a MatPhoto without an H.264 encoder), **404** `{ message }` for a photo or a video gone, a **bare 404** for a video with no picture whose sound is removed (nothing to render). Without an edit "Als MP4" of the whole video. Viewer and up (a download). |
 
 **What ThixPhoto does with them** (`MatPhotoSource`, `MatPhotoClient`, `HttpRangeStream`):
 
@@ -224,13 +227,17 @@ same NAS folder and a MatPhoto library see the same edit. Times are integer mill
   one download per file at a time – the tile, the player and an export share it; the folder is kept under 2 GB, the files read longest ago
   go first, half downloads of an earlier run are removed). A larger one is read where it is through **HTTP ranges**: `HEAD` for its
   length, then ONE open response of `bytes=N-` for the reads one after the other – a seek forward of up to 256 KB reads on in it, any
-  other seek opens the next one. Every read waits at most 60 s for its next bytes (no overall timeout on these downloads). The token goes
+  other seek opens the next one. The headers of every answer (`HEAD` too) and every read of a body wait at most 60 s (no overall timeout on
+  these downloads); a range read also ends at once when the engine stops reading (its cancel, its deadline, a watchdog). The token goes
   in the `Authorization` header, never in an address.
 - **`play`** only: as a fallback when its engine cannot decode the original, and for "Mit dem Player des Systems öffnen" (a 3GP becomes
-  an H.264 MP4 every system player knows).
+  an H.264 MP4 every system player knows). `X-MatPhoto-Play` names the file: a rendition is `.mp4`, the original keeps its extension.
 - **`render`** for the export "Als MP4 (von MatPhoto)", kept per edit.
-- While MatPhoto answers 202, ThixPhoto asks again after `Retry-After` and shows the progress; it gives up after 2 minutes without
-  progress. 422: MatPhoto's message is shown.
+- While MatPhoto answers 202 or 503, ThixPhoto asks again after `Retry-After` and shows the progress; it gives up after 2 minutes in
+  which neither `progress`, `phase`, `queue` nor `state` changed. 422: MatPhoto's message is shown.
+- A 404 **in MatPhoto's words** (`{ message }`) means the video is gone: "Dieses Video gibt es nicht mehr." – editing stays on for the
+  other videos. A **bare** 404 of `PUT …/video` or `play` is a route an older MatPhoto does not have (see below); one of `render` for a
+  video without a picture says MatPhoto makes no MP4 of it.
 - A change sends **only the fields the view changed** (another device's change of the other fields stays); the answer goes into the index
   as for marks (onto the row still where it was asked).
 - **A MatPhoto without the video API** answers `video` missing and `PUT …/video`, `play`, `render` 404: ThixPhoto plays the original and

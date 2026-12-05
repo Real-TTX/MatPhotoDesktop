@@ -161,12 +161,16 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     /// <summary>Until a video says otherwise, MatPhoto is taken to have the video API; an edit it does not know (404) switches editing off with its message.</summary>
     public bool CanEditVideos => _videoApi != false;
 
-    /// <summary><c>render</c>: MatPhoto's frame-exact MP4 of the edit as it is now (kept per edit; MatPhoto may first prepare it – the progress says how far).</summary>
+    /// <summary>
+    /// <c>render</c>: MatPhoto's frame-exact MP4 of the edit as it is now (kept per edit; MatPhoto may first prepare it – the progress says how far). A 404 in
+    /// MatPhoto's words: the video is gone; a bare one: a video with neither picture nor sound left (MatPhoto renders nothing of it), else a MatPhoto without
+    /// the route.
+    /// </summary>
     public async Task<string?> RenderVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
     {
         if (_videoApi == false)
         {
-            throw new BusinessException("Als MP4 umwandeln kann MatPhoto erst nach einem Update.");
+            throw new BusinessException(RenderUpdateMessage);
         }
 
         var edit = photo.EditStamp.Length > 0 ? photo.EditStamp : "original";
@@ -176,10 +180,15 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         }
         catch (StorageException ex) when (ex.IsNotFound)
         {
-            // 404: a MatPhoto without the video API
-            throw new BusinessException("Als MP4 umwandeln kann MatPhoto erst nach einem Update.");
+            throw ex.IsAnswered ? new BusinessException(GoneMessage)
+                : photo.Video is { HasVideo: false } ? new BusinessException("Dieses Video hat kein Bild – ohne seinen Ton macht MatPhoto kein MP4 daraus.")
+                : new BusinessException(RenderUpdateMessage);
         }
     }
+
+    private const string RenderUpdateMessage = "Als MP4 umwandeln kann MatPhoto erst nach einem Update.";
+
+    private const string GoneMessage = "Dieses Video gibt es nicht mehr.";
 
     /// <summary>
     /// A file the system's player opens: <c>play</c> – MatPhoto's H.264 rendition when the original is not one every player knows (a 3GP), else the original –;
@@ -194,12 +203,22 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
 
         try
         {
-            return await DownloadOnceAsync(photo, "play",
-                type => $"{photo.RemoteId}-{photo.Size}-play{(type == "video/mp4" ? ".mp4" : Path.GetExtension(photo.FileName))}", progress, cancellationToken);
+            // what came (X-MatPhoto-Play) names the file: the rendition is an MP4, the original keeps its extension
+            return await DownloadOnceAsync(photo, "play", answer => $"{photo.RemoteId}-{photo.Size}-play" + (answer?.Played switch
+            {
+                "rendition" => ".mp4",
+                "original" => Path.GetExtension(photo.FileName),
+                _ => answer?.MediaType == "video/mp4" ? ".mp4" : Path.GetExtension(photo.FileName),
+            }), progress, cancellationToken);
+        }
+        catch (StorageException ex) when (ex.IsNotFound && !ex.IsAnswered)
+        {
+            // a MatPhoto without the route
+            return await GetOriginalAsync(photo, cancellationToken);
         }
         catch (StorageException ex) when (ex.IsNotFound)
         {
-            return await GetOriginalAsync(photo, cancellationToken);
+            throw new BusinessException(GoneMessage);
         }
     }
 
@@ -220,9 +239,14 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         {
             media = await _client.PutVideoAsync(RemoteId, photo.RemoteId!, body, cancellationToken);
         }
+        catch (StorageException ex) when (ex.IsNotFound && ex.IsAnswered)
+        {
+            // MatPhoto's own 404: the video is gone (deleted, in the trash, the hidden video of a Live Photo) – editing stays for the others
+            throw new BusinessException(GoneMessage);
+        }
         catch (StorageException ex) when (ex.IsNotFound)
         {
-            // 404 for a video it has: a MatPhoto without the video API
+            // a 404 without MatPhoto's words: a MatPhoto without the route
             _videoApi = false;
             throw new BusinessException(VideoUpdateMessage);
         }
@@ -257,8 +281,20 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         var stream = first;
         return () =>
         {
-            // the first opening takes the stream asked for above, every other one (a player opened again) its own
-            var next = Interlocked.Exchange(ref stream, null) ?? HttpRangeStream.OpenAsync(_client.Streaming, address, CancellationToken.None).GetAwaiter().GetResult();
+            // the first opening takes the stream asked for above, every other one (a player opened again) its own – its HEAD waits the idle timeout at most
+            // (on the engine's thread, never the UI's); an error is an IOException, as of any read
+            if (Interlocked.Exchange(ref stream, null) is not { } next)
+            {
+                try
+                {
+                    next = HttpRangeStream.OpenAsync(_client.Streaming, address, CancellationToken.None).GetAwaiter().GetResult();
+                }
+                catch (StorageException ex)
+                {
+                    throw new IOException(ex.Message, ex);
+                }
+            }
+
             return VideoInput.FromStream(next, name);
         };
     }
@@ -267,7 +303,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     /// A file of a media downloaded once into the temporary folder of the library: one download per file at a time (a second caller waits and takes the
     /// file), then the folder is trimmed to <see cref="DownloadLimit"/>.
     /// </summary>
-    private async Task<string> DownloadOnceAsync(PhotoRecord photo, string kind, Func<string?, string> name, IProgress<WorkProgress>? progress,
+    private async Task<string> DownloadOnceAsync(PhotoRecord photo, string kind, Func<DownloadAnswer?, string> name, IProgress<WorkProgress>? progress,
         CancellationToken cancellationToken)
     {
         Directory.CreateDirectory(_downloads);
@@ -279,7 +315,8 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
             // a file of the same kind with any media type (play: MP4 or the original's)
             var known = name(null);
             var there = kind == "play"
-                ? Directory.EnumerateFiles(_downloads, Path.GetFileNameWithoutExtension(known) + ".*").FirstOrDefault(file => !file.EndsWith(".part", StringComparison.Ordinal))
+                ? Directory.EnumerateFiles(_downloads, Path.GetFileNameWithoutExtension(known) + ".*").FirstOrDefault(file => !file.EndsWith(".part", StringComparison.Ordinal)
+                    && Path.GetFileNameWithoutExtension(file) == Path.GetFileNameWithoutExtension(known))
                 : File.Exists(Path.Combine(_downloads, known)) ? Path.Combine(_downloads, known) : null;
             if (there is null)
             {
@@ -714,25 +751,29 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     {
         var video = media.Kind == "video" ? media.Video : null;
         var develop = video is null ? media.Develop ?? DevelopSettings.Default
-            : DevelopSettings.Default with { Rotation = ((video.Rotation % 4) + 4) % 4, FlipHorizontal = video.FlipHorizontal };
+            : DevelopSettings.Default with { Rotation = (((video.Rotation ?? 0) % 4) + 4) % 4, FlipHorizontal = video.FlipHorizontal ?? false };
+        var duration = media.DurationMs ?? video?.DurationMs;
+
+        // what MatPhoto has not read yet is not known here either (null), never a video without picture or sound
+        var known = video is not null && (duration is > 0 || video.VideoCodec is not null || video.AudioCodec is not null);
         var record = ToPhoto(media) with
         {
-            DurationMs = media.DurationMs ?? video?.DurationMs,
+            DurationMs = duration is > 0 ? duration : null,
             VideoEdit = video is null ? VideoEdit.Empty : new VideoEdit
             {
-                TrimStartMs = Math.Max(0, video.TrimStartMs),
+                TrimStartMs = Math.Max(0, video.TrimStartMs ?? 0),
                 TrimEndMs = video.TrimEndMs,
                 PosterTimeMs = video.PosterTimeMs,
-                Mute = video.Mute,
+                Mute = video.Mute ?? false,
             },
             VideoRotation = develop.Rotation,
             VideoFlip = develop.FlipHorizontal,
-            Video = video is null ? null : new VideoFacts
+            Video = !known ? null : new VideoFacts
             {
-                DurationMs = video.DurationMs ?? media.DurationMs ?? 0,
-                Width = video.Width,
-                Height = video.Height,
-                FrameRate = video.FrameRate,
+                DurationMs = duration is > 0 ? duration.Value : 0,
+                Width = video!.Width is > 0 ? video.Width.Value : media.Width,
+                Height = video.Height is > 0 ? video.Height.Value : media.Height,
+                FrameRate = video.FrameRate is > 0 and < 1000 ? video.FrameRate.Value : 0,
                 VideoCodec = video.VideoCodec,
                 AudioCodec = video.AudioCodec,
             },
