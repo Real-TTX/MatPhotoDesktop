@@ -183,6 +183,81 @@ public sealed class VideoExportTests : IDisposable
         Assert.Equal((0, 1), (result.Exported, result.Failed));
     }
 
+    [VideoFact]
+    public void The_end_is_cut_by_decode_time_so_no_frame_loses_the_one_it_is_predicted_from()
+    {
+        using (var input = VideoFixtures.Open("h264-aac.mov"))
+        {
+            // the fixture has B-frames (x264's default): a frame shown earlier is decoded later
+            var packets = VideoRemux.VideoPackets(input);
+            Assert.Contains(packets.Zip(packets.Skip(1)), pair => pair.Second.Pts < pair.First.Pts);
+        }
+
+        using var whole = VideoFixtures.Open("h264-aac.mov");
+        var source = VideoRemux.VideoPackets(whole).Select(packet => packet.Size).ToList();
+        for (var end = 500; end <= 900; end += 40)
+        {
+            var output = Out($"end-{end}.mov");
+            using (var input = VideoFixtures.Open("h264-aac.mov"))
+            {
+                VideoRemux.Write(input, output, new VideoEdit { TrimEndMs = end }, 0, false, 3000);
+            }
+
+            // the copy is a run of the original in decode order: nothing in between left out
+            using var copy = VideoInput.FromFile(output);
+            var sizes = VideoRemux.VideoPackets(copy).Select(packet => packet.Size).ToList();
+            Assert.True(sizes.Count > 0 && sizes.SequenceEqual(source.Take(sizes.Count)), $"end {end}: {string.Join(",", sizes)} / {string.Join(",", source)}");
+            Assert.InRange(sizes.Count, end / 40, end / 40 + 4);
+        }
+    }
+
+    [VideoFact]
+    public void A_read_that_fails_midway_leaves_no_copy()
+    {
+        var output = Out("broken.mov");
+        var bytes = File.ReadAllBytes(VideoFixtures.Path("h264-aac.mov"));
+        using var input = VideoInput.FromStream(new FailingStream(bytes, failFrom: bytes.Length * 6 / 10), "MVI_0001.MOV");
+
+        Assert.Throws<VideoDecodeException>(() => VideoRemux.Write(input, output, VideoEdit.Empty with { TrimStartMs = 1300 }, 0, false, 3000));
+
+        Assert.False(File.Exists(output));
+        Assert.Empty(Directory.GetFiles(Path.GetDirectoryName(output)!, "*.part"));
+    }
+
+    [VideoFact]
+    public async Task A_still_takes_the_turn_shown_also_before_it_is_saved()
+    {
+        await OpenAsync(("h264-meta.mov", "MVI_0004.MOV"));
+        var video = TestData.Photo("MVI_0004.MOV");
+
+        var still = await VideoService.SaveFrameAsync(video.Id, 500, rotation: 1, flip: false);
+
+        Assert.Equal((180, 320), (still.Width, still.Height));
+        Assert.Equal(0, TestData.Photo("MVI_0004.MOV").VideoRotation);
+    }
+
+    /// <summary>A file whose bytes from <paramref name="failFrom"/> on cannot be read (a share that goes away while the copy is made: the header is read).</summary>
+    private sealed class FailingStream(byte[] bytes, long failFrom) : MemoryStream(bytes, writable: false)
+    {
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (Position >= failFrom)
+            {
+                throw new IOException("Der Netzwerkpfad wurde nicht gefunden.");
+            }
+
+            return base.Read(buffer, offset, (int)Math.Min(count, failFrom - Position));
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            var rented = new byte[buffer.Length];
+            var read = Read(rented, 0, rented.Length);
+            rented.AsSpan(0, read).CopyTo(buffer);
+            return read;
+        }
+    }
+
     private string Folder => Path.Combine(_data.Folder, "Bibliothek");
 
     private string Out(string name)

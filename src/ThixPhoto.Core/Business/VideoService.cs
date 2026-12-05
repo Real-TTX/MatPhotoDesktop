@@ -229,7 +229,7 @@ public static class VideoService
             }
 
             var mp4 = Sources.FolderSource.UniquePath(Path.Combine(folder, name + ".mp4"));
-            File.Copy(rendered, mp4);
+            await Task.Run(() => File.Copy(rendered, mp4), cancellationToken);
             return mp4;
         }
 
@@ -302,8 +302,9 @@ public static class VideoService
     /// <summary>
     /// "Standbild speichern": the frame at <paramref name="atMs"/> as a JPEG (quality 92) at the video's size, turned and mirrored as it is shown, into the
     /// album as a new photo (<c>CLIP0001 (Standbild 00-12).jpg</c>) with the video's date plus the time and its place, and the marks of the video but its flag.
+    /// <paramref name="rotation"/> and <paramref name="flip"/>: the turn and mirror the view shows (an edit not saved yet); null: what the library has.
     /// </summary>
-    public static async Task<PhotoRecord> SaveFrameAsync(long id, int atMs, CancellationToken cancellationToken = default)
+    public static async Task<PhotoRecord> SaveFrameAsync(long id, int atMs, int? rotation = null, bool? flip = null, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
@@ -313,7 +314,11 @@ public static class VideoService
         var jpeg = await VideoWork.RunAsync(() => VideoInput.FromFile(original), input =>
         {
             using var frame = VideoFrames.Read(input, atMs, 0);
-            using var turned = DevelopEngine.ApplyGeometry(frame, DevelopSettings.Default with { Rotation = video.VideoRotation, FlipHorizontal = video.VideoFlip });
+            using var turned = DevelopEngine.ApplyGeometry(frame, DevelopSettings.Default with
+            {
+                Rotation = (((rotation ?? video.VideoRotation) % 4) + 4) % 4,
+                FlipHorizontal = flip ?? video.VideoFlip,
+            });
             return ImageEncoder.Jpeg(turned, 92);
         }, TimeSpan.FromMinutes(2), cancellationToken);
         var taken = video.TakenDate.AddMilliseconds(atMs);

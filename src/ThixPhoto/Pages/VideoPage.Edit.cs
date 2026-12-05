@@ -365,7 +365,8 @@ public sealed partial class VideoPage
 
         try
         {
-            var still = await VideoService.SaveFrameAsync(video.Id, player.PositionMs);
+            // the turn and mirror shown – also one the save of the edit has not written yet
+            var still = await VideoService.SaveFrameAsync(video.Id, player.PositionMs, _rotation, _flip);
             ShowNote($"Standbild „{still.FileName}“ gespeichert.");
         }
         catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException

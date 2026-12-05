@@ -26,7 +26,10 @@ public static unsafe class VideoRemux
 
     /// <summary>
     /// Writes the copy to <paramref name="output"/> (its extension from <see cref="OutputExtension"/>). <paramref name="rotation"/> and <paramref name="flip"/> are
-    /// the person's turn and mirror; the file's own rotation stays under them. Answers where the copy really starts and ends.
+    /// the person's turn and mirror; the file's own rotation stays under them. Answers where the copy really starts and ends. The copy is written to
+    /// <c>&lt;output&gt;.part</c> and renamed only when it is whole: a read that fails (a share away, a broken file) or is stopped throws, and leaves nothing.
+    /// The end is cut by decode time, as ffmpeg's stream copy does: every frame written has its references (a B-frame shown before the end is never
+    /// written without the frame it is predicted from), so the copy may show a frame or two past the end.
     /// </summary>
     public static VideoCut Write(VideoInput input, string output, VideoEdit edit, int rotation, bool flip, int durationMs)
     {
@@ -62,8 +65,9 @@ public static unsafe class VideoRemux
         }
 
         var (start, end) = edit.Range(durationMs > 0 ? durationMs : facts.DurationMs);
+        var part = output + ".part";
         AVFormatContext* target = null;
-        if (ffmpeg.avformat_alloc_output_context2(&target, null, muxer, output) < 0 || target is null)
+        if (ffmpeg.avformat_alloc_output_context2(&target, null, muxer, part) < 0 || target is null)
         {
             throw new VideoDecodeException($"{input.Name}: no {muxer} writer");
         }
@@ -117,7 +121,7 @@ public static unsafe class VideoRemux
 
             if ((target->oformat->flags & ffmpeg.AVFMT_NOFILE) == 0)
             {
-                Check(ffmpeg.avio_open(&target->pb, output, ffmpeg.AVIO_FLAG_WRITE), "open the copy", input.Name);
+                Check(ffmpeg.avio_open(&target->pb, part, ffmpeg.AVIO_FLAG_WRITE), "open the copy", input.Name);
             }
 
             Check(ffmpeg.avformat_write_header(target, &options), "header", input.Name);
@@ -130,7 +134,8 @@ public static unsafe class VideoRemux
 
             double? cutStart = videoIndex < 0 ? start : null;
             var videoDone = videoIndex < 0;
-            while (ffmpeg.av_read_frame(source, packet) >= 0)
+            int read;
+            while ((read = ffmpeg.av_read_frame(source, packet)) >= 0)
             {
                 try
                 {
@@ -158,7 +163,8 @@ public static unsafe class VideoRemux
                         continue;
                     }
 
-                    if (time >= end - 0.5)
+                    // the picture is cut by decode time (its references stay), the sound by its time
+                    if ((index == videoIndex ? reader.DecodeMs(packet) : time) >= end - 0.5)
                     {
                         if (index == videoIndex)
                         {
@@ -197,7 +203,14 @@ public static unsafe class VideoRemux
                 }
             }
 
+            EnsureWhole(input, read);
             Check(ffmpeg.av_write_trailer(target), "trailer", input.Name);
+            if ((target->oformat->flags & ffmpeg.AVFMT_NOFILE) == 0)
+            {
+                Check(ffmpeg.avio_closep(&target->pb), "close the copy", input.Name);
+            }
+
+            File.Move(part, output, overwrite: true);
             return new VideoCut((int)Math.Round(cutStart ?? start), end);
         }
         finally
@@ -210,6 +223,32 @@ public static unsafe class VideoRemux
             }
 
             ffmpeg.avformat_free_context(target);
+            if (File.Exists(part))
+            {
+                File.Delete(part);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A read that ended for another reason than the end of the file – an I/O error the input saw, a stop (cancel, deadline, a watchdog) – fails the copy:
+    /// a cut-off copy is never taken for a whole one.
+    /// </summary>
+    private static void EnsureWhole(VideoInput input, int read)
+    {
+        if (input.IsStopped)
+        {
+            throw new VideoDecodeException($"{input.Name}: the copy was stopped", isStopped: true);
+        }
+
+        if (input.ReadError is { } error)
+        {
+            throw new VideoDecodeException($"{input.Name}: read: {error.Message}", isStopped: true);
+        }
+
+        if (read < 0 && read != ffmpeg.AVERROR_EOF)
+        {
+            throw new VideoDecodeException($"{input.Name}: read: {MediaReader.ErrorText(read)}");
         }
     }
 
@@ -226,7 +265,8 @@ public static unsafe class VideoRemux
             reader.SeekTo(seekTo);
             double? best = null;
             double? first = null;
-            while (ffmpeg.av_read_frame(source, packet) >= 0)
+            int read;
+            while ((read = ffmpeg.av_read_frame(source, packet)) >= 0)
             {
                 try
                 {
@@ -256,11 +296,43 @@ public static unsafe class VideoRemux
                 }
             }
 
+            if (read < 0)
+            {
+                EnsureWhole(reader.Input, read);
+            }
+
             if (best is not null || seekTo <= 0)
             {
                 return (best ?? first, seekTo);
             }
         }
+    }
+
+    /// <summary>The packets of the picture in decode order – their decode and presentation times (in the stream's time base) and sizes (tests).</summary>
+    internal static List<(long Dts, long Pts, int Size, bool Key)> VideoPackets(VideoInput input)
+    {
+        using var reader = new MediaReader(input, withAudio: false, threads: 1);
+        var source = reader.Format;
+        var packet = ffmpeg.av_packet_alloc();
+        var packets = new List<(long, long, int, bool)>();
+        try
+        {
+            while (ffmpeg.av_read_frame(source, packet) >= 0)
+            {
+                if (packet->stream_index == reader.VideoIndex)
+                {
+                    packets.Add((packet->dts, packet->pts, packet->size, (packet->flags & ffmpeg.AV_PKT_FLAG_KEY) != 0));
+                }
+
+                ffmpeg.av_packet_unref(packet);
+            }
+        }
+        finally
+        {
+            ffmpeg.av_packet_free(&packet);
+        }
+
+        return packets;
     }
 
     private static bool HasAppleKeys(AVDictionary* metadata)

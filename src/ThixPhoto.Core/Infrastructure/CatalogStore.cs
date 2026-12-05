@@ -1260,9 +1260,12 @@ internal sealed partial class CatalogStore : IDisposable
 
         if (version < 7)
         {
-            // the sidecars of videos are read again at the next scan (their time counts as unknown): the video properties come in
-            command.CommandText = "UPDATE Photo SET SidecarModified = 0 WHERE Kind = 1 AND SidecarModified > 0";
+            // the sidecars of videos are read again at the next scan – also of one without a sidecar of its own, which an older ThixPhoto gave the Adobe sidecar
+            // of the photo of its Live Photo (its time stood for it): the time of every video counts as unread, so the scan reads what is there now (the video
+            // properties come in, the photo's marks go); a video of MatPhoto keeps the version of its pictures there
+            command.CommandText = "UPDATE Photo SET SidecarModified = $unread WHERE Kind = 1 AND RemoteId IS NULL";
             command.Parameters.Clear();
+            command.Parameters.AddWithValue("$unread", SidecarUnread);
             command.ExecuteNonQuery();
         }
 

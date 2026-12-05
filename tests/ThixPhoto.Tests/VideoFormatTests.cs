@@ -299,6 +299,41 @@ public sealed class VideoFormatTests : IDisposable
         Assert.Equal(500, TestData.Photo("CLIP0003.3GP").VideoEdit.TrimStartMs);
     }
 
+    [Fact]
+    public async Task An_index_of_schema_6_forgets_the_marks_a_video_took_from_the_photo_of_its_live_photo()
+    {
+        var nas = await OpenAsync("h264-noaudio.mp4", "IMG_0001.MOV");
+        var album = Path.Combine(nas, Album.Replace('/', Path.DirectorySeparatorChar));
+        using (var bitmap = new SkiaSharp.SKBitmap(64, 48))
+        using (var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 80))
+        {
+            File.WriteAllBytes(Path.Combine(album, "IMG_0001.JPG"), data.ToArray());
+        }
+
+        // Lightroom's sidecar of the photo, IMG_0001.xmp
+        XmpSidecar.Write(Path.Combine(album, "x.jpg"), PhotoMarks.Empty with { Rating = 5 }, DevelopSettings.Default);
+        File.Move(Path.Combine(album, "x.jpg.xmp"), Path.Combine(album, "IMG_0001.xmp"));
+        await LibraryService.ScanAsync();
+        Assert.Equal((5, 0), (TestData.Photo("IMG_0001.JPG").Marks.Rating, TestData.Photo("IMG_0001.MOV").Marks.Rating));
+
+        // a ThixPhoto of schema 6 gave the video the photo's sidecar: its marks and its time
+        var library = LibraryService.Current!;
+        var index = Path.Combine(AppPaths.LibraryDirectory(library.Id), "index.db");
+        LibraryService.Close();
+        using (var connection = new SqliteConnection($"Data Source={index};Pooling=false"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            var stamp = new DateTimeOffset(File.GetLastWriteTimeUtc(Path.Combine(album, "IMG_0001.xmp"))).ToUnixTimeMilliseconds();
+            command.CommandText = $"UPDATE Photo SET Rating = 5, SidecarModified = {stamp} WHERE FileName = 'IMG_0001.MOV'; PRAGMA user_version = 6";
+            command.ExecuteNonQuery();
+        }
+
+        await LibraryService.OpenAsync(library.Id);
+        await LibraryService.ScanAsync();
+        Assert.Equal((5, 0), (TestData.Photo("IMG_0001.JPG").Marks.Rating, TestData.Photo("IMG_0001.MOV").Marks.Rating));
+    }
+
     private static string Local(string root, string libraryPath) => LibraryLayout.ToLocal(root, libraryPath);
 
     private async Task<string> OpenAsync(string fixture, string name)

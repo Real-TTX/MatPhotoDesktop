@@ -79,8 +79,19 @@ internal sealed unsafe class MediaReader : IDisposable
         return pts == ffmpeg.AV_NOPTS_VALUE ? double.NaN : ToMs(pts, stream->time_base);
     }
 
+    /// <summary>The decode time of a packet in ms (its dts, else its pts; the same scale as <see cref="PacketMs"/>): what a stream copy cuts by.</summary>
+    internal double DecodeMs(AVPacket* packet)
+    {
+        var stream = _format->streams[packet->stream_index];
+        var dts = packet->dts != ffmpeg.AV_NOPTS_VALUE ? packet->dts : packet->pts;
+        return dts == ffmpeg.AV_NOPTS_VALUE ? double.NaN : ToMs(dts, stream->time_base);
+    }
+
     /// <summary>A time in ms (second 0 = the first frame shown) in a stream's time base, the format's start included.</summary>
     internal long ToStream(double ms, AVRational timeBase) => (long)Math.Round(ms / 1000 / ffmpeg.av_q2d(timeBase)) + StartIn(timeBase);
+
+    /// <summary>What it reads from.</summary>
+    internal VideoInput Input => _input;
 
     public bool HasVideo => _video is not null;
 
