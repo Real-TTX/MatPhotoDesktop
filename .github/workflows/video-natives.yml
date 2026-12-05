@@ -1,0 +1,239 @@
+name: video-natives
+
+# Builds ThixPhoto's video natives: our own minimal LGPL FFmpeg (avcodec, avformat, avutil, avfilter with buffer, buffersink,
+# format, bwdif and scale, swscale, swresample; zlib static) and OpenAL Soft as shared libraries for win-x64, osx-arm64 and osx-x64,
+# and publishes them as the GitHub release video-natives-<ffmpeg tag>-<run> with
+#   thix-video-natives-<rid>.zip (the libraries under their soname, LICENSES/, BUILD.txt with the configure line),
+#   SHA256SUMS, natives.json (tags, commits, configure lines, sizes) and the exact source tarballs (the LGPL source offer).
+# Run by hand only (workflow_dispatch), at least for every FFmpeg point release of the pinned major (security fixes of decoders).
+# Then put the new tag, version and SHA-256 sums into natives/video-natives.json (the summary of the release job prints it);
+# scripts/video-natives.sh <rid>… fetches the zips and packs them as the local NuGet package Thix.VideoNatives.
+# Never delete a video-natives-* release a shipped ThixPhoto links to: it is the source offer of that version.
+#
+# FFmpeg: the newest n9.x tag with the sonames of FFmpeg.AutoGen 9.0.1.1 (avcodec-63, avformat-63, avutil-61, swscale-10,
+# swresample-7, avfilter-12). OpenAL Soft: a release tag (C++20; built for macOS 13.0, mingw with static libgcc, libstdc++, winpthread).
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: video-natives
+  cancel-in-progress: false
+
+env:
+  FFMPEG_TAG: n9.1
+  FFMPEG_VERSION: '9.1'
+  FFMPEG_URL: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz
+  FFMPEG_SHA256: 1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+  OPENAL_TAG: '1.25.2'
+  OPENAL_URL: https://github.com/kcat/openal-soft/archive/refs/tags/1.25.2.tar.gz
+  OPENAL_SHA256: fb27e5839aa11f0e5b9d33756965291fad5d6909ab928ea1f796f4a1a6877894
+  ZLIB_VERSION: '1.4'
+  ZLIB_URL: https://github.com/madler/zlib/releases/download/v1.4/zlib-1.4.tar.gz
+  ZLIB_SHA256: 02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
+  MACOS_MIN: '13.0'
+
+jobs:
+  # The exact tarballs every build uses and the release offers, checked against the pinned SHA-256.
+  sources:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download and check the sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir sources && cd sources
+          curl -fsSL --retry 3 -o "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_URL"
+          curl -fsSL --retry 3 -o "openal-soft-$OPENAL_TAG.tar.gz" "$OPENAL_URL"
+          curl -fsSL --retry 3 -o "zlib-$ZLIB_VERSION.tar.gz" "$ZLIB_URL"
+          printf '%s  %s\n' "$FFMPEG_SHA256" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$OPENAL_SHA256" "openal-soft-$OPENAL_TAG.tar.gz" \
+            "$ZLIB_SHA256" "zlib-$ZLIB_VERSION.tar.gz" | sha256sum -c -
+          commit() { git ls-remote "$1" "refs/tags/$2^{}" "refs/tags/$2" | awk '{ print $1 }' | head -n1; }
+          {
+            echo "FFMPEG_COMMIT=$(git ls-remote https://github.com/FFmpeg/FFmpeg.git "refs/tags/$FFMPEG_TAG^{}" | awk '{ print $1 }')"
+            echo "OPENAL_COMMIT=$(commit https://github.com/kcat/openal-soft.git "$OPENAL_TAG")"
+            echo "ZLIB_COMMIT=$(commit https://github.com/madler/zlib.git "v$ZLIB_VERSION")"
+          } > sources.env
+          cat sources.env
+          grep -q '^FFMPEG_COMMIT=[0-9a-f]\{40\}$' sources.env
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources
+          path: sources/
+          retention-days: 2
+
+  windows:
+    needs: sources
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sources
+          path: sources
+
+      - name: Install mingw-w64, nasm
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 nasm pkg-config cmake zip
+
+      - name: Build (FFmpeg, OpenAL Soft)
+        run: bash natives/build.sh win-x64 sources stage
+
+      - name: Check (only system DLLs imported, only the natives)
+        run: bash scripts/check-video-natives.sh win-x64 stage/win-x64
+
+      - name: Zip
+        run: |
+          mkdir -p out
+          (cd stage/win-x64 && zip -X -9 -r ../../out/thix-video-natives-win-x64.zip .)
+          cp stage/build-win-x64.json out/
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: natives-win-x64
+          path: out/
+          retention-days: 2
+
+  macos:
+    needs: sources
+    # The Intel runner (as desktop.yml): x86_64 natively, arm64 as a cross build; the x86_64 libraries are loaded once here.
+    runs-on: macos-15-intel
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: sources
+          path: sources
+
+      - name: Install nasm
+        run: brew install nasm
+
+      - name: Build x86_64
+        run: bash natives/build.sh osx-x64 sources stage
+
+      - name: Build arm64 (cross)
+        run: bash natives/build.sh osx-arm64 sources stage
+
+      - name: Check (architecture, install names, rpath, minos, signature, only the natives)
+        run: |
+          bash scripts/check-video-natives.sh osx-x64 stage/osx-x64
+          bash scripts/check-video-natives.sh osx-arm64 stage/osx-arm64
+
+      # dyld loads the x86_64 set from its own folder (@rpath = @loader_path) and the licence FFmpeg reports is LGPL.
+      - name: Load the x86_64 libraries
+        run: |
+          python3 -I - "$PWD/stage/osx-x64" <<'EOF'
+          import ctypes, os, sys
+          d = sys.argv[1]
+          libs = {n: ctypes.CDLL(os.path.join(d, n)) for n in ["libavutil.61.dylib", "libswresample.7.dylib", "libswscale.10.dylib",
+                  "libavcodec.63.dylib", "libavformat.63.dylib", "libavfilter.12.dylib", "libopenal.1.dylib"]}
+          codec = libs["libavcodec.63.dylib"]; codec.avcodec_license.restype = ctypes.c_char_p
+          fmt = libs["libavformat.63.dylib"]
+          flt = libs["libavfilter.12.dylib"]; flt.avfilter_get_by_name.restype = ctypes.c_void_p
+          flt.avfilter_get_by_name.argtypes = [ctypes.c_char_p]
+          print("avformat", fmt.avformat_version() >> 16, "avcodec", codec.avcodec_version() >> 16, codec.avcodec_license().decode())
+          assert fmt.avformat_version() >> 16 == 63 and codec.avcodec_license().decode().startswith("LGPL")
+          for f in [b"buffer", b"buffersink", b"format", b"bwdif", b"scale"]:
+              assert flt.avfilter_get_by_name(f), f
+          print("filters ok, OpenAL loaded")
+          EOF
+
+      - name: Zip
+        run: |
+          mkdir -p out
+          for rid in osx-x64 osx-arm64; do
+            (cd "stage/$rid" && zip -X -9 -r "../../out/thix-video-natives-$rid.zip" .)
+            cp "stage/build-$rid.json" out/
+          done
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: natives-macos
+          path: out/
+          retention-days: 2
+
+  release:
+    needs: [sources, windows, macos]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: SHA256SUMS and natives.json
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          . ./sources.env
+          rm sources.env
+          tag="video-natives-$FFMPEG_TAG-$GITHUB_RUN_NUMBER"
+          version="$FFMPEG_VERSION.0.$GITHUB_RUN_NUMBER"
+          [ "$(echo "$FFMPEG_VERSION" | tr -cd . | wc -c)" = 1 ] || version="$FFMPEG_VERSION.$GITHUB_RUN_NUMBER"
+          sha256sum thix-video-natives-*.zip ffmpeg-*.tar.xz openal-soft-*.tar.gz zlib-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          rids='{}'
+          for rid in win-x64 osx-arm64 osx-x64; do
+            zip="thix-video-natives-$rid.zip"
+            rids=$(jq --arg rid "$rid" --arg zip "$zip" --arg sha "$(sha256sum "$zip" | cut -d' ' -f1)" \
+              --argjson zipped "$(stat -c %s "$zip")" --slurpfile build "build-$rid.json" \
+              '. + {($rid): ({zip: $zip, sha256: $sha, zippedBytes: $zipped} + ($build[0] | del(.rid)))}' <<< "$rids")
+            rm "build-$rid.json"
+          done
+          jq -n --arg tag "$tag" --arg version "$version" --arg repo "$GITHUB_REPOSITORY" --arg sha "$GITHUB_SHA" \
+            --argjson run "$GITHUB_RUN_NUMBER" --arg built "$(date -u +%Y-%m-%d)" \
+            --arg ffTag "$FFMPEG_TAG" --arg ffCommit "$FFMPEG_COMMIT" --arg ffTar "ffmpeg-$FFMPEG_VERSION.tar.xz" --arg ffUrl "$FFMPEG_URL" \
+            --arg alTag "$OPENAL_TAG" --arg alCommit "$OPENAL_COMMIT" --arg alTar "openal-soft-$OPENAL_TAG.tar.gz" --arg alUrl "$OPENAL_URL" \
+            --arg zVer "$ZLIB_VERSION" --arg zCommit "$ZLIB_COMMIT" --arg zTar "zlib-$ZLIB_VERSION.tar.gz" --arg zUrl "$ZLIB_URL" \
+            --arg macosMin "$MACOS_MIN" --argjson rids "$rids" \
+            '{tag: $tag, version: $version, origin: "own", built: $built, repository: $repo, commit: $sha, run: $run,
+              ffmpeg: {tag: $ffTag, commit: $ffCommit, licence: "LGPL-2.1-or-later", source: $ffTar, url: $ffUrl},
+              openal: {tag: $alTag, commit: $alCommit, licence: "LGPL-2.0-or-later", source: $alTar, url: $alUrl},
+              zlib: {version: $zVer, commit: $zCommit, licence: "Zlib", source: $zTar, url: $zUrl, linked: "static"},
+              macosMinimum: $macosMin, rids: $rids}' > natives.json
+          cat natives.json
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # natives/video-natives.json for the repository (scripts/video-natives.sh reads it)
+          {
+            echo '### natives/video-natives.json'
+            echo '```json'
+            jq '{tag, version, origin, built, repository, ffmpeg: .ffmpeg.tag, openal: .openal.tag,
+                 sha256: (.rids | map_values(.sha256)), zippedBytes: (.rids | map_values(.zippedBytes)),
+                 unzippedBytes: (.rids | map_values(.unzippedBytes))}' natives.json
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          ls -la
+
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          {
+            echo "ThixPhoto's video natives, built by video-natives.yml run $GITHUB_RUN_NUMBER from $GITHUB_SHA."
+            echo
+            echo "- FFmpeg $FFMPEG_TAG (LGPL 2.1 or later): avcodec, avformat, avutil, avfilter, swscale, swresample"
+            echo "- OpenAL Soft $OPENAL_TAG (LGPL 2 or later)"
+            echo "- zlib $ZLIB_VERSION, static"
+            echo
+            echo "Source code (unmodified, the LGPL source offer): the tarballs attached here. The configure and CMake lines are in"
+            echo "natives.json and in BUILD.txt of every zip; SHA256SUMS lists every file."
+          } > notes.md
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Video natives $FFMPEG_TAG (run $GITHUB_RUN_NUMBER)" \
+            --notes-file notes.md \
+            thix-video-natives-*.zip SHA256SUMS natives.json ffmpeg-*.tar.xz openal-soft-*.tar.gz zlib-*.tar.gz

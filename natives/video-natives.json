@@ -1,0 +1,24 @@
+{
+  "tag": "video-natives-n9.1-2",
+  "version": "9.1.0.2",
+  "origin": "own",
+  "built": "2026-12-05",
+  "repository": "Real-TTX/ThixPhoto",
+  "ffmpeg": "n9.1",
+  "openal": "1.25.2",
+  "sha256": {
+    "win-x64": "579b80c65593ddc3b3f74915b7079ebb96e9da3011fe8cd590ce72162d68db2d",
+    "osx-arm64": "8fb4603abea47c95c04799835a8522838bb693f9115b0b122ccbf5a8758fa677",
+    "osx-x64": "07ea424c85b1c67656aa34143352bf3303aed3a866afdf61cf331d79764f8154"
+  },
+  "zippedBytes": {
+    "win-x64": 6572320,
+    "osx-arm64": 4405621,
+    "osx-x64": 5054251
+  },
+  "unzippedBytes": {
+    "win-x64": 16993634,
+    "osx-arm64": 10125057,
+    "osx-x64": 12802452
+  }
+}
