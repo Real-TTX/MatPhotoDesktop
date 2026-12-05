@@ -94,7 +94,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     server stops sending or the sign-in is gone, ending with the input that reads it; a video MatPhoto has not read yet (every field `null`) and a
     sound alone; a video gone (MatPhoto's own 404) saying so without locking the edit, a bare 404 of a render of nothing; 503 and a queue that
     moves waited for, a preparation that stands still given up; `X-MatPhoto-Play` naming the file; a server that never answers holding nothing
-    longer than the idle timeout; with `[VideoFact]` a large original read through ranges by the engine – a frame and a seek), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`: frames in order by the
+    longer than the idle timeout; with `[VideoFact]` a large original read through ranges by the engine – a frame and a seek), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`, the clock moved only after the player's thread turned on its last time – `FfmpegVideoPlayer.Turns` –, so a busy runner makes them slower, never different; real time only in waits for a state, 10 s at most: frames in order by the
     sound's clock, the range and its end, the loop, frame steps also with VFR, a seek while playing and a keyframe seek while dragging, fifty openings and
     stops, a stop from its own event, a stop while a read hangs, no sound device, sound only, OpenAL through its `null` driver – `ALSOFT_DRIVERS=null`);
     `VideoSyncReport` only with `THIXPHOTO_VIDEO_SYNC=<folder>` and alone (OpenAL's `wave` driver records what is played; the report compares the

@@ -97,6 +97,11 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
     /// <summary>The player's thread has ended (tests).</summary>
     internal Task Ended => _ended.Task;
 
+    /// <summary>How many turns the player's thread has made (tests: with a ManualClock they wait until it turned on the clock's new time).</summary>
+    internal int Turns => Volatile.Read(ref _turns);
+
+    private int _turns;
+
     public void Open()
     {
         if (_thread is not null)
@@ -172,6 +177,8 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
                     _audio?.Pump();
                     _wake.Wait(250);
                 }
+
+                Interlocked.Increment(ref _turns);
             }
         }
         catch (Exception exception)

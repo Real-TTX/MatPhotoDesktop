@@ -346,9 +346,18 @@ public sealed class VideoWindowTests : IDisposable
         Assert.Equal("176 × 144 · H.263 · AMR-NB · 15 fps", page.Facts);
 
         Press(page, Key.Space);
-        for (var step = 0; step < 50 && page.View.FrameTimeMs < 1000; step++)
+
+        // the clock moves only after the player's thread turned on its last time: a busy machine makes it slower, never different
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (page.View.FrameTimeMs < 1000 && DateTime.UtcNow < deadline)
         {
             clock.Advance(40);
+            var turns = real!.Turns;
+            while (real.State == PlayerState.Playing && real.Turns < turns + 3 && DateTime.UtcNow < deadline)
+            {
+                await TestData.SettleAsync(1);
+            }
+
             await TestData.SettleAsync(1);
         }
 

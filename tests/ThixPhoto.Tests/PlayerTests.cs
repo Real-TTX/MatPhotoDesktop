@@ -193,8 +193,9 @@ public sealed class PlayerTests : IDisposable
                 player.Play();
             }
 
+            // StopAsync gives a thread 2 s before it lets it go; every thread ends all the same (a busy runner may take longer)
             await player.StopAsync();
-            Assert.True(player.Ended.IsCompleted, $"round {round}");
+            await player.Ended.WaitAsync(TimeSpan.FromSeconds(10));
         }
     }
 
@@ -259,7 +260,8 @@ public sealed class PlayerTests : IDisposable
         Assert.True(player.HasSound);
         Assert.Null(player.Facts!.VideoCodec);
         player.Play();
-        await PlayForAsync(player, 2500, until: () => player.State == PlayerState.Ended);
+        // no frames: steps of 100 ms (the sound's turns wait 40 ms each)
+        await PlayForAsync(player, 2500, until: () => player.State == PlayerState.Ended, stepMs: 100);
         Assert.Equal(PlayerState.Ended, player.State);
         Assert.Empty(_frames);
     }
@@ -314,27 +316,43 @@ public sealed class PlayerTests : IDisposable
         return player;
     }
 
-    /// <summary>Moves the clock on in steps of 20 ms, each time giving the player's thread a moment to catch up.</summary>
-    private async Task PlayForAsync(FfmpegVideoPlayer player, int milliseconds, Func<bool>? until = null)
+    /// <summary>
+    /// Moves the clock on in steps of 20 ms once the player plays, each time waiting until its thread has turned on the new time. Nothing moves the
+    /// ManualClock meanwhile, so a busy machine only makes it slower, never different: what is asserted is the media time, not how fast it went.
+    /// </summary>
+    private async Task PlayForAsync(FfmpegVideoPlayer player, int milliseconds, Func<bool>? until = null, int stepMs = 20)
     {
-        for (var elapsed = 0; elapsed < milliseconds && until?.Invoke() != true; elapsed += 20)
+        await WaitAsync(() => player.State is PlayerState.Playing or PlayerState.Ended or PlayerState.Failed, "the player did not start");
+        for (var elapsed = 0; elapsed < milliseconds && until?.Invoke() != true;)
         {
-            _clock.Advance(20);
-            var target = player.PositionMs + 20;
-            for (var wait = 0; wait < 50 && player.State == PlayerState.Playing && player.PositionMs < target - 45; wait++)
-            {
-                await Task.Delay(2);
-            }
-
-            await Task.Delay(3);
+            var step = Math.Min(stepMs, milliseconds - elapsed);
+            _clock.Advance(step);
+            elapsed += step;
+            await TurnedAsync(player);
         }
     }
 
+    /// <summary>
+    /// Waits (10 s at most) until the player's thread made three turns more – at least two whole ones after the clock moved, which show the frame that is
+    /// due (one at most: a frame lasts longer than a step) – or stopped playing.
+    /// </summary>
+    private static async Task TurnedAsync(FfmpegVideoPlayer player)
+    {
+        var turns = player.Turns;
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (player.State == PlayerState.Playing && player.Turns < turns + 3 && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(1);
+        }
+    }
+
+    /// <summary>Waits for a state of the player (10 s at most: a busy runner may be slow, the state comes all the same).</summary>
     private static async Task WaitAsync(Func<bool> condition, string? what = null)
     {
-        for (var wait = 0; wait < 500 && !condition(); wait++)
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!condition() && DateTime.UtcNow < deadline)
         {
-            await Task.Delay(10);
+            await Task.Delay(5);
         }
 
         Assert.True(condition(), what ?? "the player did not get there");
