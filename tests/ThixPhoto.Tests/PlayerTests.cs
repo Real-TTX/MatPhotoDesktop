@@ -274,6 +274,7 @@ public sealed class PlayerTests : IDisposable
         {
             output.Queue(new short[IAudioOutput.Rate * 2]);
             output.Play();
+            var watch = System.Diagnostics.Stopwatch.StartNew();
             var played = new List<long>();
             for (var turn = 0; turn < 40; turn++)
             {
@@ -282,9 +283,11 @@ public sealed class PlayerTests : IDisposable
                 await Task.Delay(10);
             }
 
+            // it goes on, never back, and never faster than the time that passed (a busy runner may take longer than 40 × 10 ms)
+            var elapsed = watch.ElapsedMilliseconds;
             Assert.Equal(played.Order(), played);
             Assert.True(played[^1] > IAudioOutput.Rate / 20, $"played {played[^1]}");
-            Assert.True(played[^1] < IAudioOutput.Rate, $"played {played[^1]}");
+            Assert.True(played[^1] <= (elapsed + 100) * IAudioOutput.Rate / 1000, $"played {played[^1]} in {elapsed} ms");
             output.Flush();
             Assert.Equal(0, output.PlayedFrames);
 
