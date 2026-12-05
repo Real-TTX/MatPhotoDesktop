@@ -18,7 +18,9 @@ code, comments and identifiers English.
 Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.4.0** (the desktop toolkit of MatDesign, branch `dev`: the ribbon line and the window placement), SQLite
 (Microsoft.Data.Sqlite), **SkiaSharp 2.88** (decode, develop, encode – use the 2.88 APIs), **Magick.NET-Q8** (HEIC, TIFF, RAW via
 LibRaw, EXIF writing; optional at run time: `MagickSupport.IsAvailable` – Magick.NET 15 has no native library for Intel Macs, there
-ThixPhoto reads only what Skia reads, the sample photos have no EXIF and `[MagickFact]` tests are skipped), **MetadataExtractor** (EXIF, XMP, QuickTime). The scaffolding (setup, updates, autostart, tray, self test,
+ThixPhoto reads only what Skia reads, the sample photos have no EXIF and `[MagickFact]` tests are skipped), **MetadataExtractor** (EXIF, XMP, QuickTime),
+**FFmpeg 9 (avcodec 63) through FFmpeg.AutoGen 9.0.1.1** and **OpenAL Soft** for videos (our own LGPL build, optional at run time:
+`VideoSupport.IsAvailable` – without the libraries photos work and videos show their icon). The scaffolding (setup, updates, autostart, tray, self test,
 snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY, SETUP.
 
 ## Build / run / test
@@ -65,7 +67,13 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     without the recognition reading the names, "Nicht diese Person" into the sidecar and respected after the file changed, a new photo of a named person
     named by itself, "Dieselbe Person wie" and a name another person has joining them, a face moved to a new name, forgetting; Lightroom's regions as
     elements read and a pet region kept, a star leaving the regions; `MatPhotoPeopleTests`: the names of MatPhoto's `marks.faces` as people, a star
-    keeping them, naming refused). No internet, no accounts.
+    keeping them, naming refused), the video engine (`VideoTests`, `[VideoFact]`: skipped without the natives unless
+    `THIXPHOTO_REQUIRE_VIDEO=1`, which CI sets – the version/licence, the probe of every fixture (length, display size with SAR then the file's
+    rotation, codecs, start time), exact seeks, VFR times, second 0 of a WMV and an MTS, bwdif, colours by matrix and range, the strip, the sound,
+    broken and empty files, umlauts, a file moved and deleted while it is open, the GC and the callbacks, the watchdog over a read that hangs, the crash
+    guard; the reading rules of `VideoEdit` without the engine). The **shared video fixtures** are in `tests/ThixPhoto.Tests/Fixtures/Video` with
+    `SHA256SUMS` (synthetic, made by its `make.sh` in a throwaway `linuxserver/ffmpeg` container on ve-docker-2 – never Docker Desktop here;
+    MatPhoto copies the same bytes; never commit real videos). No internet, no accounts.
   - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
     view writing sliders, album form, albums inside albums ("Liegt in" of the form – typing a name finds the place –, an album dragged in the
     menu – never into itself, also while a photo of it is open (the note over the photo saying so; beside Einstellungen and Über their message, every page a place for it, never the desktop), the album form beside the menu going on with it –, "Verschieben …" of the albums
@@ -129,6 +137,13 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   `Controls/PhotoSidebar` built from `MatNavItem`s because `MatNav` has no tree).
 - Icons: `cd tools && npm install && node logo.js && node render-icons.js` renders `branding/*.svg` into `branding/png` and
   `src/ThixPhoto/Assets` (accent `#B81F8A`, the same orchid MatPhoto wears).
+- **Video natives:** FFmpeg (avcodec/avformat/avutil/swscale/swresample + avfilter for bwdif) and OpenAL Soft come from our own LGPL build
+  (the natives workflow of T0, not ready yet) as the NuGet package `Thix.VideoNatives` in `natives/feed` (`scripts/video-natives.sh`,
+  git-ignored); `Directory.Build.props` references it only when `natives/feed/thix.videonatives.<VideoNativesVersion>.nupkg` is there (no NU1301
+  without it). `VideoSupport` loads them lazily from `THIXPHOTO_VIDEO_LIBS=<folder>`, then `<data>/video-libs/`, then the shipped ones (the
+  single-file extraction folder, the program's folder, `runtimes/<rid>/native` beside it). Locally: a folder with BtbN's `lgpl-shared` n9.x DLLs
+  (`avcodec-63.dll` …, `avfilter-12.dll`) and `OpenAL32.dll` (`soft_oal.dll` of the official `openal-soft-*-bin.zip`) in `THIXPHOTO_VIDEO_LIBS`.
+  Never ship DevEnvy, Homebrew or pyav-ffmpeg builds.
 - `THIXPHOTO_DATA_DIR=<folder>` runs an own instance with its own data (and its own device id: a second "computer").
 - `scripts/package-macos.sh` builds `ThixPhoto.app`, the update zip and the dmg.
 
@@ -137,7 +152,8 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
 ```
 src/ThixPhoto.Core     (no UI) models, business layer (static classes), library format, imaging, sources, infrastructure, native code
   MatCloud/            COPY of MatCloud's contract (CloudApps.Photo, general sync, sign-in, CloudHandoff)
-  Models/              Photo (PhotoRecord, PhotoMarks, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Develop (DevelopSettings,
+  Models/              Photo (PhotoRecord, PhotoMarks, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Video (VideoEdit – Range/PosterMs, the
+                       reading rules of the video format, Stamp –, VideoFacts), Develop (DevelopSettings,
                        DevelopPreset, ExportPreset), Query (PhotoQuery, PhotoScope, PhotoFilter, PhotoSort, PhotoCollection), Library,
                        Import, Trash, People (FaceRegion – the MWG region of PhotoMarks.Faces –, PersonCard, PersonFace, PhotoPerson,
                        FaceStatus), AppSettings (with the main window's WindowX / WindowY / WindowWidth / WindowHeight / WindowMode –
@@ -151,6 +167,19 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        and is read at every scan until it can, a change reads it first, nothing is written over it), LibraryJournal (own file
                        per device, whole lines only),
                        LibraryFiles (manifest, collections JSON)
+  Video/               the engine (FFmpeg through FFmpeg.AutoGen; every call on a thread of ours, never the UI thread): VideoSupport (loading,
+                       the lookup above, avcodec 63 and LGPL checked, av_log into the log: VideoLog, rate-limited), VideoInput (a file through
+                       a .NET FileStream with FileShare.ReadWrite|Delete – an open video never blocks a move – or any seekable stream, through
+                       a custom AVIOContext whose callbacks live in fields; a deadline and a CancellationToken in every read and in FFmpeg's
+                       interrupt callback), MediaReader (internal: demux, video decode – bwdif for interlaced frames when avfilter has it –,
+                       sound to 48 kHz stereo s16; second 0 = the first frame shown: the format's start time is subtracted; frames by
+                       best_effort_timestamp; a duration missing (MediaRecorder WebM) from the last packets; coded sizes over 8192 refused),
+                       FrameScaler (BGRA with the frame's matrix and range), VideoProbe (VideoFacts: display size = SAR applied, then the
+                       file's rotation), VideoFrames (Read: the first frame at t − 1 ms or later, the last one behind the end, upright;
+                       Strip: 60 frames in a sheet of ten columns, exact up to 5 min), VideoWork (a decode on a thread of its own with a
+                       watchdog: after the deadline the input is abandoned and the caller goes on; the thread frees its natives itself),
+                       VideoCrashGuard (`<data>/video-guard.txt` rewritten from memory while a video is decoded, deleted at a clean end; a
+                       file left over counts its videos once, two counts = crashed: not decoded by itself again)
   Faces/               FaceEngine (the port of MatPhoto's: YuNet 640 × 640 + five points, the face onto the ArcFace template 112 × 112, SFace
                        128 numbers of length 1; Skia pixels; IFaceAnalyzer; ONNX Runtime 1.32 has no osx-x64 library: IsAvailable false
                        there), FaceGrouping (MatPhoto's rule: the person of the most alike face ≥ 0.42, else 3 faces ≥ 0.47 make a person without
@@ -278,6 +307,9 @@ docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what Mat
 
 ## Rules
 
+- **Video engine:** every FFmpeg/OpenAL call runs on a thread ThixPhoto owns (the player's thread, a VideoWork thread), never on the UI thread and
+  never in a callback the UI waits for; whatever native an engine object allocates is freed by the thread that uses it (a thread given up on leaks,
+  it never frees under another one). Change the video format and the poster rule together with MatPhoto, like `DevelopEngine`.
 - **The files are the truth.** The index (`CatalogStore`) is a cache per computer; never put a database on the share. Every write to a
   library goes through `IPhotoSource` (sidecar atomically, then a journal line of THIS device), then the index.
 - The AI never writes anything of its own into a library: only the normal marks (`dc:title`, `dc:description`, `dc:subject`) through

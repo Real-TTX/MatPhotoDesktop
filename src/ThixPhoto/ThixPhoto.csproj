@@ -69,6 +69,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- FFmpeg.AutoGen binds the FFmpeg functions by reflection over its delegates: kept whole when the program is trimmed -->
+    <TrimmerRootAssembly Include="FFmpeg.AutoGen" />
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />

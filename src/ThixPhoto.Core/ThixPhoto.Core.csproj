@@ -48,4 +48,14 @@
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!--
+      Videos (Video/): the FFmpeg libraries (LGPL) through FFmpeg.AutoGen (MIT; binds avcodec 63) and OpenAL Soft (LGPL) for the sound, loaded at run time by
+      VideoSupport. The libraries come from Thix.VideoNatives (our own build, scripts/video-natives.sh) when it is in natives/feed; without it the build works
+      and videos show their icon (Directory.Build.props).
+    -->
+    <PackageReference Include="FFmpeg.AutoGen" Version="9.0.1.1" />
+    <PackageReference Include="Thix.VideoNatives" Version="$(VideoNativesVersion)" Condition="'$(HasVideoNatives)' == 'true'" />
+  </ItemGroup>
+
 </Project>

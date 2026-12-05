@@ -24,6 +24,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- the shared video fixtures (synthetic, made by Fixtures/Video/make.sh; MatPhoto has the same bytes) -->
+    <None Include="Fixtures/Video/**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\src\ThixPhoto.Core\ThixPhoto.Core.csproj" />
   </ItemGroup>
 

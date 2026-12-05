@@ -253,6 +253,7 @@ public partial class App : Application
         }
 
         Step("library", Database.Close);
+        Core.Video.VideoCrashGuard.CleanExit();
         _instance?.Dispose();
         Log.Info($"ThixPhoto ended after {watch.ElapsedMilliseconds} ms");
         _desktop?.Shutdown(0);

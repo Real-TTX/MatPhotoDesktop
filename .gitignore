@@ -27,3 +27,8 @@ node_modules/
 .claude/settings.local.json
 .claude/worktrees/
 secrets.local.props
+
+# The video natives (scripts/video-natives.sh)
+natives/pkg/
+natives/feed/
+natives/download/
