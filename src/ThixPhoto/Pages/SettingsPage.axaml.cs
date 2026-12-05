@@ -368,7 +368,15 @@ public partial class SettingsPage : UserControl
 
         Apply(() =>
         {
-            SettingsService.Update(current => new AppSettings { FirstStartDone = current.FirstStartDone, WindowWidth = current.WindowWidth, WindowHeight = current.WindowHeight });
+            SettingsService.Update(current => new AppSettings
+            {
+                FirstStartDone = current.FirstStartDone,
+                WindowWidth = current.WindowWidth,
+                WindowHeight = current.WindowHeight,
+                WindowX = current.WindowX,
+                WindowY = current.WindowY,
+                WindowMode = current.WindowMode,
+            });
             PageMessage.Show("Die Einstellungen sind zurückgesetzt.", InfoSeverity.Success);
         });
     }

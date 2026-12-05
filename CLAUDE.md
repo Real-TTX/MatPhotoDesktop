@@ -15,7 +15,7 @@ every device. **Local AI** (like IMatch's AutoTagger): a model in Ollama / LM St
 (title, description, keywords into the XMP) and makes the search by meaning possible (text embeddings, cosine). UI language German;
 code, comments and identifiers English.
 
-Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop** (the desktop toolkit of MatDesign), SQLite
+Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.4.0** (the desktop toolkit of MatDesign, branch `dev`: the ribbon line and the window placement), SQLite
 (Microsoft.Data.Sqlite), **SkiaSharp 2.88** (decode, develop, encode – use the 2.88 APIs), **Magick.NET-Q8** (HEIC, TIFF, RAW via
 LibRaw, EXIF writing; optional at run time: `MagickSupport.IsAvailable` – Magick.NET 15 has no native library for Intel Macs, there
 ThixPhoto reads only what Skia reads, the sample photos have no EXIF and `[MagickFact]` tests are skipped), **MetadataExtractor** (EXIF, XMP, QuickTime). The scaffolding (setup, updates, autostart, tray, self test,
@@ -140,7 +140,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
   Models/              Photo (PhotoRecord, PhotoMarks, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Develop (DevelopSettings,
                        DevelopPreset, ExportPreset), Query (PhotoQuery, PhotoScope, PhotoFilter, PhotoSort, PhotoCollection), Library,
                        Import, Trash, People (FaceRegion – the MWG region of PhotoMarks.Faces –, PersonCard, PersonFace, PhotoPerson,
-                       FaceStatus), AppSettings, SyncState, InstallerConfig, BusinessException, LibraryClosedException (work on a
+                       FaceStatus), AppSettings (with the main window's WindowX / WindowY / WindowWidth / WindowHeight / WindowMode –
+                       MatDesktop's MatWindowPlacement, only SettingsService.Remember writes it), SyncState, InstallerConfig, BusinessException, LibraryClosedException (work on a
                        library closed or switched meanwhile ends with it: CatalogStore throws it once closed; App.OnUnhandledException
                        logs it without a message – the files were written before the index, the next scan brings the index up to date)
   Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, ContentHash (MatPhoto's rule: SHA-256 of a photo, of a
@@ -248,7 +249,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        FacePictureAsync (192 px from the undeveloped photo, kept in libraries/<id>/faces), WantedRegions + WriteRegionsAsync:
                        every write is a change of marks (CatalogService.ChangeMarksOfEachAsync: sidecar, journal, index); a MatPhoto library is
                        named in MatPhoto – its `marks.faces` are read only here)
-src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (title bar with the library chooser,
+src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (starts where it was: MatWindow.RestorePlacement –
+                       off the screens connected now centred in its default size, maximised or full screen again on the screen where it was, else the
+                       primary one, with normal bounds that fit; PlacementChanged → SettingsService.Remember; title bar with the library chooser,
                        PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel (the faces of a photo, named there; the person filter), PeoplePages (PeoplePage: the cards;
                        PersonPage: the name, the faces to tick, Fotos zeigen, Dieselbe Person wie, Verschieben zu, Nicht diese Person, Als Bild der
                        Person, Vergessen), DevelopPage, AlbumPages ("Liegt in" of the form,
