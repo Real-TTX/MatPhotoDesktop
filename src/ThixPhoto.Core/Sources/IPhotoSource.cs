@@ -53,11 +53,21 @@ internal interface IPhotoSource : IDisposable
     /// <summary>The library's videos get their posters made on this computer (a folder library); MatPhoto renders its own, like its photos' pictures.</summary>
     bool MakesVideoPosters { get; }
 
+    /// <summary>The library takes video edits (a MatPhoto older than the video API does not).</summary>
+    bool CanEditVideos { get; }
+
     /// <summary>
     /// Where the video engine reads a video from: a function that opens it on the thread that reads it (engine rule 1). A folder library: the file itself,
     /// read without blocking a move. MatPhoto: for now its original downloaded as for a photo (later: by range requests above 64 MB).
     /// </summary>
     Task<Func<VideoInput>> OpenVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Writes what a person set on a video – the edit with the turn and mirror – into the library (a folder library: the four video properties and the turn
+    /// into the sidecar, every other property kept; MatPhoto: <c>PUT …/video</c> with the fields that changed). Answers what the library has now.
+    /// A sidecar that cannot be read now is never written over (<see cref="IOException"/>).
+    /// </summary>
+    Task<VideoEditWritten> WriteVideoEditAsync(CatalogStore store, PhotoRecord photo, VideoEditChange change, CancellationToken cancellationToken);
 
     /// <summary>
     /// A rendered picture the server has (MatPhoto: its thumbnail or preview); null when the source has none and the photo is decoded here. It may be the

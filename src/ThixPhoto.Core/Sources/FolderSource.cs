@@ -206,11 +206,13 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         // now what the index did not know, which is no change of the photo
         var sidecarsRead = new List<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>();
         var readAtLast = new List<(long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)>();
+        var videoEdits = new List<(long Id, VideoEdit Edit)>();
         foreach (var item in sidecarOnly)
         {
-            if (ReadMarksOf(root, item.Id, item.Path, item.Listed, out var unreadable) is { } read)
+            if (ReadMarksOf(root, item.Id, item.Path, item.Listed, out var unreadable, out var video) is { } read)
             {
                 (item.Unread ? readAtLast : sidecarsRead).Add(read);
+                videoEdits.Add((item.Id, video));
             }
             else
             {
@@ -232,6 +234,9 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             store.UpdateReadAgain(readAtLast);
         }
 
+        // what the sidecars of videos say of their edits (after their development: the stamp takes the turn from it)
+        store.UpdateVideoEdits(videoEdits);
+
         // the sidecars an older ThixPhoto read: only a development that reads differently now changes, without counting as a change of the photo; a sidecar that
         // cannot be read now keeps the index as it is and is read again by itself at the next scans (a broken one: that ThixPhoto saw the same file)
         var readDifferently = 0;
@@ -243,12 +248,14 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             var unread = new List<long>();
             foreach (var item in batch)
             {
-                if (ReadMarksOf(root, item.Id, item.Path, listed: true, out var unreadable) is { } read)
+                if (ReadMarksOf(root, item.Id, item.Path, listed: true, out var unreadable, out var video) is { } read)
                 {
                     if (read.Develop != store.DevelopOf(item.Id) || !read.Marks.Faces.SequenceEqual(store.FacesOf(item.Id)))
                     {
                         changed.Add(read);
                     }
+
+                    store.UpdateVideoEdits([(item.Id, video)]);
                 }
                 else if (unreadable)
                 {
@@ -342,6 +349,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                 Latitude = metadata.Latitude,
                 Longitude = metadata.Longitude,
                 Marks = sidecar?.Marks ?? metadata.EmbeddedMarks ?? PhotoMarks.Empty,
+                VideoEdit = sidecar?.Video ?? VideoEdit.Empty,
             };
             return (photo, sidecar?.Develop ?? DevelopSettings.Default, status == SidecarStatus.Unreadable ? CatalogStore.SidecarUnread : SidecarStamp(local));
         }
@@ -358,8 +366,14 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     /// (<paramref name="listed"/>) is not there; the index keeps what it knows of the photo, a later scan reads it again.
     /// </summary>
     private static (long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)? ReadMarksOf(string root, long id, string libraryPath, bool listed,
-        out bool unreadable)
+        out bool unreadable) => ReadMarksOf(root, id, libraryPath, listed, out unreadable, out _);
+
+    /// <inheritdoc cref="ReadMarksOf(string, long, string, bool, out bool)"/>
+    /// <param name="video">What the sidecar of a video says of its edit (empty for a photo).</param>
+    private static (long Id, PhotoMarks Marks, DevelopSettings Develop, long SidecarModified)? ReadMarksOf(string root, long id, string libraryPath, bool listed,
+        out bool unreadable, out VideoEdit video)
     {
+        video = VideoEdit.Empty;
         var local = LibraryLayout.ToLocal(root, libraryPath);
         var sidecar = XmpSidecar.Read(local, out var status);
         unreadable = status == SidecarStatus.Unreadable || (status == SidecarStatus.None && listed);
@@ -369,6 +383,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             return null;
         }
 
+        video = sidecar?.Video ?? VideoEdit.Empty;
         return (id, sidecar?.Marks ?? PhotoMarks.Empty, sidecar?.Develop ?? DevelopSettings.Default, SidecarStamp(local));
     }
 
@@ -551,6 +566,26 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     public Task<ServerPicture?> GetServerPreviewAsync(PhotoRecord photo, bool thumbnail, CancellationToken cancellationToken) => Task.FromResult<ServerPicture?>(null);
 
     public bool MakesVideoPosters => true;
+
+    public bool CanEditVideos => true;
+
+    public Task<VideoEditWritten> WriteVideoEditAsync(CatalogStore store, PhotoRecord photo, VideoEditChange change, CancellationToken cancellationToken) =>
+        Task.Run(() =>
+        {
+            EnsureWritable();
+            var local = LibraryLayout.ToLocal(RootOrThrow, photo.Path);
+
+            // what the sidecar has now (another computer may have changed it): the change goes onto it; one that cannot be read now is not written over
+            var content = ReadSidecar(local, photo.FileName);
+            var develop = content?.Develop ?? store.DevelopOf(photo.Id);
+            var (edit, rotation, flip) = change.OnTo(content?.Video ?? store.VideoEditOf(photo.Id), develop.Rotation, develop.FlipHorizontal);
+            Business.VideoService.EnsureValid(edit);
+            develop = develop with { Rotation = ((rotation % 4) + 4) % 4, FlipHorizontal = flip };
+            var marks = content?.Marks ?? photo.Marks;
+            XmpSidecar.Write(local, marks, develop, (photo.Width, photo.Height), edit);
+            Journal([Entry(JournalChange.Photo, photo.Path)]);
+            return new VideoEditWritten(marks, develop, edit, SidecarStamp(local));
+        }, cancellationToken);
 
     public Task<Func<VideoInput>> OpenVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
     {
@@ -918,7 +953,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 
     /// <summary>The sidecars of a file outside a library: ThixPhoto's <c>IMG.JPG.xmp</c>, else Adobe's <c>IMG.xmp</c> (the first one there is taken).</summary>
     internal static IReadOnlyList<string> SourceSidecars(string sourcePath) =>
-        [.. new[] { LibraryLayout.SidecarOf(sourcePath), LibraryLayout.AdobeSidecarOf(sourcePath) }.Where(File.Exists).Take(1)];
+        LibraryLayout.ExistingSidecarOf(sourcePath) is { } sidecar ? [sidecar] : [];
 
     /// <summary>
     /// Takes the sidecars of a file the import moved out of the source – but an Adobe sidecar another photo of that name still shares (<c>IMG.CR2</c> and
@@ -1008,6 +1043,12 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         long stamp = 0;
         foreach (var path in new[] { LibraryLayout.SidecarOf(localPhotoPath), LibraryLayout.AdobeSidecarOf(localPhotoPath) })
         {
+            if (path != LibraryLayout.SidecarOf(localPhotoPath) && !LibraryLayout.MayUseAdobeSidecar(localPhotoPath))
+            {
+                // the Adobe sidecar of a Live Photo is its photo's
+                continue;
+            }
+
             var info = new FileInfo(path);
             if (info.Exists)
             {
@@ -1026,12 +1067,24 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             stamp = Milliseconds(own.LastWriteTimeUtc);
         }
 
-        if (files.TryGetValue(Path.ChangeExtension(fileName, ".xmp"), out var adobe))
+        if (files.TryGetValue(Path.ChangeExtension(fileName, ".xmp"), out var adobe) && !IsVideoBesidePhoto(files, fileName))
         {
             stamp = Math.Max(stamp, Milliseconds(adobe.LastWriteTimeUtc));
         }
 
         return stamp;
+    }
+
+    /// <summary>A video with a photo of its name in the same folder (a Live Photo): Adobe's sidecar of that name is the photo's.</summary>
+    private static bool IsVideoBesidePhoto(Dictionary<string, FileInfo> files, string fileName)
+    {
+        if (MediaFormats.Of(fileName)?.Kind != MediaKind.Video)
+        {
+            return false;
+        }
+
+        var stem = Path.GetFileNameWithoutExtension(fileName);
+        return files.Keys.Any(name => Path.GetFileNameWithoutExtension(name).Equals(stem, StringComparison.OrdinalIgnoreCase) && MediaFormats.Of(name)?.Kind == MediaKind.Photo);
     }
 
     private static long Milliseconds(DateTime utc) => new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToUnixTimeMilliseconds();

@@ -168,7 +168,7 @@ public partial class MainWindow : MatWindow
     public VideoPage VideoPage => _video.Value;
 
     /// <summary>The photo view, if it was ever shown, still writes a change (the end of a UI test waits for it before the library closes).</summary>
-    internal bool IsSavingForTests => _develop.IsValueCreated && _develop.Value.IsSaving;
+    internal bool IsSavingForTests => (_develop.IsValueCreated && _develop.Value.IsSaving) || (_video.IsValueCreated && _video.Value.IsSaving);
 
     public AlbumsPage AlbumsPage => _albums.Value;
 
@@ -244,7 +244,7 @@ public partial class MainWindow : MatWindow
 
         if (changes && _video.IsValueCreated)
         {
-            _video.Value.Leave();
+            await _video.Value.LeaveAsync();
         }
 
         await LibraryService.OpenAsync(id);

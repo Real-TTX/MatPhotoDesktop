@@ -75,7 +75,11 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     a phone's SAR, the turn of the sidecar, the poster key (turn, mirror, range, poster – never the sound or the length), Lightroom's values on a
     video not "bearbeitet", a poster of this computer's cache surviving the trimming and a second computer using the shared one without reading the
     video, a broken file and a voice memo, a video that crashed ThixPhoto twice, thirty videos that hang never taking a photo's slot and giving their
-    own back, an index set back to schema 5 by an older ThixPhoto), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`: frames in order by the
+    own back, an index set back to schema 5 by an older ThixPhoto), the video format (`VideoFormatTests`: the strict number of the four video
+    properties – the table MatPhoto has too –, the writing with at most three decimals, a round trip, marks and developments keeping them byte for
+    byte, element forms and several descriptions, a photo ignoring them, Adobe's sidecar of a Live Photo staying the photo's, an edit into sidecar +
+    journal + index and a second computer, only what the view changed going onto what the library has, a range under 0.1 s refused, a sidecar that
+    cannot be read never written over, schema 6 → 7 reading the sidecars of videos again), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`: frames in order by the
     sound's clock, the range and its end, the loop, frame steps also with VFR, a seek while playing and a keyframe seek while dragging, fifty openings and
     stops, a stop from its own event, a stop while a read hangs, no sound device, sound only, OpenAL through its `null` driver – `ALSOFT_DRIVERS=null`);
     `VideoSyncReport` only with `THIXPHOTO_VIDEO_SYNC=<folder>` and alone (OpenAL's `wave` driver records what is played; the report compares the
@@ -111,7 +115,8 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     them; `VideoWindowTests` (`FakeVideoPlayer` through `VideoService.PlayerFactory`, never a sound device): the tile's length, Enter opening the video
     view, the keys and the transport bar, stepping photo → video → photo in one list (the view replaced, going back to the grid), full screen and Esc,
     a library switch stopping the player, a video that cannot be played and no engine ("Mit dem Player des Systems öffnen"), no sound device and a
-    turned file, light/dark; with `[VideoFact]` the real engine: the poster in the grid and the real player with a `ManualClock` drawing into the view.
+    turned file, the panel "Bearbeiten" (I/O/T, a turn with the mirror on as seen, Ton entfernen, undo, a time typed – all into the XMP file),
+    light/dark; with `[VideoFact]` the real engine: the poster in the grid and the real player with a `ManualClock` drawing into the view.
   `THIXPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
   changing the engine or a look.
   Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`; after a test the token store stays in memory and
@@ -178,7 +183,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        logs it without a message – the files were written before the index, the next scan brings the index up to date)
   Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, ContentHash (MatPhoto's rule: SHA-256 of a photo, of a
                        large video its size and ends), XmpSidecar (read/update/write, keeps foreign
-                       properties; Read tells "none" from "cannot be read now" (SidecarStatus): such a sidecar keeps what the index knows
+                       properties; of a video also the four video properties – ReadVideo with the strict ParseSeconds, FormatSeconds; Update/Write
+                       with `video: null` leave them byte for byte, a value replaces them in every form; LibraryLayout.MayUseAdobeSidecar: Adobe's
+                       `<stem>.xmp` is never a video's beside a photo of that name; Read tells "none" from "cannot be read now" (SidecarStatus): such a sidecar keeps what the index knows
                        (a new photo is indexed without it: PhotoRecord.SidecarUnread – so is a known one the scan after an update cannot read)
                        and is read at every scan until it can, a change reads it first, nothing is written over it), LibraryJournal (own file
                        per device, whole lines only),
@@ -229,7 +236,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        development, DevelopSettings.Stamp: a change of the engine adds a revision to the stamps of the tools it changed and
                        raises CatalogStore's schema, which makes the stored stamps again). MatPhoto's
                        server has a port of this engine (../MatPhoto, Services/Library/DevelopEngine.cs): change both together
-  Sources/             IPhotoSource (the contract of a library; ImportFileAsync carries the sidecar and the file time, answers
+  Sources/             IPhotoSource (the contract of a library; WriteVideoEditAsync (VideoEditChange: only what the view changed onto what the
+                       library has), CanEditVideos, MakesVideoPosters, OpenVideoAsync; ImportFileAsync carries the sidecar and the file time, answers
                        ImportedFile.AlreadyThere when MatPhoto had the file), FolderSource (folder and SMB share: scan with sidecar stamps,
                        journals – a poll first works out what its lines mean and asks the disk, then changes the index: a folder counts as
                        gone only while the library's journals can be seen, else an IOException before anything changed and the lines are read
@@ -257,7 +265,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        from MatPhoto's `contentHash`, forgotten by the upsert when size or time changed; CatalogStore.Faces: Photo.Faces = the
                        regions of the sidecar, Face (box, features, person, Confirmed, Ignored, Grouped, InFile), Person (a name or none),
                        FaceRejection (a person of this computer or a name of the sidecar), FaceLook (the file looked at, the regions applied);
-                       ApplyRegions: a region on the face it overlaps by 30 %, else a face of its own; schema 5 reads every sidecar again; schema 6:
+                       ApplyRegions: a region on the face it overlaps by 30 %, else a face of its own; schema 5 reads every sidecar again; schema 7 the sidecars of videos (their
+                       video properties: UpdateVideoEdits); schema 6:
                        VideoFacts (+ the size and time of the file read: facts of a changed file count as none), DurationMs, VideoEdit (the edit
                        with the turn and mirror its poster shows); every writer takes the stamp from StampOf – a video's is its edit's, never
                        the crs: values Lightroom left on it; the columns are added by pragma_table_info, so an index an older ThixPhoto set back
@@ -295,7 +304,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        for the photo first, so "Entwicklung kopieren" and the photo view never start from a reading the server replaced;
                        GetToCopyAsync for the copy: a BusinessException while MatPhoto is offline or answers `developRead` false; ReadAsync for
                        the photo view: DevelopReading with a Doubt when the library cannot confirm it – the index stands in, no preset of it),
-                       VideoService (PosterAsync for the tiles; CreatePlayerAsync – the player reading where the library has the video, in the
+                       VideoService (SaveEditAsync – one after the other per library, EnsureValid: a range of at least 0.1 s –, EditBlockedReason,
+                       EditFooter; PosterAsync for the tiles; CreatePlayerAsync – the player reading where the library has the video, in the
                        crash guard while it opens; StripAsync – the seek strip, kept in libraries/<id>/strips; SystemPlayerFileAsync; Retry;
                        PlayerFactory/AvailableForTests for the UI tests and the snapshots), ThumbnailService.TrimThumbnails (after a scan: this computer's thumbnail cache loses what no photo shows any more; the
                        library's own cache on a share is never trimmed; the poster of a video of a folder library (VideoService.PosterAsync: the
@@ -336,12 +346,17 @@ src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, t
                        and the person's quarters, mirrored after the turn, in two WriteableBitmaps taking turns), VideoController (the player of
                        the page: its events posted to the UI with only the newest frame and one change waiting, never invoked; Close stops it on
                        the thread pool), VideoTransport (Abspielen/Pause, the time, the Zeitleiste with a frame of the strip while hovering,
-                       Einzelbild zurück/vor, Schleife, Lautstärke, Ton aus/an, Vollbild), FilmstripTile (photos and videos with a play badge),
+                       Einzelbild zurück/vor, Schleife, Lautstärke, Ton aus/an, Vollbild), VideoEditPanel ("Bearbeiten": Kürzen with the handles
+                       "Anfang/Ende des Ausschnitts" – an arrow a frame, Shift+arrow a second –, the playhead and the fields m:ss,fff, Drehen und
+                       spiegeln, Ton entfernen, Titelbild, the foot saying where it is kept), FilmstripTile (photos and videos with a play badge),
                        …). VideoPage is the video view (MainWindow.ShowItem routes by kind: a video there, a photo in the photo view; stepping
                        from one into the other replaces the view in the same list; the poster at once, the first frame of the range, keys Space/K,
                        J/L, , ., Home/End, M, ← →, F, F11 or a double click Vollbild – Esc ends it first –, the marks; no engine, a video it cannot
                        read or one that crashed ThixPhoto: the message with "Mit dem Player des Systems öffnen" / "Erneut versuchen"; no sound
-                       device: a note; a sound without a picture: "Nur Ton"). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to
+                       device: a note; a sound without a picture: "Nur Ton"; VideoPage.Edit: the edit shown at once – the player's range, the
+                       view's turn, the sound –, saved 600 ms after the last change or when a handle is let go, one save after the other and never
+                       onto the next video, undo/redo, another computer's change taken while nothing waits; Rückgängig, Wiederholen, turn, Spiegeln,
+                       Als Titelbild (T), the save chip and "Bearbeiten" (E) in its bar; I/O/T, Strg+← →, Strg+Z/Y). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to
                        its library id and to a version that changes in the same step as the photo – develops, marks and answers of the assistant
                        compare it; its saves run one at a time, each from what was written last, and what one brings back counts only for its
                        photo; a switch of the library through the window takes the view away, choosing the open one changes nothing; cropping is modal and keeps frame and

@@ -161,6 +161,55 @@ public static class VideoService
         File.Move(temporary, path, overwrite: true);
     }
 
+    /// <summary>
+    /// Saves what a person set on a video (the video view): only what the view changed since <see cref="VideoEditChange.FromEdit"/> goes onto what the library
+    /// has – into the sidecar (and a journal line) or to MatPhoto –, then into the index. One save after the other per library (as the marks). Answers what the
+    /// library has now.
+    /// </summary>
+    public static async Task<VideoEditWritten> SaveEditAsync(long id, VideoEditChange change, CancellationToken cancellationToken = default)
+    {
+        var session = LibraryService.RequireSession();
+        session.EnsureWritable();
+        var written = await session.ChangeOneByOneAsync(async () =>
+        {
+            var photo = session.Store.Find(id) ?? throw new BusinessException("Dieses Video gibt es nicht mehr.");
+            if (photo.Kind != MediaKind.Video)
+            {
+                throw new BusinessException("Nur Videos werden so bearbeitet.", "video");
+            }
+
+            var result = await session.Source.WriteVideoEditAsync(session.Store, photo, change, cancellationToken);
+            session.Store.UpdateMarks([(id, result.Marks, result.Develop, result.SidecarModified)]);
+            session.Store.UpdateVideoEdits([(id, result.Edit)]);
+            return result;
+        }, cancellationToken);
+        LibraryService.RaiseChanged();
+        return written;
+    }
+
+    /// <summary>Why videos of the open library cannot be edited here although it can be changed (an older MatPhoto); null: they can.</summary>
+    public static string? EditBlockedReason() =>
+        LibraryService.Session is { Source.CanEditVideos: false } ? "Zum Bearbeiten von Videos braucht MatPhoto ein Update." : null;
+
+    /// <summary>Where the edits of a video are kept, in words (the foot of the panel "Bearbeiten").</summary>
+    public static string EditFooter(PhotoRecord video) => LibraryService.Session?.Source.MakesVideoPosters == false
+        ? "Das Original bleibt unverändert. MatPhoto speichert die Änderungen."
+        : $"Das Original bleibt unverändert. Die Änderungen stehen in {video.FileName}.xmp.";
+
+    /// <summary>An edit a library takes (amendment 2): a range of at least 100 ms, no time below 0.</summary>
+    public static void EnsureValid(VideoEdit edit)
+    {
+        if (edit.TrimStartMs < 0 || edit.TrimEndMs < 0 || edit.PosterTimeMs < 0)
+        {
+            throw new BusinessException("Eine Zeit kann nicht vor dem Anfang des Videos liegen.", "video");
+        }
+
+        if (edit.TrimEndMs is { } end && end < edit.TrimStartMs + VideoEdit.MinRangeMs)
+        {
+            throw new BusinessException("Der Ausschnitt muss mindestens 0,1 s lang sein.", "trimEndMs");
+        }
+    }
+
     /// <summary>The video crashed ThixPhoto twice while it was read: it is not decoded by itself again (the page offers "Erneut versuchen").</summary>
     public static bool HasCrashed(PhotoRecord photo) =>
         LibraryService.Session is { } session && VideoCrashGuard.IsCrashed(session.Library.Id, photo.Path);

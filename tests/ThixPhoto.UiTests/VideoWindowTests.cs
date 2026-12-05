@@ -251,6 +251,58 @@ public sealed class VideoWindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task The_panel_trims_turns_mutes_and_sets_the_poster_into_the_xmp_file_with_undo()
+    {
+        var (window, video) = await OpenAsync();
+        window.ShowDevelop(video.Id, window.PhotosPage.Grid.Photos);
+        var page = await VideoPageAsync(window, video);
+        var player = _players[^1];
+        var sidecar = Path.Combine(_data.Folder, "Familienfotos", video.Path.Replace('/', Path.DirectorySeparatorChar));
+        Press(page, Key.E);
+        Assert.True(page.PanelToggle.IsChecked);
+        Assert.Null(page.EditPanel.LockedText);
+
+        // I at the frame shown near 1 s, O near 2 s (the end after that frame), T near 1.5 s (the fake player shows frames of 67 ms)
+        player.Seek(1000);
+        Press(page, Key.I);
+        player.Seek(2000);
+        Press(page, Key.O);
+        player.Seek(1500);
+        Press(page, Key.T);
+        await page.FlushAsync();
+        var edit = Core.Files.XmpSidecar.Read(sidecar)!.Video;
+        Assert.Equal(938, edit.TrimStartMs);
+        Assert.Equal(2010, edit.TrimEndMs);
+        Assert.Equal(1474, edit.PosterTimeMs);
+        Assert.Contains($"Range {edit.TrimStartMs}-{edit.TrimEndMs}", player.Commands);
+        Assert.Equal("Gespeichert", page.SaveState);
+
+        // turned right with the mirror on: as seen (DevelopSettings.Turned)
+        page.EditPanel.FlipSwitch.IsChecked = true;
+        Press(page, Key.Right, Ui.CommandKey.Modifier);
+        Assert.Equal((3, true), (page.ShownEdit.Rotation, page.ShownEdit.Flip));
+        Assert.Equal(270, page.View.Rotation!.Angle);
+        page.EditPanel.MuteSwitch.IsChecked = true;
+        Assert.True(player.IsMuted);
+        await page.FlushAsync();
+        var written = Core.Files.XmpSidecar.Read(sidecar)!;
+        Assert.Equal((3, true, true), (written.Develop.Rotation, written.Develop.FlipHorizontal, written.Video.Mute));
+        Assert.Equal((3, true), (CatalogService.Find(video.Id)!.VideoRotation, CatalogService.Find(video.Id)!.VideoFlip));
+
+        // undo: the sound back, written
+        Press(page, Key.Z, Ui.CommandKey.Modifier);
+        Assert.False(page.ShownEdit.Edit.Mute);
+        await page.FlushAsync();
+        Assert.False(Core.Files.XmpSidecar.Read(sidecar)!.Video.Mute);
+
+        // a time typed into the field
+        page.EditPanel.StartText.Text = "0:00,500";
+        page.EditPanel.StartText.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, Source = page.EditPanel.StartText });
+        await page.FlushAsync();
+        Assert.Equal(467, Core.Files.XmpSidecar.Read(sidecar)!.Video.TrimStartMs);
+    }
+
+    [AvaloniaFact]
     public async Task The_video_view_opens_in_light_and_dark()
     {
         var (window, video) = await OpenAsync();

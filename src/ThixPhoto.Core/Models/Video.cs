@@ -78,6 +78,28 @@ public sealed record VideoEdit
 }
 
 /// <summary>
+/// A change of a video's edit: the edit, turn and mirror the view shows now and those it started from (<see cref="From"/>) – only what the view changed goes
+/// onto what the library has (another computer's change meanwhile stays); for MatPhoto only the changed fields are sent.
+/// </summary>
+public sealed record VideoEditChange(VideoEdit Edit, int Rotation, bool Flip, VideoEdit FromEdit, int FromRotation, bool FromFlip)
+{
+    /// <summary>This change put on what the library has.</summary>
+    public (VideoEdit Edit, int Rotation, bool Flip) OnTo(VideoEdit edit, int rotation, bool flip) => (
+        new VideoEdit
+        {
+            TrimStartMs = Edit.TrimStartMs != FromEdit.TrimStartMs ? Edit.TrimStartMs : edit.TrimStartMs,
+            TrimEndMs = Edit.TrimEndMs != FromEdit.TrimEndMs ? Edit.TrimEndMs : edit.TrimEndMs,
+            PosterTimeMs = Edit.PosterTimeMs != FromEdit.PosterTimeMs ? Edit.PosterTimeMs : edit.PosterTimeMs,
+            Mute = Edit.Mute != FromEdit.Mute ? Edit.Mute : edit.Mute,
+        },
+        Rotation != FromRotation ? Rotation : rotation,
+        Flip != FromFlip ? Flip : flip);
+}
+
+/// <summary>What the library has after a video edit was written.</summary>
+public sealed record VideoEditWritten(PhotoMarks Marks, DevelopSettings Develop, VideoEdit Edit, long SidecarModified);
+
+/// <summary>
 /// What the engine read from a video file (<see cref="Video.VideoProbe"/>): kept in the index per file (forgotten when it changes). <see cref="Width"/> ×
 /// <see cref="Height"/> is the display size – the sample aspect ratio applied, then the file's own rotation –, the coded size is only used inside the engine.
 /// </summary>

@@ -1,3 +1,5 @@
+using ThixPhoto.Core.Models;
+
 namespace ThixPhoto.Core.Files;
 
 /// <summary>
@@ -35,6 +37,37 @@ public static class LibraryLayout
 
     /// <summary>The sidecar Adobe writes for a RAW (<c>IMG_0001.xmp</c>): read when ThixPhoto's own is missing (a library that came from Lightroom).</summary>
     public static string AdobeSidecarOf(string photoPath) => Path.ChangeExtension(photoPath, ".xmp");
+
+    /// <summary>
+    /// Adobe's sidecar may be a file's: always for a photo; for a video only when no photo of the same name lies beside it – in a Live Photo pair
+    /// <c>IMG_0001.HEIC</c> + <c>IMG_0001.MOV</c> the <c>IMG_0001.xmp</c> is the photo's (the format's reading rule 6). The folder is only looked at when there is
+    /// an Adobe sidecar at all.
+    /// </summary>
+    public static bool MayUseAdobeSidecar(string localPath)
+    {
+        if (MediaFormats.Of(localPath)?.Kind != MediaKind.Video || !File.Exists(AdobeSidecarOf(localPath)))
+        {
+            return true;
+        }
+
+        try
+        {
+            var folder = Path.GetDirectoryName(localPath) ?? ".";
+            var stem = Path.GetFileNameWithoutExtension(localPath);
+            return !Directory.EnumerateFiles(folder, stem + ".*").Any(file =>
+                Path.GetFileNameWithoutExtension(file).Equals(stem, StringComparison.OrdinalIgnoreCase) && MediaFormats.Of(file)?.Kind == MediaKind.Photo);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>The sidecar to read of a file: its own, else Adobe's when <see cref="MayUseAdobeSidecar"/> (null: neither is there).</summary>
+    public static string? ExistingSidecarOf(string localPath) =>
+        File.Exists(SidecarOf(localPath)) ? SidecarOf(localPath)
+        : File.Exists(AdobeSidecarOf(localPath)) && MayUseAdobeSidecar(localPath) ? AdobeSidecarOf(localPath)
+        : null;
 
     /// <summary>A path of the library (<c>a/b/c.jpg</c>) on this computer.</summary>
     public static string ToLocal(string root, string libraryPath) =>

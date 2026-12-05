@@ -32,8 +32,9 @@ internal sealed partial class CatalogStore : IDisposable
     /// 6: videos – what the engine read (VideoFacts, DurationMs) and what a person set (VideoEdit, with the turn and mirror the poster shows); the stamp of a video
     /// is the stamp of its edit (<see cref="StampOf"/>). Every column is added only when it is not there (an index an older ThixPhoto opened meanwhile is
     /// version 5 again with the columns kept).
+    /// 7: the sidecars of videos are read again once – what a person set on a video (the four video properties) comes into the index.
     /// </summary>
-    private const int SchemaVersion = 6;
+    private const int SchemaVersion = 7;
 
     private const string DevelopOutdatedKey = "develop-outdated";
 
@@ -489,6 +490,59 @@ internal sealed partial class CatalogStore : IDisposable
             return command.ExecuteNonQuery() > 0;
         }
     }
+
+    /// <summary>
+    /// What the sidecars of videos say of their edits (the scan, a video edit): the column with the turn and mirror of the development the index has, and the
+    /// stamp. Photos in the list are left as they are (a photo has no video edit).
+    /// </summary>
+    public void UpdateVideoEdits(IReadOnlyCollection<(long Id, VideoEdit Edit)> edits)
+    {
+        if (edits.Count == 0)
+        {
+            return;
+        }
+
+        lock (_gate)
+        {
+            using var transaction = Connection.BeginTransaction();
+            var rows = new Dictionary<long, (MediaKind Kind, DevelopSettings Develop)>();
+            using (var select = Connection.CreateCommand())
+            {
+                select.Transaction = transaction;
+                select.CommandText = "SELECT Id, Kind, Develop FROM Photo WHERE Id IN (SELECT value FROM json_each($ids))";
+                select.Parameters.AddWithValue("$ids", JsonSerializer.Serialize(edits.Select(edit => edit.Id)));
+                using var reader = select.ExecuteReader();
+                while (reader.Read())
+                {
+                    rows[reader.GetInt64(0)] = ((MediaKind)reader.GetInt32(1),
+                        reader.IsDBNull(2) ? DevelopSettings.Default : Deserialize<DevelopSettings>(reader.GetString(2)) ?? DevelopSettings.Default);
+                }
+            }
+
+            using var command = Connection.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = "UPDATE Photo SET VideoEdit = $videoedit, EditStamp = $stamp, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2 WHERE Id = $id AND Kind = 1";
+            var id = command.Parameters.Add("$id", SqliteType.Integer);
+            var json = command.Parameters.Add("$videoedit", SqliteType.Text);
+            var stamp = command.Parameters.Add("$stamp", SqliteType.Text);
+            command.Parameters.AddWithValue("$now", Now());
+            foreach (var (photoId, edit) in edits)
+            {
+                if (rows.TryGetValue(photoId, out var row) && row.Kind == MediaKind.Video)
+                {
+                    id.Value = photoId;
+                    json.Value = (object?)VideoEditJson(row.Kind, edit, row.Develop) ?? DBNull.Value;
+                    stamp.Value = StampOf(row.Kind, row.Develop, edit);
+                    command.ExecuteNonQuery();
+                }
+            }
+
+            transaction.Commit();
+        }
+    }
+
+    /// <summary>The edit of a video as the index knows it (empty for a photo or an unknown id).</summary>
+    public VideoEdit VideoEditOf(long id) => Find(id)?.VideoEdit ?? VideoEdit.Empty;
 
     /// <summary>Forgets what the engine read from a video ("Erneut versuchen": read it again).</summary>
     public void ForgetVideoFacts(long id)
@@ -1201,6 +1255,14 @@ internal sealed partial class CatalogStore : IDisposable
             id.Value = photo.Id;
             stamp.Value = photo.Stamp;
             videoEdit.Value = (object?)photo.VideoEdit ?? DBNull.Value;
+            command.ExecuteNonQuery();
+        }
+
+        if (version < 7)
+        {
+            // the sidecars of videos are read again at the next scan (their time counts as unknown): the video properties come in
+            command.CommandText = "UPDATE Photo SET SidecarModified = 0 WHERE Kind = 1 AND SidecarModified > 0";
+            command.Parameters.Clear();
             command.ExecuteNonQuery();
         }
 

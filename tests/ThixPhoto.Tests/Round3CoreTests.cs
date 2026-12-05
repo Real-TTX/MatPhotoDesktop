@@ -289,7 +289,7 @@ public sealed class Round3CoreTests : IDisposable
             Assert.Empty(store.FacesOf(store.FindByPath($"{Album}/IMG_1.JPG")!.Id));
         }
 
-        Assert.Equal(6L, Scalar(path, "PRAGMA user_version"));
+        Assert.Equal(7L, Scalar(path, "PRAGMA user_version"));
         Assert.Equal(1L, Scalar(path, "SELECT COUNT(*) FROM pragma_table_info('Photo') WHERE name = 'VideoFacts'"));
         Assert.Equal(1L, Scalar(path, "SELECT COUNT(*) FROM pragma_table_info('Photo') WHERE name = 'Faces'"));
     }

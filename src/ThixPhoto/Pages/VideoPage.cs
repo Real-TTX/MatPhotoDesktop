@@ -20,9 +20,10 @@ namespace ThixPhoto.Pages;
 /// slim bar above (back, the items before and after, the name), the transport bar below the picture, the marks and the facts at the foot and the filmstrip of
 /// the view (photos and videos; a photo opens the photo view in this place). Click = play/pause, double-click or F11 = Vollbild, Esc ends Vollbild first.
 /// Keys: Space/K play/pause, J/L −5/+5 s, , . a frame back/on, Home/End the start/end of the range, M Ton aus, ← → the item before/after, F "Nur das Video",
-/// 0–5, P, X, U, 6–9 the marks. When the engine is missing or cannot read the video, the page says so and offers the system's player.
+/// 0–5, P, X, U, 6–9 the marks; the panel "Bearbeiten" (E, VideoPage.Edit.cs): I/O Anfang/Ende hier, T Titelbild, Strg/⌘+← → turn, Strg/⌘+Z/Y undo/redo.
+/// When the engine is missing or cannot read the video, the page says so and offers the system's player.
 /// </summary>
-public sealed class VideoPage : UserControl
+public sealed partial class VideoPage : UserControl
 {
     private readonly VideoView _view = new();
     private readonly VideoController _controller;
@@ -66,6 +67,9 @@ public sealed class VideoPage : UserControl
 
     /// <summary>A single click waits this long for a second one: a double click goes to full screen without playing first.</summary>
     private readonly DispatcherTimer _clickTimer = new() { Interval = TimeSpan.FromMilliseconds(280) };
+
+    /// <summary>The range the strip of the timeline was made for.</summary>
+    private (int Start, int End) _stripRange;
 
     public VideoPage()
     {
@@ -118,6 +122,7 @@ public sealed class VideoPage : UserControl
             }
         };
         _view.SizeChanged += (_, _) => _controller.ViewResized(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
+        Ui.WhileShown(this, () => LibraryService.Changed += OnLibraryChanged, () => LibraryService.Changed -= OnLibraryChanged, () => { });
         AddHandler(KeyDownEvent, OnKeyDown, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         AttachedToVisualTree += (_, _) =>
         {
@@ -162,6 +167,7 @@ public sealed class VideoPage : UserControl
         _sessionMuted = false;
         _sessionVolume = 1;
         _isFilmstripOpen = true;
+        _isPanelOpen = false;
     }
 
     internal VideoView View => _view;
@@ -208,12 +214,22 @@ public sealed class VideoPage : UserControl
     /// <summary>Says over the video what the window did meanwhile (an album dragged in the menu).</summary>
     internal void ShowMessage(string message, InfoSeverity severity) => ShowNote(message);
 
+    /// <summary>The page is left for another library: the player stops and what the view changed is written into the library before it closes.</summary>
+    public async Task LeaveAsync()
+    {
+        Leave();
+        await FlushAsync();
+    }
+
     /// <summary>The page is left (another page, another library, the window): the player stops.</summary>
     public void Leave()
     {
         _loadVersion++;
         _loading.Cancel();
         _controller.Close();
+
+        // what the view changed is written – into the library of the video
+        _ = FlushAsync();
     }
 
     /// <summary>The window went to the tray (or was hidden otherwise): the video pauses.</summary>
@@ -239,7 +255,7 @@ public sealed class VideoPage : UserControl
         _filmstripToggle.IsCheckedChanged += (_, _) => ShowFilmstrip(_filmstripToggle.IsChecked == true);
 
         _top.Children.Add(Ui.Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { back, _previous, _next } }, Dock.Left));
-        _top.Children.Add(Ui.Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { _filmstripToggle } }, Dock.Right));
+        _top.Children.Add(Ui.Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { BuildEditing(), _filmstripToggle } }, Dock.Right));
         _top.Children.Add(new StackPanel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _detail } });
 
         // the stage: the video with what the page says over it
@@ -282,12 +298,17 @@ public sealed class VideoPage : UserControl
         };
         _filmstripHost.Child = _filmstrip;
 
+        var left = new DockPanel();
+        left.Children.Add(Ui.Docked(_filmstripHost, Dock.Bottom));
+        left.Children.Add(Ui.Docked(_bottom, Dock.Bottom));
+        left.Children.Add(Ui.Docked(_transport, Dock.Bottom));
+        left.Children.Add(_stageFrame);
+        var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        body.Children.Add(left);
+        body.Children.Add(Ui.Cell(_side, 0, 1));
         var page = new DockPanel();
         page.Children.Add(Ui.Docked(_top, Dock.Top));
-        page.Children.Add(Ui.Docked(_filmstripHost, Dock.Bottom));
-        page.Children.Add(Ui.Docked(_bottom, Dock.Bottom));
-        page.Children.Add(Ui.Docked(_transport, Dock.Bottom));
-        page.Children.Add(_stageFrame);
+        page.Children.Add(body);
         return page;
     }
 
@@ -303,10 +324,19 @@ public sealed class VideoPage : UserControl
         _loading = new CancellationTokenSource();
         var cancel = _loading.Token;
         _controller.Close();
+
+        // what was changed on the video before is written first – into its library
+        await FlushAsync();
+        if (load != _loadVersion)
+        {
+            return;
+        }
+
         _video = video;
         _videoLibrary = LibraryService.Current?.Id;
+        _stripRange = default;
         _view.Clear();
-        _view.SetTurn((video.Video?.FileQuarters ?? 0) + video.VideoRotation, video.VideoFlip);
+        LoadEdit(video);
         _soundOnly.IsVisible = false;
         _note.IsVisible = false;
         HideMessage();
@@ -425,28 +455,25 @@ public sealed class VideoPage : UserControl
             _status.IsVisible = false;
             _transport.IsEnabled = true;
             var facts = player.Facts;
-            ShowFacts(facts);
-            _view.SetTurn((facts?.FileQuarters ?? 0) + video.VideoRotation, video.VideoFlip);
+            ShowEditFacts(facts);
+            ShowEdit();
             _controller.ViewResized(TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
             _soundOnly.IsVisible = facts is { HasVideo: false };
-            player.SetMuted(_sessionMuted);
             player.SetVolume(_sessionVolume);
-            if (video.VideoEdit.Mute && facts is { HasAudio: true })
-            {
-                _transport.ShowNoSound("Ton entfernt – unter „Bearbeiten“ wieder einschalten");
-            }
-            else if (facts is { HasAudio: false })
-            {
-                _transport.ShowNoSound("Dieses Video hat keinen Ton");
-            }
-            else if (player.NoAudioDevice)
+            if (facts is { HasAudio: true } && !_edit.Mute && player.NoAudioDevice)
             {
                 ShowNote("Kein Audiogerät – das Video läuft ohne Ton.");
             }
+        }
 
+        // the strip of the timeline follows the range (not while a handle is dragged)
+        if (player.Range != _stripRange && _mergeKey is null && player.Range.EndMs < int.MaxValue)
+        {
+            _stripRange = player.Range;
             _ = ShowStripAsync(video, player.Range.StartMs, player.Range.EndMs, _loading.Token);
         }
 
+        _panel.ShowPosition(player.PositionMs);
         var (start, end) = player.Range;
         _transport.SetRange(start, end);
         _transport.ShowPosition(player.PositionMs);
@@ -611,7 +638,7 @@ public sealed class VideoPage : UserControl
     private void SetMuted(bool muted)
     {
         _sessionMuted = muted;
-        _controller.Player?.SetMuted(muted);
+        _controller.Player?.SetMuted(muted || _edit.Mute);
         _transport.ShowMuted(muted);
     }
 
@@ -641,7 +668,7 @@ public sealed class VideoPage : UserControl
         _stateBeforeFullScreen = main.WindowState;
         main.WindowState = WindowState.FullScreen;
         main.SetPhotoOnly(true);
-        _top.IsVisible = _bottom.IsVisible = _filmstripHost.IsVisible = false;
+        _top.IsVisible = _bottom.IsVisible = _filmstripHost.IsVisible = _side.IsVisible = false;
         _stageFrame.Margin = new Thickness(0);
         _stageFrame.CornerRadius = new CornerRadius(0);
     }
@@ -663,6 +690,7 @@ public sealed class VideoPage : UserControl
 
         _top.IsVisible = _bottom.IsVisible = true;
         _filmstripHost.IsVisible = _isFilmstripOpen;
+        _side.IsVisible = _isPanelOpen;
         _stageFrame.Margin = new Thickness(12, 0, 12, 0);
         _stageFrame.CornerRadius = new CornerRadius(10);
     }
@@ -721,6 +749,27 @@ public sealed class VideoPage : UserControl
         var command = e.KeyModifiers.HasFlag(Ui.CommandKey.Modifier);
         if (command)
         {
+            var handled = true;
+            switch (e.Key)
+            {
+                case Key.Z:
+                    Undo(-1);
+                    break;
+                case Key.Y:
+                    Undo(1);
+                    break;
+                case Key.Left when _turnLeft.IsEnabled:
+                    Turn(-1);
+                    break;
+                case Key.Right when _turnRight.IsEnabled:
+                    Turn(1);
+                    break;
+                default:
+                    handled = false;
+                    break;
+            }
+
+            e.Handled = handled;
             return;
         }
 
@@ -769,6 +818,18 @@ public sealed class VideoPage : UserControl
                 break;
             case Key.F:
                 ShowFilmstrip(!_isFilmstripOpen);
+                break;
+            case Key.E:
+                ShowPanel(!_isPanelOpen);
+                break;
+            case Key.I when _posterButton.IsEnabled:
+                Here(start: true);
+                break;
+            case Key.O when _posterButton.IsEnabled:
+                Here(start: false);
+                break;
+            case Key.T when _posterButton.IsEnabled:
+                PosterHere();
                 break;
             default:
                 Func<IReadOnlyCollection<long>, Task>? change = e.Key switch

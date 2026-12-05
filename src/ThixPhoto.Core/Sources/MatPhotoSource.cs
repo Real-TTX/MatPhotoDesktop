@@ -143,6 +143,11 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
 
     public bool MakesVideoPosters => false;
 
+    public bool CanEditVideos => false;
+
+    public Task<VideoEditWritten> WriteVideoEditAsync(CatalogStore store, PhotoRecord photo, VideoEditChange change, CancellationToken cancellationToken) =>
+        throw new BusinessException("Zum Bearbeiten von Videos braucht MatPhoto ein Update.");
+
     public async Task<Func<VideoInput>> OpenVideoAsync(PhotoRecord photo, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
     {
         // as today: the original downloaded, then played here (the stream above 64 MB comes with the MatPhoto-library work)

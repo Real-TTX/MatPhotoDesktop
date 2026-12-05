@@ -147,6 +147,40 @@ ihn schreiben und lesen, und so, wie MatPhoto ihn schreibt und liest (dieselbe N
   Element wird nur neu geschrieben, wenn sich die Gesichter geändert haben – ein Stern lässt Lightroms Bereiche, wie sie sind.
 - Ein Bereich und ein gefundenes Gesicht sind dasselbe Gesicht, wenn sie sich zu mindestens 30 % überlappen (Schnitt durch Vereinigung).
 
+## Videos
+
+Videos werden wie Fotos nie verändert. Was man an einem Video einstellt – Anfang und Ende, Drehen und Spiegeln, Ton aus, Titelbild –,
+steht in der XMP-Datei daneben (`CLIP0001.3GP.xmp`); ThixPhoto und MatPhoto lesen und schreiben sie gleich, ein Video zeigt in beiden
+denselben Ausschnitt, dasselbe Titelbild und dieselbe Drehung.
+
+| Eigenschaft | XMP | Bedeutung | fehlt |
+|---|---|---|---|
+| Anfang | `thixphoto:TrimStart` | Sekunden ab dem ersten Bild, das ein Player zeigt (bis 3 Nachkommastellen, Punkt) | 0 |
+| Ende | `thixphoto:TrimEnd` | Sekunden; das Bild an dieser Stelle gehört nicht mehr dazu; größer als der Anfang | bis zum Schluss |
+| Titelbild | `thixphoto:PosterTime` | Sekunden | automatisch |
+| Ton entfernt | `thixphoto:Mute` | `True` | mit Ton |
+| Drehen, Spiegeln | `thixphoto:Rotation`, `thixphoto:FlipHorizontal` | Vierteldrehungen im Uhrzeigersinn **zusätzlich** zur Drehung, die die Datei selbst mitbringt; gespiegelt wird nach dem Drehen | nicht gedreht |
+
+- Sekunde 0 ist das erste Bild, das ein Player zeigt (die Startzeit des Containers zählt nicht mit, wie bei `ffmpeg -ss` und im Browser).
+  Gezeigt wird ab dem ersten Bild, dessen Zeit mindestens der Wert minus eine Millisekunde ist; ThixPhoto und MatPhoto schreiben immer
+  die Zeit eines Bildes.
+- Ein Ende hinter dem Schluss gilt als Schluss (der Wert bleibt stehen). Ist der Ausschnitt kürzer als 0,1 s, gelten Anfang und Ende nicht.
+- Das Titelbild gilt nur innerhalb des Ausschnitts; sonst – und ohne Titelbild – ist es das Bild 1 s nach dem Anfang, bei einem
+  Ausschnitt von höchstens 2 s das Bild am Anfang.
+- Zahlen werden streng gelesen: nur Ziffern, höchstens ein Punkt mit Ziffern danach (`1.2`, `45`, `0.033`), auf die Millisekunde gerundet;
+  ein Vorzeichen, ein Exponent, ein Komma, `NaN` oder mehr als 24 Stunden gelten als nicht da. Geschrieben werden höchstens drei
+  Nachkommastellen ohne Nullen am Ende. Die vier Eigenschaften werden als Attribut und als Element jeder `rdf:Description` gelesen; wer sie
+  schreibt oder entfernt, tut es in jeder Form.
+- Fotos haben diese Eigenschaften nicht (ein Foto, das sie hat, übergeht sie). Andere Entwicklungswerte an einem Video bleiben in der
+  Datei stehen, wirken aber noch nicht.
+- Ein Video liest Adobes `CLIP0001.xmp` nur, wenn kein Foto desselben Namens daneben liegt (bei einem Live Photo gehört sie dem Foto).
+- Ein Stern, ein Stichwort oder ein Name an einem Video lässt diese Eigenschaften, wie sie sind. Ältere Programme behalten sie und
+  spielen das Video ungekürzt.
+- Eine Änderung eines Videos ist eine Zeile `Photo` im Journal, wie die eines Fotos.
+- Die Titelbilder liegen wie die Vorschaubilder der Fotos in `.thixphoto/cache/` (ihr Schlüssel: Datei, Größe, Zeit und
+  `vp1|Drehung|Spiegeln|Anfang|Ende|Titelbild`, wie gespeichert – nie der Ton oder die Länge, so findet ein zweiter Computer sie, ohne das
+  Video zu lesen).
+
 ## `.thixphoto/library.json`
 
 ```json

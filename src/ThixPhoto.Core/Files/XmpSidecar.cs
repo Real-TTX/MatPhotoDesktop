@@ -6,8 +6,11 @@ using ThixPhoto.Core.Models;
 
 namespace ThixPhoto.Core.Files;
 
-/// <summary>What a sidecar says about its photo.</summary>
-public sealed record SidecarContent(PhotoMarks Marks, DevelopSettings Develop);
+/// <summary>What a sidecar says about its photo (<see cref="Video"/>: what a person set on a video; always empty for a photo).</summary>
+public sealed record SidecarContent(PhotoMarks Marks, DevelopSettings Develop)
+{
+    public VideoEdit Video { get; init; } = VideoEdit.Empty;
+}
 
 /// <summary>How reading the sidecar of a photo went.</summary>
 public enum SidecarStatus
@@ -37,6 +40,8 @@ public enum SidecarStatus
 /// <c>crs:ColorNoiseReduction</c>, <c>crs:SplitToningShadowHue|ShadowSaturation|HighlightHue|HighlightSaturation|Balance</c></item>
 /// <item><c>thixphoto:Enhance</c>, <c>thixphoto:Sky</c>, <c>thixphoto:GoldenHour</c>, <c>thixphoto:Foliage</c>, <c>thixphoto:Glow</c> (ThixPhoto's own tools)</item>
 /// <item><c>thixphoto:Flag</c>, <c>thixphoto:Rotation</c>, <c>thixphoto:FlipHorizontal</c>, <c>thixphoto:Angle</c>, <c>thixphoto:CropLeft|Top|Right|Bottom</c></item>
+/// <item>of a video only: <c>thixphoto:TrimStart</c>, <c>thixphoto:TrimEnd</c>, <c>thixphoto:PosterTime</c> (decimal seconds) and <c>thixphoto:Mute</c>
+/// (docs/FORMAT.md "Videos") – owned by a video edit alone: a change of marks or development leaves them as they are</item>
 /// <item><c>mwg-rs:Regions</c>: the face regions (MWG, as Lightroom, digiKam and MatPhoto write them) with <c>mwg-rs:Name</c> and ThixPhoto's
 /// <c>thixphoto:NotNames</c>; only the regions of type <c>Face</c> are ThixPhoto's – other regions stay as they are, and the element is only written again when the
 /// faces changed</item>
@@ -121,9 +126,10 @@ public static class XmpSidecar
     /// </summary>
     public static SidecarContent? Read(string photoPath, out SidecarStatus status)
     {
+        var isVideo = MediaFormats.Of(photoPath)?.Kind == MediaKind.Video;
         foreach (var path in new[] { LibraryLayout.SidecarOf(photoPath), LibraryLayout.AdobeSidecarOf(photoPath) })
         {
-            if (!File.Exists(path))
+            if (!File.Exists(path) || (path != LibraryLayout.SidecarOf(photoPath) && !LibraryLayout.MayUseAdobeSidecar(photoPath)))
             {
                 continue;
             }
@@ -132,7 +138,9 @@ public static class XmpSidecar
             {
                 var document = Parse(File.ReadAllText(path));
                 status = SidecarStatus.Read;
-                return new SidecarContent(ReadMarks(document), ReadDevelop(document));
+
+                // a photo that has the video properties ignores them (reading rule 4)
+                return new SidecarContent(ReadMarks(document), ReadDevelop(document)) { Video = isVideo ? ReadVideo(document) : VideoEdit.Empty };
             }
             catch (XmlException)
             {
@@ -154,11 +162,12 @@ public static class XmpSidecar
     /// Writes the marks and the development of a photo into its sidecar, keeping every other property of the file. Atomic: a reader never sees half a file.
     /// <paramref name="size"/>: the photo's size upright, which face regions are written for (<c>mwg-rs:AppliedToDimensions</c>).
     /// </summary>
-    public static void Write(string photoPath, PhotoMarks marks, DevelopSettings develop, (int Width, int Height)? size = null)
+    /// <paramref name="video"/>: the edit of a video (null: its four properties stay as they are – a change of marks or development).
+    public static void Write(string photoPath, PhotoMarks marks, DevelopSettings develop, (int Width, int Height)? size = null, VideoEdit? video = null)
     {
         var path = LibraryLayout.SidecarOf(photoPath);
         XDocument? existing = null;
-        var source = File.Exists(path) ? path : File.Exists(LibraryLayout.AdobeSidecarOf(photoPath)) ? LibraryLayout.AdobeSidecarOf(photoPath) : null;
+        var source = LibraryLayout.ExistingSidecarOf(photoPath);
         if (source is not null)
         {
             try
@@ -171,7 +180,7 @@ public static class XmpSidecar
             }
         }
 
-        var text = Serialize(Update(existing, marks, develop, size));
+        var text = Serialize(Update(existing, marks, develop, size, video));
         var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
         File.WriteAllText(temporary, text, new UTF8Encoding(false));
         File.Move(temporary, path, overwrite: true);
@@ -260,8 +269,11 @@ public static class XmpSidecar
         };
     }
 
-    /// <summary>The sidecar with these marks and this development: the properties ThixPhoto owns are replaced, every other one stays.</summary>
-    public static XDocument Update(XDocument? existing, PhotoMarks marks, DevelopSettings develop, (int Width, int Height)? size = null)
+    /// <summary>
+    /// The sidecar with these marks and this development: the properties ThixPhoto owns are replaced, every other one stays. <paramref name="video"/>: the
+    /// four video properties replaced in every form and every description (null: they stay byte for byte – they belong to a video edit alone).
+    /// </summary>
+    public static XDocument Update(XDocument? existing, PhotoMarks marks, DevelopSettings develop, (int Width, int Height)? size = null, VideoEdit? video = null)
     {
         var document = existing ?? NewDocument();
         var descriptions = Descriptions(document).ToList();
@@ -382,7 +394,94 @@ public static class XmpSidecar
             WriteFaces(descriptions, target, marks.Faces, size);
         }
 
+        if (video is not null)
+        {
+            WriteVideo(descriptions, target, video);
+        }
+
         return document;
+    }
+
+    // ---- Videos ----------------------------------------------------------------------------------------------------
+
+    /// <summary>The four properties of a video edit.</summary>
+    private static readonly XName[] VideoProperties = [Thix + "TrimStart", Thix + "TrimEnd", Thix + "PosterTime", Thix + "Mute"];
+
+    /// <summary>The largest time read: 24 h (more counts as absent).</summary>
+    private const int MaxVideoMs = 86_400_000;
+
+    /// <summary>
+    /// What a person set on a video: <c>thixphoto:TrimStart</c>, <c>TrimEnd</c>, <c>PosterTime</c> in decimal seconds (strict: <see cref="ParseSeconds"/>) and
+    /// <c>thixphoto:Mute</c> <c>True</c> – as attributes or elements of any description.
+    /// </summary>
+    public static VideoEdit ReadVideo(XDocument document)
+    {
+        var descriptions = Descriptions(document).ToList();
+        return new VideoEdit
+        {
+            TrimStartMs = ParseSeconds(Simple(descriptions, Thix + "TrimStart")) ?? 0,
+            TrimEndMs = ParseSeconds(Simple(descriptions, Thix + "TrimEnd")),
+            PosterTimeMs = ParseSeconds(Simple(descriptions, Thix + "PosterTime")),
+            Mute = string.Equals(Simple(descriptions, Thix + "Mute"), "True", StringComparison.OrdinalIgnoreCase),
+        };
+    }
+
+    /// <summary>
+    /// The strict number of the video properties (both apps, one table test): the trimmed text must be digits with at most one point and digits after it
+    /// (<c>^[0-9]+(.[0-9]+)?$</c>), rounded to the millisecond; anything else – a sign, an exponent, NaN, a comma, nothing – and more than 24 h count as
+    /// absent (null).
+    /// </summary>
+    public static int? ParseSeconds(string? text)
+    {
+        var value = text?.Trim();
+        if (string.IsNullOrEmpty(value) || !System.Text.RegularExpressions.Regex.IsMatch(value, "^[0-9]+(\\.[0-9]+)?$"))
+        {
+            return null;
+        }
+
+        if (!decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var seconds))
+        {
+            return null;
+        }
+
+        var milliseconds = Math.Round(seconds * 1000, MidpointRounding.AwayFromZero);
+        return milliseconds > MaxVideoMs ? null : (int)milliseconds;
+    }
+
+    /// <summary>Milliseconds as the video properties write them: seconds with at most three decimals, trailing zeros dropped (<c>1.2</c>, <c>45</c>, <c>0.033</c>).</summary>
+    public static string FormatSeconds(int milliseconds) => (Math.Max(0, milliseconds) / 1000m).ToString("0.###", CultureInfo.InvariantCulture);
+
+    /// <summary>The four video properties: gone from every description and form, then written as attributes of the first one when they say something.</summary>
+    private static void WriteVideo(List<XElement> descriptions, XElement target, VideoEdit video)
+    {
+        foreach (var description in descriptions)
+        {
+            foreach (var name in VideoProperties)
+            {
+                description.Attribute(name)?.Remove();
+                description.Elements(name).Remove();
+            }
+        }
+
+        if (video.TrimStartMs > 0)
+        {
+            target.SetAttributeValue(Thix + "TrimStart", FormatSeconds(video.TrimStartMs));
+        }
+
+        if (video.TrimEndMs is { } end)
+        {
+            target.SetAttributeValue(Thix + "TrimEnd", FormatSeconds(end));
+        }
+
+        if (video.PosterTimeMs is { } poster)
+        {
+            target.SetAttributeValue(Thix + "PosterTime", FormatSeconds(poster));
+        }
+
+        if (video.Mute)
+        {
+            target.SetAttributeValue(Thix + "Mute", "True");
+        }
     }
 
     // ---- Face regions (MWG) ----------------------------------------------------------------------------------------
