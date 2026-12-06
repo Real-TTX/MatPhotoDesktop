@@ -550,6 +550,36 @@ public static class LibraryService
 
     // ---- MatPhoto --------------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// The page of a library in MatPhoto's web UI ("In MatPhoto öffnen"): its albums, <c>/Albums?storage=&lt;id&gt;</c> (MatPhoto's Pages/Albums/Index – a library
+    /// of the app API is a storage of MatPhoto, its id the storage's). Null for a library that is not in MatPhoto, has no valid address or while the
+    /// policy DisableMatPhoto is on.
+    /// </summary>
+    public static string? WebUrl(Library library) => library.Kind == LibraryKind.MatPhoto ? MatPhotoWebUrl(library.ServerUrl, library.RemoteLibraryId) : null;
+
+    /// <summary>
+    /// The page of a library in MatPhoto's web UI from what the form has: the address typed and the library chosen (none chosen yet: every album of the server,
+    /// <c>/Albums</c>). Null while the address is no http(s) address or the policy DisableMatPhoto is on.
+    /// </summary>
+    public static string? MatPhotoWebUrl(string serverUrl, string? remoteLibraryId)
+    {
+        if (MatPhotoWebBase(serverUrl) is not { } server)
+        {
+            return null;
+        }
+
+        var library = remoteLibraryId?.Trim() ?? "";
+        return library.Length == 0 ? server + "/Albums" : server + "/Albums?storage=" + Uri.EscapeDataString(library);
+    }
+
+    /// <summary>The address of MatPhoto's web UI without a slash at its end (MatPhoto's pages lie under the address the app API is reached at); null: none.</summary>
+    internal static string? MatPhotoWebBase(string serverUrl)
+    {
+        var server = serverUrl.Trim().TrimEnd('/');
+        return AccessPolicy.IsLibraryKindAllowed(LibraryKind.MatPhoto) && Uri.TryCreate(server, UriKind.Absolute, out var uri) && uri.Scheme is ("http" or "https")
+            && uri.Query.Length == 0 && uri.Fragment.Length == 0 ? server : null;
+    }
+
     /// <summary>Starts the sign-in at a MatPhoto server: the person confirms the code in the browser.</summary>
     public static async Task<MatPhotoDeviceStart> StartMatPhotoSignInAsync(string serverUrl, CancellationToken cancellationToken = default)
     {

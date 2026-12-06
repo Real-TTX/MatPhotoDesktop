@@ -21,6 +21,7 @@ public sealed class LibrariesPage : UserControl
     private readonly PageFrame _frame = new("Bibliotheken", "Wo deine Fotos liegen. Jeder Computer mit derselben Verbindung sieht dieselbe Bibliothek – mit Alben, Bewertungen und Entwicklungen.");
     private readonly EntryList<LibrarySummary> _list;
     private readonly Button _open = Ui.Button("folder-open", "Öffnen", "MatButton.Primary");
+    private readonly Button _openInMatPhoto = Ui.Button("external", "In MatPhoto öffnen");
     private readonly Button _add = Ui.Button("plus", "Neue Bibliothek");
     private readonly Button _edit = Ui.Button("edit", "Bearbeiten");
     private readonly Button _scan = Ui.Button("refresh", "Neu einlesen");
@@ -46,6 +47,14 @@ public sealed class LibrariesPage : UserControl
             if (_list.Table.SelectedItem is { } summary)
             {
                 await OpenAsync(summary.Library);
+            }
+        };
+        ToolTip.SetTip(_openInMatPhoto, "Die Bibliothek im Browser in MatPhoto zeigen");
+        _openInMatPhoto.Click += (_, _) =>
+        {
+            if (_list.Table.SelectedItem is { } summary && LibraryService.WebUrl(summary.Library) is { } url)
+            {
+                Ui.OpenExternal(url);
             }
         };
         _add.Click += (_, _) => Ui.MainOf(this)?.ShowLibraryForm(null);
@@ -90,12 +99,14 @@ public sealed class LibrariesPage : UserControl
         ActionBar.SetSeparated(_delete, true);
         _frame.SetToolbar(_list.Toolbar);
         _frame.Body = _list.Table;
-        _frame.SetFooter(new ActionBar { Children = { _open, _add, _edit, _scan, _delete } }, _list.Pager);
+        _frame.SetFooter(new ActionBar { Children = { _open, _openInMatPhoto, _add, _edit, _scan, _delete } }, _list.Pager);
         Content = _frame;
         Ui.WhileShown(this, Subscribe, Unsubscribe, Refresh);
     }
 
     internal DataTable<LibrarySummary> Table => _list.Table;
+
+    internal Button OpenInMatPhotoButton => _openInMatPhoto;
 
     public void ShowMessage(string message, InfoSeverity severity) => _frame.Message.Show(message, severity);
 
@@ -134,6 +145,7 @@ public sealed class LibrariesPage : UserControl
         var chosen = _list.Table.SelectedItem;
         var locked = AccessPolicy.IsConfigurationLocked;
         _open.IsEnabled = chosen is { IsCurrent: false };
+        _openInMatPhoto.IsEnabled = chosen is not null && LibraryService.WebUrl(chosen.Library) is not null;
         _add.IsEnabled = !locked;
         _edit.IsEnabled = chosen is not null;
         _scan.IsEnabled = chosen is { IsCurrent: true } && LibraryService.Status.State is LibraryState.Ready or LibraryState.Offline;
@@ -208,6 +220,7 @@ public sealed class LibraryForm : UserControl
     private readonly TextBox _password = new() { PasswordChar = '●' };
     private readonly TextBox _serverUrl = new() { Watermark = "https://photo.example.com" };
     private readonly Button _signIn = Ui.Button("globe", "Im Browser anmelden", "MatButton.Primary");
+    private readonly Button _openInMatPhoto = Ui.Button("external", "In MatPhoto öffnen");
     private readonly Border _codeCard = new() { IsVisible = false };
     private readonly TextBlock _code = new() { FontSize = MatTokens.Type.Fs2xl, FontWeight = FontWeight.SemiBold, LetterSpacing = 3 };
     private readonly TextBlock _account = new();
@@ -285,9 +298,25 @@ public sealed class LibraryForm : UserControl
         _codeCard.Themed("MatCard");
         _codeCard.Margin = new Thickness(0, 8, 0, 8);
         _signIn.Click += async (_, _) => await SignInAsync();
+        ToolTip.SetTip(_openInMatPhoto, "Die Bibliothek im Browser in MatPhoto zeigen");
+        _openInMatPhoto.Click += (_, _) =>
+        {
+            if (MatPhotoWebUrl() is { } url)
+            {
+                Ui.OpenExternal(url);
+            }
+        };
+        _serverUrl.PropertyChanged += (_, change) =>
+        {
+            if (change.Property == TextBox.TextProperty)
+            {
+                ShowOpenInMatPhoto();
+            }
+        };
+        _remoteLibrary.SelectionChanged += (_, _) => ShowOpenInMatPhoto();
         _account.Themed("MatText.Muted");
         _matPhotoPart.Children.Add(_fields.Add(nameof(LibraryInput.ServerUrl), "Adresse von MatPhoto", _serverUrl, tab: _connectionTab));
-        _matPhotoPart.Children.Add(new ActionBar { Margin = new Thickness(0, 4, 0, 4), Children = { _signIn } });
+        _matPhotoPart.Children.Add(new ActionBar { Margin = new Thickness(0, 4, 0, 4), Children = { _signIn, _openInMatPhoto } });
         _matPhotoPart.Children.Add(_codeCard);
         _matPhotoPart.Children.Add(_account);
         _matPhotoPart.Children.Add(_fields.Add(nameof(LibraryInput.RemoteLibraryId), "Bibliothek in MatPhoto", _remoteLibrary, tab: _connectionTab));
@@ -342,6 +371,10 @@ public sealed class LibraryForm : UserControl
     internal TabControl Tabs => _tabs;
 
     internal Button SaveButton => _save;
+
+    internal Button OpenInMatPhotoButton => _openInMatPhoto;
+
+    internal TextBox ServerUrlBox => _serverUrl;
 
     public static string IconOf(LibraryKind kind) => kind switch
     {
@@ -406,6 +439,7 @@ public sealed class LibraryForm : UserControl
         _folderPart.IsVisible = Kind == LibraryKind.Folder;
         _sharePart.IsVisible = Kind == LibraryKind.NetworkShare;
         _matPhotoPart.IsVisible = Kind == LibraryKind.MatPhoto;
+        ShowOpenInMatPhoto();
 
         // a library of MatPhoto names its albums as MatPhoto does
         _albumsTab.IsVisible = Kind != LibraryKind.MatPhoto;
@@ -414,6 +448,16 @@ public sealed class LibraryForm : UserControl
             _frame.Message.Show("Von deiner Organisation festgelegt: Bibliotheken in MatPhoto sind ausgeschaltet (Richtlinie DisableMatPhoto).", InfoSeverity.Warning);
         }
     }
+
+    /// <summary>The page of the library in MatPhoto's web UI from the address typed and the library chosen (none chosen: the albums of the server).</summary>
+    private string? MatPhotoWebUrl()
+    {
+        var remote = _remoteLibrary.SelectedIndex >= 0 && _remoteLibrary.SelectedIndex < _remoteLibraries.Count ? _remoteLibraries[_remoteLibrary.SelectedIndex] : null;
+        return LibraryService.MatPhotoWebUrl(_serverUrl.Text ?? "", remote?.Id);
+    }
+
+    /// <summary>"In MatPhoto öffnen" shows once there is an address to open (an existing library has one).</summary>
+    private void ShowOpenInMatPhoto() => _openInMatPhoto.IsVisible = Kind == LibraryKind.MatPhoto && MatPhotoWebUrl() is not null;
 
     private void ShowRemoteLibraries(string? chosenId)
     {

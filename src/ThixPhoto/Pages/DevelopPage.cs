@@ -72,6 +72,8 @@ public sealed class DevelopPage : UserControl
     private readonly Button _crop = IconButton("crop", "Zuschneiden und ausrichten am Foto (R)");
     private readonly ToggleButton _compare = IconToggle("split-cells", "Vergleichen (Y): vorher | nachher – nur vorher, solange V gedrückt ist");
     private readonly Button _copy = Ui.Button("save-as", "Kopie speichern");
+    private readonly Button _openInMatPhoto = IconButton("external", "In MatPhoto öffnen");
+    private readonly StackPanel _matPhotoGroup = new() { Orientation = Orientation.Horizontal, Spacing = 4, IsVisible = false };
     private readonly ToggleButton _panelToggle = new() { Content = new IconLabel { Icon = "sliders", Text = "Bearbeiten" } };
     private readonly ToggleButton _filmstripToggle = IconToggle("footer", "Filmstreifen zeigen oder ausblenden");
     private readonly Button _zoomText = new() { MinWidth = 86 };
@@ -493,6 +495,15 @@ public sealed class DevelopPage : UserControl
         };
         _crop.Click += (_, _) => StartCrop();
         _copy.Click += async (_, _) => await SaveCopyAsync();
+        _openInMatPhoto.Click += (_, _) =>
+        {
+            if (_photo is { } photo && IsOwnLibrary && CatalogService.WebUrl(photo) is { } url)
+            {
+                Ui.OpenExternal(url);
+            }
+        };
+        _matPhotoGroup.Children.Add(_openInMatPhoto);
+        _matPhotoGroup.Children.Add(Separator());
         _saveChip.Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _saveIcon, _saveText } };
         AutomationProperties.SetName(_saveChip, "Gespeichert");
 
@@ -503,7 +514,7 @@ public sealed class DevelopPage : UserControl
             Orientation = Orientation.Horizontal,
             Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _undo, _redo, Separator(), _rotateLeft, _rotateRight, _flip, _crop, Separator(), _compare, Separator(), _saveChip, Spacer(4), _panelToggle },
+            Children = { _undo, _redo, Separator(), _rotateLeft, _rotateRight, _flip, _crop, Separator(), _compare, Separator(), _matPhotoGroup, _saveChip, Spacer(4), _panelToggle },
         }, Dock.Right));
         top.Children.Add(new StackPanel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _detail } });
 
@@ -883,6 +894,7 @@ public sealed class DevelopPage : UserControl
         ShowSaveState();
         ShowEditing();
         ShowPresetState();
+        ShowOpenInMatPhoto();
         if (_doubt is not null)
         {
             ToastDoubt();
@@ -1025,6 +1037,14 @@ public sealed class DevelopPage : UserControl
         _compare.IsEnabled = !cropping;
         _previous.IsEnabled = _next.IsEnabled = _filmstripHost.IsEnabled = !cropping;
     }
+
+    /// <summary>"In MatPhoto öffnen" shows only for a photo of a MatPhoto library (the business layer gives it an address there).</summary>
+    private void ShowOpenInMatPhoto() => _matPhotoGroup.IsVisible = _photo is { } photo && IsOwnLibrary && CatalogService.WebUrl(photo) is not null;
+
+    internal Button OpenInMatPhotoButton => _openInMatPhoto;
+
+    /// <summary>"In MatPhoto öffnen" is in the bar (with its separator).</summary>
+    internal bool IsOpenInMatPhotoShown => _matPhotoGroup.IsVisible;
 
     /// <summary>The mirror button says whether the photo is mirrored.</summary>
     private void ShowFlip()

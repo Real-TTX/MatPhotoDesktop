@@ -177,6 +177,39 @@ public sealed class MatPhotoTests : IDisposable
         }));
     }
 
+    [Fact]
+    public async Task In_matphoto_oeffnen_goes_to_the_albums_of_the_library_and_to_the_photo_in_the_viewer_of_matphotos_web_pages()
+    {
+        // the library: MatPhoto's albums of its storage (Pages/Albums/Index, ?storage=), also from an address with a slash or a path in front of the app
+        var library = new Library { Name = "Familie", Kind = LibraryKind.MatPhoto, ServerUrl = Server, RemoteLibraryId = FakeMatPhoto.LibraryId };
+        Assert.Equal("https://photo.example.com/Albums?storage=7", LibraryService.WebUrl(library));
+        Assert.Equal("https://nas.local:8443/matphoto/Albums?storage=7", LibraryService.WebUrl(library with { ServerUrl = " https://nas.local:8443/matphoto/ " }));
+
+        // the form before a library is chosen: the albums of the server; no address yet, or none of the web: nothing to open
+        Assert.Equal("https://photo.example.com/Albums", LibraryService.MatPhotoWebUrl(Server + "/", null));
+        Assert.Equal("https://photo.example.com/Albums?storage=a%20b", LibraryService.MatPhotoWebUrl(Server, "a b"));
+        Assert.Null(LibraryService.MatPhotoWebUrl("", "7"));
+        Assert.Null(LibraryService.MatPhotoWebUrl("photo.example.com", "7"));
+        Assert.Null(LibraryService.MatPhotoWebUrl("ftp://photo.example.com", "7"));
+
+        // a library of a folder or a share has no page in MatPhoto
+        Assert.Null(LibraryService.WebUrl(library with { Kind = LibraryKind.Folder, ServerUrl = "", FolderPath = _data.Folder }));
+        Assert.Null(LibraryService.WebUrl(library with { Kind = LibraryKind.NetworkShare, ServerUrl = "", ShareAddress = @"\\nas\fotos" }));
+
+        // a photo: the timeline with the photo open in the viewer (Pages/Photos/Index; wwwroot/js/photos.js opens #m<media id>) – the id of the app API
+        await OpenAsync();
+        var photo = TestData.Photo("IMG_2041.JPG");
+        Assert.Equal("https://photo.example.com/Photos#m1", CatalogService.WebUrl(photo));
+        Assert.Equal("https://photo.example.com/Albums?storage=7", CatalogService.WebUrl(photo with { RemoteId = "x-1" }));
+        Assert.Null(CatalogService.WebUrl(photo with { RemoteId = null }));
+        Assert.Null(CatalogService.WebUrl(library with { Kind = LibraryKind.Folder, ServerUrl = "", FolderPath = _data.Folder }, photo));
+
+        // with MatPhoto switched off by the policy there is nothing to open
+        AccessPolicy.UsePolicyReaderForTests(name => name == "DisableMatPhoto");
+        Assert.Null(LibraryService.WebUrl(library));
+        Assert.Null(CatalogService.WebUrl(photo));
+    }
+
     private static async Task OpenAsync()
     {
         var library = LibraryService.Save(new LibraryInput

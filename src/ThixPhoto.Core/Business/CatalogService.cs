@@ -46,6 +46,25 @@ public static class CatalogService
 
     public static IReadOnlyList<string> Cameras() => LibraryService.Session?.Store.Cameras() ?? [];
 
+    /// <summary>
+    /// The page of a photo of the open library in MatPhoto's web UI ("In MatPhoto öffnen"): its timeline with the photo open in the viewer,
+    /// <c>/Photos#m&lt;id&gt;</c> (MatPhoto's Pages/Photos/Index; its grid, wwwroot/js/photos.js, opens the viewer for the media id after <c>#m</c> – the
+    /// photo's id of the app API). A photo whose id is no number MatPhoto would take there gets the page of its library. Null outside a MatPhoto library
+    /// (see <see cref="LibraryService.WebUrl"/>) and for a photo MatPhoto has given no id.
+    /// </summary>
+    public static string? WebUrl(PhotoRecord photo) => LibraryService.Current is { } library ? WebUrl(library, photo) : null;
+
+    /// <summary>The page of a photo of <paramref name="library"/> in MatPhoto's web UI (see <see cref="WebUrl(PhotoRecord)"/>).</summary>
+    public static string? WebUrl(Library library, PhotoRecord photo)
+    {
+        if (photo.RemoteId is not { Length: > 0 } id || LibraryService.WebUrl(library) is not { } libraryUrl || LibraryService.MatPhotoWebBase(library.ServerUrl) is not { } server)
+        {
+            return null;
+        }
+
+        return id.All(char.IsAsciiDigit) ? server + "/Photos#m" + id : libraryUrl;
+    }
+
     // ---- Marks -----------------------------------------------------------------------------------------------------
 
     public static Task SetRatingAsync(IReadOnlyCollection<long> ids, int rating, CancellationToken cancellationToken = default)

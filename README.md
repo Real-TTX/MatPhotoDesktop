@@ -12,7 +12,8 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 ## Was ThixPhoto kann
 
 - **Bibliotheken** auf diesem Computer, auf einer SMB-Freigabe (NAS) oder in MatPhoto; mehrere Bibliotheken, eine ist geöffnet
-  (Wechsel in der Titelleiste).
+  (Wechsel in der Titelleiste). **In MatPhoto öffnen** zeigt eine MatPhoto-Bibliothek im Browser (ihre Alben in MatPhoto) – in der
+  Liste der Bibliotheken, im Formular neben „Im Browser anmelden“ und in der Fotoansicht für das Foto (MatPhotos Betrachter).
 - **Seitenleiste** wie in Fotos und MatPhoto: Alle Fotos, Favoriten, Bearbeitet, Personen, Papierkorb, die **Alben als Baum** ihrer Ordner
   (Jahre, darin die Alben), die **Sammlungen** – Fotos aus dem Raster auf ein Album oder eine Sammlung ziehen verschiebt bzw. fügt hinzu.
 - **Raster** mit Suche (Name, Album, Stichwort, Kamera), Filtern (Sterne, Favorit/abgelehnt, Farbe, Person), Sortierung und frei

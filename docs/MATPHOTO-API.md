@@ -255,6 +255,17 @@ same NAS folder and a MatPhoto library see the same edit. Times are integer mill
 "takenFrom": "2025-01-01", "takenTo": null }` – the server evaluates it like ThixPhoto (search in file name, album, keywords,
 title, caption, camera).
 
+## Web pages ("In MatPhoto öffnen")
+
+Not the API, but MatPhoto's own web UI under the same address (`LibraryService.WebUrl`, `CatalogService.WebUrl`):
+
+| What | Page | MatPhoto |
+|---|---|---|
+| A library | `{server}/Albums?storage={lib}` (the library id of the API is the id of the storage; the form before a library is chosen: `{server}/Albums`) | `src/MatPhoto/Pages/Albums/Index.cshtml` (`@page "/Albums"`, filter `storage`) |
+| A photo | `{server}/Photos#m{id}` (the media id of the API) | `src/MatPhoto/Pages/Photos/Index.cshtml` (`@page "/Photos"`); its grid (`wwwroot/js/photos.js`, `openFromHash`) opens the viewer for `#m<id>` |
+
+MatPhoto has no page of its own per photo and the API names albums by their folder (no album id), so a photo opens in the viewer over the timeline.
+
 ## Order of work for MatPhoto
 
 1. Sidecar fields for marks and development (FORMAT.md) + web UI to show and set stars, flags, colours, keywords.

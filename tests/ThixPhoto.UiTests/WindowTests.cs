@@ -2205,6 +2205,65 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task In_MatPhoto_oeffnen_opens_the_library_of_the_list_and_the_form_and_the_photo_of_the_photo_view_in_matphoto()
+    {
+        // a photo of a folder library: nothing to open in MatPhoto
+        await _data.OpenSamplesAsync();
+        var folderLibrary = LibraryService.Current!;
+        var window = await TestData.WindowAsync();
+        window.ShowPhotos(PhotoScope.All);
+        var view = await OpenPhotoAsync(window, "IMG_2047.JPG");
+        Assert.False(view.IsOpenInMatPhotoShown);
+
+        // the list: only a library of MatPhoto has a page there – its albums
+        await OpenMatPhotoAsync();
+        window.ShowLibraries();
+        var list = window.LibrariesPage;
+        list.Refresh();
+        await TestData.SettleAsync();
+        LibrarySummary Row(string name) => list.Table.List.Items.OfType<LibrarySummary>().Single(row => row.Library.Name == name);
+        list.Table.SelectedItem = Row(folderLibrary.Name);
+        Assert.False(list.OpenInMatPhotoButton.IsEnabled);
+        list.Table.SelectedItem = Row("Familie");
+        Assert.True(list.OpenInMatPhotoButton.IsEnabled);
+        list.OpenInMatPhotoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("https://photo.example.com/Albums?storage=7", _data.Opened.Last());
+
+        // the form of the library: beside "Im Browser anmelden"
+        window.ShowLibraryForm(LibraryService.Current!.Id);
+        var form = window.LibraryForm;
+        Assert.True(form.OpenInMatPhotoButton.IsVisible);
+        form.OpenInMatPhotoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("https://photo.example.com/Albums?storage=7", _data.Opened.Last());
+
+        // a new one: once an address is typed (before the sign-in: the albums of the server)
+        window.ShowLibraryForm(null);
+        Assert.False(form.OpenInMatPhotoButton.IsVisible);
+        form.KindCards.SelectedKey = "matphoto";
+        Assert.False(form.OpenInMatPhotoButton.IsVisible);
+        form.ServerUrlBox.Text = "https://other.example.com/";
+        Assert.True(form.OpenInMatPhotoButton.IsVisible);
+        form.OpenInMatPhotoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("https://other.example.com/Albums", _data.Opened.Last());
+        form.ServerUrlBox.Text = "other.example.com";
+        Assert.False(form.OpenInMatPhotoButton.IsVisible);
+
+        // the photo view of a photo of MatPhoto: the photo in MatPhoto's viewer
+        window.ShowPhotos(PhotoScope.All);
+        var grid = window.PhotosPage.Grid;
+        await TestData.UntilAsync(() => grid.Photos.Count == 3, "3 photos in the grid");
+        var photo = grid.Photos.First(each => each.RemoteId == "1");
+        window.ShowDevelop(photo.Id, grid.Photos);
+        var page = window.DevelopPage;
+        await page.Showing;
+        await TestData.UntilAsync(() => page.Photo?.Id == photo.Id && page.IsOpenInMatPhotoShown, "the photo of MatPhoto in the view");
+        page.OpenInMatPhotoButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal("https://photo.example.com/Photos#m1", _data.Opened.Last());
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Turning_shows_arrows_of_its_own_and_never_the_arrow_of_resetting()
     {
         await _data.OpenSamplesAsync();

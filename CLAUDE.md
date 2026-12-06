@@ -52,7 +52,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     an album moved elsewhere into a folder this computer moved meanwhile keeping its photos until the library is read again
     (`CatalogStore.ScanWanted`), a rename of only the case failing halfway leaving the album as it was (`FolderSource.CaseRenameForTests`), in
     MatPhoto an album another device put into the trash taking no album and not made again (`GET albums` before), leaving the index at the
-    next poll – also an empty one –, a folder whose name MatPhoto would not give no place and not moved, one longer than a title (121 characters and more: MatPhoto takes any length) renamed, moved and a place), the develop engine (`DevelopTests`), MatPhoto against `FakeMatPhoto` (`MatPhotoTests`: also photos of one change feed that swap paths or take the
+    next poll – also an empty one –, a folder whose name MatPhoto would not give no place and not moved, one longer than a title (121 characters and more: MatPhoto takes any length) renamed, moved and a place), the develop engine (`DevelopTests`), MatPhoto against `FakeMatPhoto` (`MatPhotoTests`: the addresses of "In MatPhoto öffnen", also photos of one change feed that swap paths or take the
     path another one leaves; `Round4CoreTests`: `developRead` false and an unreachable MatPhoto copy nothing, the answer for one photo moves
     a moved photo and never brings back one moved or trashed while it was under way, an undeveloped stand-in picture is never kept; the fake
     speaks `developRead`, `X-MatPhoto-Picture: undeveloped`, `albums/rename` into another folder, `albums/trash`, MatPhoto's `CleanPath` of a path an
@@ -124,7 +124,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     panorama taken again unchanged, the open library chosen again keeping the view, a paste right after a copy, a paste after a copy that could not
     read the development (nothing pasted, and it says so), turning with icons of its own; in a MatPhoto library (`FakeMatPhoto`, linked from the
     core tests) a copy of a development MatPhoto cannot read (nothing copied, the paste says so) and the photo view of one (a note, no preset
-    until MatPhoto read it; the same while MatPhoto cannot be reached)),
+    until MatPhoto read it; the same while MatPhoto cannot be reached; "In MatPhoto öffnen" of the list, the form and the photo view)),
     every page light/dark); `PeopleWindowTests`: the people of the sidecars as cards (named first, the most photos first), a person renamed into
     the XMP files, a face ticked and "Nicht diese Person", the grid with the person filter and back to the person, a name another person has joining
     them; `VideoWindowTests` (`FakeVideoPlayer` through `VideoService.PlayerFactory`, never a sound device): the tile's length, Enter opening the video
@@ -325,14 +325,14 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
   Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
   Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min and
-                       when the index wants one (CatalogStore.ScanWanted; PollAsync scans then at once), PollAsync, MatPhoto sign-in; the
+                       when the index wants one (CatalogStore.ScanWanted; PollAsync scans then at once), PollAsync, MatPhoto sign-in, WebUrl/MatPhotoWebUrl ("In MatPhoto öffnen": MatPhoto's `/Albums?storage=<lib>`, docs/MATPHOTO-API.md "Web pages"; null outside MatPhoto and under DisableMatPhoto); the
                        first scan is decided at the opening (FirstScan); the status is set only while its library is the open one
                        (SetStatusWhileOpen, under the gate Close takes before it closes the index) – work that ends after a close or the
                        opening of another library (an opening, a scan, the watch loop) changes nothing; a scan reports its progress on its own
                        thread (ScanProgress, not Progress<T>: a posted report came after the scan's last status and said Scanning again);
                        two openings at once close the one that lost), LibrarySession (the open library; ChangeOneByOneAsync serialises marks
                        changes; ScanGate: one scan after the other, per library; Stopping stays readable after the close),
-                       CatalogService (query, marks) + TrashService, AlbumService (albums inside albums: MoveAsync, RenameAsync = name +
+                       CatalogService (query, marks, WebUrl of a photo: MatPhoto's viewer `/Photos#m<id>`) + TrashService, AlbumService (albums inside albums: MoveAsync, RenameAsync = name +
                        place in one folder move, MoveTargets/PlaceOf/FolderOf for the UI, "Oberste Ebene" = TopLevelOf(date of the name –
                        AlbumNames.Parse reads year first and day first), the top of a library with year folders a place of its own
                        (AlbumPlace.LibraryTopPath: an album there stays there); a year folder a move or a delete left empty goes:
@@ -391,7 +391,7 @@ src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, t
                        PersonPage: the name, the faces to tick, Fotos zeigen, Dieselbe Person wie, Verschieben zu, Nicht diese Person, Als Bild der
                        Person, Vergessen), DevelopPage, AlbumPages ("Liegt in" of the form,
                        "Verschieben …" through ChooseDialog), CollectionPages,
-                       LibraryPages, PresetPages, ImportPage (sources + "Zuletzt importiert"; the review: an album card per
+                       LibraryPages (the list: Öffnen, In MatPhoto öffnen, Neue Bibliothek, Bearbeiten, Neu einlesen, Entfernen; the form: "In MatPhoto öffnen" beside "Im Browser anmelden" once there is an address), PresetPages, ImportPage (sources + "Zuletzt importiert"; the review: an album card per
                        group with its thumbnail strip, places, date, name, "Wohin"; "Neue Alben in"; duplicates and unreadable files folded), TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
                        rows; a video's tile: its poster, its length where "RAW" goes, the play icon while it has no poster), PhotoSidebar (albums dragged onto albums: AlbumPathFormat, CanMoveAlbum, CanDragAlbum, AlbumDropped), PageFrame, EntryList (ChosenKey: the row chosen on screen – one a search hid stays unchosen; an entry that left the list itself stays chosen until AlbumsPage.FollowAlbum/Choose names its new key after a move), DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
                        that open and close), PhotoStage (fit/zoom/pan, before | after divider), CropOverlay (the crop frame on the
@@ -409,7 +409,7 @@ src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, t
                        device: a note; a sound without a picture: "Nur Ton"; VideoPage.Edit: the edit shown at once – the player's range, the
                        view's turn, the sound –, saved 600 ms after the last change or when a handle is let go, one save after the other and never
                        onto the next video, undo/redo, another computer's change taken while nothing waits; Rückgängig, Wiederholen, turn, Spiegeln,
-                       Als Titelbild (T), Standbild speichern, Kopie speichern (the note names the real keyframe start), the save chip and "Bearbeiten" (E) in its bar; I/O/T, Strg+← →, Strg+Z/Y). DevelopPage is the photo view: viewer and editor in one (the shown photo is tied to
+                       Als Titelbild (T), Standbild speichern, Kopie speichern (the note names the real keyframe start), the save chip and "Bearbeiten" (E) in its bar; I/O/T, Strg+← →, Strg+Z/Y). DevelopPage is the photo view: viewer and editor in one ("In MatPhoto öffnen" in its bar for a photo of a MatPhoto library; the shown photo is tied to
                        its library id and to a version that changes in the same step as the photo – develops, marks and answers of the assistant
                        compare it; its saves run one at a time, each from what was written last, and what one brings back counts only for its
                        photo; a switch of the library through the window takes the view away, choosing the open one changes nothing; cropping is modal and keeps frame and
