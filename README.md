@@ -76,8 +76,10 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   bewertet wird, steht Sekunden später auf dem Laptop – ohne Datenbank auf der NAS. Das Format ist offen:
   [docs/FORMAT.md](docs/FORMAT.md).
 - **MatCloud**: Bibliotheken (ohne Passwörter) und Vorgaben sind auf allen deinen Computern gleich.
-- Startet auf Wunsch mit der Anmeldung im Infobereich / in der Menüleiste und hält die Bibliothek aktuell; **Updates** kommen von
-  selbst (OTA), auf Wunsch vollautomatisch.
+- **Schließen** beendet MatPhoto. Mit „Anwendung ins Tray minimieren“ (Einstellungen › Allgemein, Setup, ThixLauncher; standardmäßig aus)
+  läuft es stattdessen im Infobereich / in der Menüleiste weiter und hält die Bibliothek aktuell, auf dem Mac nur mit offenem Fenster im
+  Dock. Startet auf Wunsch mit der Anmeldung (mit der Tray-Option still im Infobereich); **Updates** kommen von selbst (OTA), auf Wunsch
+  vollautomatisch.
 
 | Entwickeln | Looks |
 |---|---|
@@ -129,7 +131,8 @@ Zoom, R zuschneiden (Enter Fertig, Esc Abbrechen, X Hoch/Quer), E Panel, F nur d
 Richtlinien (Windows `HKLM\SOFTWARE\Policies\MatPhoto`, macOS Konfigurationsprofil `info.schmoldt.matphoto.desktop`):
 `LockConfiguration`, `DisableCloud`, `DisableUpdates`, `DisableDelete`, `DisableMatPhoto`, `DisableAi` (keine Fotos an ein Modell, keine
 Suche nach Bedeutung). Stille Installation:
-`MatPhotoSetup.exe --quiet [--autostart=yes|no] [--desktop-shortcut=yes|no] [--automatic-updates=yes|no] [--start]`,
+`MatPhotoSetup.exe --quiet [--autostart=yes|no] [--desktop-shortcut=yes|no] [--automatic-updates=yes|no] [--minimize-to-tray=yes|no] [--start]`
+(standardmäßig: Autostart und Tray aus, Verknüpfung und automatische Updates an),
 Deinstallation `--uninstall --quiet`.
 
 ## Entwicklung

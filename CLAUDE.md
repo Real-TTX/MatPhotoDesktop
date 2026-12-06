@@ -4,7 +4,7 @@ Guidance for working in this repository. Keep it in sync with the code: update i
 
 ## What MatPhoto is
 
-A **photo library and editor** for **Windows and macOS** (desktop app with a window and a tray / menu bar icon) – an alternative to
+A **photo library and editor** for **Windows and macOS** (desktop app with a window; a tray / menu bar icon with "Anwendung ins Tray minimieren") – an alternative to
 Adobe Lightroom without a catalog only one computer can read. A **library** is a folder of human-readable album folders
 (`2024/2024.07.14 Sommer am See`) with an **XMP sidecar** beside each photo (rating, flag, colour label, keywords, title, caption,
 non-destructive development) and `.thixphoto/` (manifest, collections, per-device journals, shared thumbnails, trash) –
@@ -22,6 +22,9 @@ MatPhoto reads only what Skia reads, the sample photos have no EXIF and `[Magick
 **FFmpeg 9 (avcodec 63) through FFmpeg.AutoGen 9.0.1.1** and **OpenAL Soft** for videos (our own LGPL build, optional at run time:
 `VideoSupport.IsAvailable` – without the libraries photos work and videos show their icon). The scaffolding (setup, updates, autostart, tray, self test,
 snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY, SETUP.
+
+Tray-Standard (entschieden 13.12.2026): "Anwendung ins Tray minimieren" off, autostart off (new installations; a settings.json without
+the value reads it as off, an autostart already set up stays).
 
 ## Build / run / test
 
@@ -450,7 +453,12 @@ src/MatPhoto.Core     (no UI) models, business layer (static classes), library f
                        FacePictureAsync (192 px from the undeveloped photo, kept in libraries/<id>/faces), WantedRegions + WriteRegionsAsync:
                        every write is a change of marks (CatalogService.ChangeMarksOfEachAsync: sidecar, journal, index); a MatPhoto library is
                        named in MatPhoto – its `marks.faces` are read only here)
-src/MatPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (starts where it was: MatWindow.RestorePlacement –
+src/MatPhoto          the app (Avalonia): App (start, single instance, setup, tray), TrayBehavior ("Anwendung ins Tray minimieren" =
+                       AppSettings.MinimizeToTray, OFF by default; installer.json minimizeToTray, --minimize-to-tray=yes|no – ThixLauncher asks it
+                       and passes it –, the setup's switch "tray", Einstellungen › Allgemein: its words, the tray icon shown / hidden – the TrayIcon
+                       stays for the notifications –, the Dock on macOS; Program sets ShowInDock from it), MainWindow (closing it: CloseToTrayOrExit –
+                       on, it hides into the tray, out of the Dock on macOS; off, ExitRequested and App ends like "Beenden"; a start with --autostart /
+                       --tray stays hidden only while the option is on; starts where it was: MatWindow.RestorePlacement –
                        off the screens connected now centred in its default size, maximised or full screen again on the screen where it was, else the
                        primary one, with normal bounds that fit; PlacementChanged → SettingsService.Remember; title bar with the library chooser,
                        PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel (the faces of a photo, named there; the person filter; ShowExplore: the grid of an automatic album; the view Abgelehnt with "Alle in den Papierkorb" (asked first; not in a library only read), "Abgelehnte ausblenden" of albums and collections – AppSettings.HideRejected, kept by SettingsService.Remember),
