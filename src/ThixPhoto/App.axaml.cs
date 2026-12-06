@@ -17,7 +17,8 @@ namespace ThixPhoto;
 ///  - Windows: the published ThixPhoto.exe is also its setup (RunSetupIfRequested).
 ///  - The look is MatDesktop's theme with ThixPhoto's accent (DESK-02).
 ///  - One instance per user and data folder (MatSingleInstance, DESK-05): a second start opens the window of the first one.
-///  - "--autostart" (sign-in) and "--tray" (after an update) start hidden in the tray / menu bar; the library is kept up to date there.
+///  - "--autostart" (sign-in) and "--tray" (after an update) start hidden in the tray / menu bar when "Anwendung ins Tray minimieren" is on
+///    (TrayBehavior); the library is kept up to date there. Off, every start shows the window, and closing it ends ThixPhoto.
 ///  - Start: the presets of ThixPhoto, the library of last time (read in the background), the cloud sync; the end closes them.
 /// </summary>
 public partial class App : Application
@@ -120,13 +121,18 @@ public partial class App : Application
         SettingsService.Changed += (_, settings) => Ui.Post(() => ApplyTheme(settings.Theme));
 
         _mainWindow = new MainWindow();
+        _mainWindow.ExitRequested += (_, _) => Dispatcher.UIThread.Post(() => ExitApplication());
         _trayIcon = new TrayIcon(this);
+        // "Anwendung ins Tray minimieren": the icon only while it is on (Einstellungen › Allgemein changes it at once)
+        TrayBehavior.ApplyTrayIcon();
+        SettingsService.Changed += (_, _) => Ui.Post(TrayBehavior.ApplyTrayIcon);
 
         CloudSyncService.Start();
         _ = OpenLibraryAsync();
         _ = ConnectFromLauncherAsync();
 
-        var startHidden = args.Contains(TrayArgument) || args.Contains(AutostartService.StartupArgument);
+        // Without the tray a start in the background would leave nothing to see: then the window shows.
+        var startHidden = (args.Contains(TrayArgument) || args.Contains(AutostartService.StartupArgument)) && TrayBehavior.MinimizeToTray;
         if (!startHidden)
         {
             _mainWindow.ShowFromTray();
@@ -269,6 +275,7 @@ public partial class App : Application
     ///  - "--uninstall" (from "Installierte Apps"): the uninstall assistant, or silently with "--quiet".
     ///  - "--quiet [options]" (ThixLauncher, ThixInstall, an administrator): installs without a window; "--start" starts it in the tray.
     ///  - "--update [options]" (downloaded by the update check): installs itself silently and starts the installed ThixPhoto in the tray.
+    ///    (With "Anwendung ins Tray minimieren" off both start it with its window.)
     ///  - started anywhere else than the program folder (e.g. from Downloads): the setup assistant.
     /// Both systems: "--configure [options]" applies the options to the installed ThixPhoto and ends (macOS: ThixLauncher calls
     /// it after it copied the bundle). A development build (not single-file) runs as the application otherwise.

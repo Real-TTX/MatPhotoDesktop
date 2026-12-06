@@ -42,6 +42,74 @@ public sealed class WindowTests : IDisposable
     public void Dispose() => _data.Dispose();
 
     [AvaloniaFact]
+    public async Task Anwendung_ins_Tray_minimieren_turned_off_takes_the_tray_icon_away_and_closing_ends_ThixPhoto()
+    {
+        var icon = new Avalonia.Controls.TrayIcon();
+        Avalonia.Controls.TrayIcon.SetIcons(Application.Current!, [icon]);
+        var window = await TestData.WindowAsync();
+        var exits = 0;
+        window.ExitRequested += (_, _) => exits++;
+        try
+        {
+            // off by default (a photo program, closed after the work): no icon, the X ends ThixPhoto instead of hiding into a tray that is not there
+            Assert.False(SettingsService.Get().MinimizeToTray);
+            TrayBehavior.ApplyTrayIcon();
+            Assert.False(icon.IsVisible);
+            window.Close();
+            await TestData.SettleAsync();
+            Assert.Equal(1, exits);
+            Assert.True(window.IsVisible);
+
+            // turned on in Einstellungen › Allgemein: the icon is there, the X only hides
+            window.ShowSettings(SettingsPage.GeneralTab);
+            await TestData.SettleAsync();
+            var page = window.SettingsPage;
+            Assert.False(page.TraySwitch.IsChecked);
+            Assert.Contains("Schließen beendet ThixPhoto", page.TrayRow.Description);
+            page.TraySwitch.IsChecked = true;
+            await TestData.SettleAsync();
+            Assert.True(SettingsService.Get().MinimizeToTray);
+            TrayBehavior.ApplyTrayIcon();
+            Assert.True(icon.IsVisible);
+            window.CloseToTrayOrExit();
+            await TestData.SettleAsync();
+            Assert.False(window.IsVisible);
+            Assert.Equal(1, exits);
+
+            // off again: the icon goes, the X ends ThixPhoto
+            window.ShowFromTray();
+            await TestData.SettleAsync();
+            page.TraySwitch.IsChecked = false;
+            await TestData.SettleAsync();
+            Assert.False(SettingsService.Get().MinimizeToTray);
+            TrayBehavior.ApplyTrayIcon();
+            Assert.False(icon.IsVisible);
+            window.Close();
+            await TestData.SettleAsync();
+            Assert.Equal(2, exits);
+            Assert.True(window.IsVisible);
+        }
+        finally
+        {
+            Avalonia.Controls.TrayIcon.SetIcons(Application.Current!, []);
+            icon.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
+    public void The_setup_assistant_asks_what_installer_json_offers_with_its_defaults()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var options = Setup.ThixPhotoSetup.Options().ToDictionary(option => option.Key, option => option.IsOn);
+        Assert.Equal(new Dictionary<string, bool> { ["autostart"] = false, ["tray"] = false, ["shortcut"] = true, ["updates"] = true }, options);
+        Assert.Equal(new Core.Models.InstallChoices(true, false, true, MinimizeToTray: false), Setup.ThixPhotoSetup.Choices(options));
+    }
+
+    [AvaloniaFact]
     public async Task The_first_start_invites_to_create_a_library_and_the_form_shows_errors_at_their_field()
     {
         var window = await TestData.WindowAsync();
