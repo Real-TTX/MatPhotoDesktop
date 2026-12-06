@@ -25,8 +25,12 @@
                   <ComboBoxItem Content="Dunkel" />
                 </ComboBox>
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Bei der Anmeldung starten" BorderThickness="0" Description="ThixPhoto startet unsichtbar im Infobereich / in der Menüleiste und hält die Bibliothek auf dem neuesten Stand (neue Fotos, Änderungen anderer Computer).">
+              <mat:MatSettingRow Title="Bei der Anmeldung starten" Description="ThixPhoto startet mit seinem Fenster und hält die Bibliothek auf dem neuesten Stand (neue Fotos, Änderungen anderer Computer) – bei „Anwendung ins Tray minimieren“ unsichtbar im Infobereich / in der Menüleiste.">
                 <ToggleSwitch x:Name="AutostartSwitch" OnContent="" OffContent="" AutomationProperties.Name="Bei der Anmeldung starten" />
+              </mat:MatSettingRow>
+              <!-- "Anwendung ins Tray minimieren" (TrayBehavior: its description says what it does on this system) -->
+              <mat:MatSettingRow x:Name="TrayRow" Title="Anwendung ins Tray minimieren" BorderThickness="0">
+                <ToggleSwitch x:Name="TraySwitch" OnContent="" OffContent="" AutomationProperties.Name="Anwendung ins Tray minimieren" />
               </mat:MatSettingRow>
             </StackPanel>
           </TabItem>

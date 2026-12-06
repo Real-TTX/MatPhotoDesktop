@@ -61,6 +61,16 @@ public sealed record AppSettings
     /// <summary>Full auto update: install new versions without asking (on by default, the setup offers it).</summary>
     public bool InstallUpdatesAutomatically { get; init; } = true;
 
+    // ---- Window ----
+
+    /// <summary>
+    /// "Anwendung ins Tray minimieren" (installer.json, Einstellungen › Allgemein): on, the icon in the tray (macOS: the menu bar, in the Dock
+    /// only while the window is open) and closing the window only hides it; off, no tray icon, closing the window ends ThixPhoto and a start in
+    /// the background shows the window. Off by default: ThixPhoto is a photo program that is opened to look at and edit photos and closed after
+    /// it (it reads the library again when it starts: <see cref="ScanOnStart"/>).
+    /// </summary>
+    public bool MinimizeToTray { get; init; }
+
     // ---- Remembered by the app ----
 
     /// <summary>This computer in the journals of the libraries (made once, never changes).</summary>
