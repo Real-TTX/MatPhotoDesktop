@@ -47,7 +47,7 @@ internal static class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-video", "main-albums", "main-album-form", "main-people", "main-person", "main-collections", "main-collection-form",
+        "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-video", "main-albums", "main-album-form", "main-explore", "main-people", "main-person", "main-collections", "main-collection-form",
         "main-import", "main-import-review", "main-libraries", "main-library-form", "main-library-connection", "main-presets", "main-presets-export", "main-preset-form",
         "main-export-preset-form", "main-trash",
         .. SettingsTabs.Select(tab => $"main-settings-{tab}"),
@@ -381,6 +381,13 @@ internal static class Snapshot
         Settle(window);
         Save(window, folder, $"main-album-form-{theme}.png", report);
 
+        // Entdecken: the people on top, the towns and countries of the positions, the types, the years and the cameras – each with the newest photo
+        window.ShowExplore();
+        WaitUntil(window, () => window.ExplorePage.Shown is not null);
+        Wait(window.ExplorePage.Covers);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-explore-{theme}.png", report);
+
         // Personen: the people the sidecars name, and Lena with her faces
         window.ShowPeople();
         Settle(window, waitLonger: true);
@@ -508,6 +515,16 @@ internal static class Snapshot
         }
 
         task.GetAwaiter().GetResult();
+    }
+
+    /// <summary>Runs the dispatcher until <paramref name="done"/> (work on the thread pool that posts back), at most 30 s.</summary>
+    private static void WaitUntil(TopLevel topLevel, Func<bool> done)
+    {
+        var until = DateTime.UtcNow.AddSeconds(30);
+        while (!done() && DateTime.UtcNow < until)
+        {
+            Settle(topLevel);
+        }
     }
 
     private static T Wait<T>(Task<T> task)

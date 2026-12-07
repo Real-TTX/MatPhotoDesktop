@@ -7,7 +7,7 @@ using ThixPhoto.Core.Models;
 namespace ThixPhoto.Core.Infrastructure;
 
 /// <summary>What the index knows about a file: enough to tell whether it changed since the last scan.</summary>
-internal sealed record FileState(long Id, long Size, long Modified, long SidecarModified);
+internal sealed record FileState(long Id, long Size, long Modified, long SidecarModified, bool TraitsUnread = false);
 
 /// <summary>
 /// The index of ONE library on this computer (SQLite, <c>libraries/&lt;id&gt;/index.db</c>): every photo with its metadata, marks and development, so the grid,
@@ -33,8 +33,20 @@ internal sealed partial class CatalogStore : IDisposable
     /// is the stamp of its edit (<see cref="StampOf"/>). Every column is added only when it is not there (an index an older ThixPhoto opened meanwhile is
     /// version 5 again with the columns kept).
     /// 7: the sidecars of videos are read again once – what a person set on a video (the four video properties) comes into the index.
+    /// 8: Entdecken – the town and country of a position (City, CountryCode: <see cref="GeoPlaces.Nearest"/>, made from the position whenever a photo is written,
+    /// so every library has them) and what only the file tells (Traits: <see cref="PhotoTraits"/>); the files of a folder library that may tell something (without
+    /// a camera, GIFs, WebPs) are read again once (<see cref="TraitsUnread"/>).
     /// </summary>
-    private const int SchemaVersion = 7;
+    private const int SchemaVersion = 8;
+
+    /// <summary>
+    /// A bit of Traits beside the <see cref="PhotoTraits"/>: the file was not read since the index knows them (an index of before schema 8) – the next scan of a
+    /// folder library reads it again (<see cref="FileState.TraitsUnread"/>). Never part of <see cref="PhotoRecord.Traits"/>.
+    /// </summary>
+    private const int TraitsUnread = 1 << 16;
+
+    /// <summary>A Live Photo: a photo and a video of at most this length with the same name in the same folder (MatPhoto's rule).</summary>
+    private const int LiveVideoMs = 5000;
 
     private const string DevelopOutdatedKey = "develop-outdated";
 
@@ -43,7 +55,7 @@ internal sealed partial class CatalogStore : IDisposable
     private const string PhotoColumns = """
         Id, Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber, ExposureTime, Iso,
         FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId, SidecarModified, ContentHash,
-        Faces, DurationMs, VideoFacts, VideoEdit
+        Faces, DurationMs, VideoFacts, VideoEdit, Traits
         """;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -57,6 +69,8 @@ internal sealed partial class CatalogStore : IDisposable
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         _connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, DefaultTimeout = 30 }.ToString());
         _connection.Open();
+        // the name of a file without its extension: a Live Photo is a photo and a video of the same stem
+        _connection.CreateFunction("stem", (string name) => Path.GetFileNameWithoutExtension(name), isDeterministic: true);
         CreateSchema();
     }
 
@@ -68,12 +82,12 @@ internal sealed partial class CatalogStore : IDisposable
         lock (_gate)
         {
             using var command = Connection.CreateCommand();
-            command.CommandText = "SELECT Path, Id, Size, Modified, SidecarModified FROM Photo";
+            command.CommandText = $"SELECT Path, Id, Size, Modified, SidecarModified, (Traits & {TraitsUnread}) <> 0 FROM Photo";
             using var reader = command.ExecuteReader();
             var states = new Dictionary<string, FileState>(StringComparer.OrdinalIgnoreCase);
             while (reader.Read())
             {
-                states[reader.GetString(0)] = new FileState(reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3), reader.GetInt64(4));
+                states[reader.GetString(0)] = new FileState(reader.GetInt64(1), reader.GetInt64(2), reader.GetInt64(3), reader.GetInt64(4), reader.GetInt64(5) != 0);
             }
 
             return states;
@@ -256,6 +270,7 @@ internal sealed partial class CatalogStore : IDisposable
                     FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title,
                     Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar,
                     Faces = $faces, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2, VideoEdit = $videoedit,
+                    Traits = $traits, City = $city, CountryCode = $country,
                     ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END,
                     VideoFacts = CASE WHEN $facts IS NOT NULL THEN $facts WHEN Size = $size AND Modified = $modified THEN VideoFacts ELSE NULL END,
                     DurationMs = CASE WHEN $duration IS NOT NULL THEN $duration WHEN Size = $size AND Modified = $modified THEN DurationMs ELSE NULL END
@@ -278,17 +293,17 @@ internal sealed partial class CatalogStore : IDisposable
         command.CommandText = """
             INSERT INTO Photo (Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber,
                 ExposureTime, Iso, FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp,
-                SidecarModified, Faces, RemoteId, SearchText, ContentHash, VideoFacts, DurationMs, VideoEdit, ChangeDate, CreateDate, CreateUserId, UpdateDate,
-                UpdateUserId, UpdateState)
+                SidecarModified, Faces, RemoteId, SearchText, ContentHash, VideoFacts, DurationMs, VideoEdit, Traits, City, CountryCode, ChangeDate, CreateDate,
+                CreateUserId, UpdateDate, UpdateUserId, UpdateState)
             VALUES ($path, $album, $name, $kind, $raw, $size, $modified, $taken, $width, $height, $make, $model, $lens, $f, $exposure, $iso, $focal, $lat, $lon,
                 $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $faces, $remote, $search, $hash, $facts,
-                $duration, $videoedit, $now, $now, 1, $now, 1, 1)
+                $duration, $videoedit, $traits, $city, $country, $now, $now, 1, $now, 1, 1)
             ON CONFLICT (Path) DO UPDATE SET AlbumPath = $album, FileName = $name, Kind = $kind, IsRaw = $raw, Size = $size, Modified = $modified,
                 TakenDate = $taken, Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f,
                 ExposureTime = $exposure, Iso = $iso, FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label,
                 Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp,
                 SidecarModified = $sidecar, Faces = $faces, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2,
-                VideoEdit = $videoedit,
+                VideoEdit = $videoedit, Traits = $traits, City = $city, CountryCode = $country,
                 ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END,
                 VideoFacts = CASE WHEN $facts IS NOT NULL THEN $facts WHEN Size = $size AND Modified = $modified THEN VideoFacts ELSE NULL END,
                 DurationMs = CASE WHEN $duration IS NOT NULL THEN $duration WHEN Size = $size AND Modified = $modified THEN DurationMs ELSE NULL END
@@ -305,7 +320,7 @@ internal sealed partial class CatalogStore : IDisposable
     private static Dictionary<string, SqliteParameter> PhotoParameters(SqliteCommand command) =>
         new[] { "$path", "$album", "$name", "$kind", "$raw", "$size", "$modified", "$taken", "$width", "$height", "$make", "$model", "$lens",
             "$f", "$exposure", "$iso", "$focal", "$lat", "$lon", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright",
-            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$hash", "$now", "$faces", "$facts", "$duration", "$videoedit" }
+            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$hash", "$now", "$faces", "$facts", "$duration", "$videoedit", "$traits", "$city", "$country" }
             .ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
 
     private static void SetPhoto(Dictionary<string, SqliteParameter> parameters, PhotoRecord photo, DevelopSettings develop, long sidecarModified)
@@ -330,6 +345,10 @@ internal sealed partial class CatalogStore : IDisposable
         Set("$focal", photo.FocalLength);
         Set("$lat", photo.Latitude);
         Set("$lon", photo.Longitude);
+        var place = PlaceOf(photo.Latitude, photo.Longitude);
+        Set("$city", place?.City);
+        Set("$country", place?.CountryCode);
+        Set("$traits", (int)photo.Traits);
         SetMarks(parameters, photo.Marks);
         Set("$develop", DevelopJson(develop));
         Set("$stamp", StampOf(photo.Kind, develop, photo.VideoEdit));
@@ -690,6 +709,9 @@ internal sealed partial class CatalogStore : IDisposable
                     where.Add("(Path IN (SELECT value FROM json_each($items)) OR ('matphoto:' || RemoteId) IN (SELECT value FROM json_each($items)))");
                     command.Parameters.AddWithValue("$items", JsonSerializer.Serialize(collectionPaths ?? []));
                     break;
+                case PhotoScope.Explore:
+                    where.Add(ExploreCondition(command, query.Explore));
+                    break;
             }
 
             AddFilter(command, where, query.Filter, "f");
@@ -778,6 +800,105 @@ internal sealed partial class CatalogStore : IDisposable
             }
 
             return albums;
+        }
+    }
+
+    /// <summary>
+    /// The groups of Entdecken, each with its number of photos and its cover (the newest photo of the group – SQLite takes the bare Id from the row of MAX):
+    /// the towns and the countries by their number, the cameras (model and make) by their number, the years newest first, and every type of
+    /// <see cref="ExploreScope.TypeKinds"/> (0 photos: cover 0).
+    /// </summary>
+    public ExploreGroups ExploreGroups()
+    {
+        lock (_gate)
+        {
+            using var command = Connection.CreateCommand();
+            List<(string Key, string? Second, int Count, long Cover)> Groups(string sql)
+            {
+                command.CommandText = sql;
+                using var reader = command.ExecuteReader();
+                var groups = new List<(string, string?, int, long)>();
+                while (reader.Read())
+                {
+                    groups.Add((reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.GetInt32(2), reader.GetInt64(3)));
+                }
+
+                return groups;
+            }
+
+            var towns = Groups("""
+                SELECT CountryCode, City, COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE CountryCode IS NOT NULL AND City IS NOT NULL
+                GROUP BY CountryCode, City ORDER BY COUNT(*) DESC, City
+                """);
+            var countries = Groups("""
+                SELECT CountryCode, NULL, COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE CountryCode IS NOT NULL GROUP BY CountryCode ORDER BY COUNT(*) DESC, CountryCode
+                """);
+            var cameras = Groups("""
+                SELECT CameraModel, CameraMake, COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE CameraModel IS NOT NULL
+                GROUP BY CameraModel, CameraMake ORDER BY COUNT(*) DESC, CameraModel
+                """);
+            var years = Groups("SELECT substr(TakenDate, 1, 4), NULL, COUNT(*), Id, MAX(TakenDate) FROM Photo GROUP BY substr(TakenDate, 1, 4) ORDER BY 1 DESC");
+            var types = new List<(string Kind, int Count, long Cover)>();
+            foreach (var kind in ExploreScope.TypeKinds)
+            {
+                command.Parameters.Clear();
+                command.CommandText = $"SELECT COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE {ExploreCondition(command, new ExploreScope(kind))}";
+                using var reader = command.ExecuteReader();
+                reader.Read();
+                var count = reader.GetInt32(0);
+                types.Add((kind, count, count > 0 ? reader.GetInt64(1) : 0));
+            }
+
+            return new ExploreGroups(towns, countries, cameras, years, types);
+        }
+    }
+
+    /// <summary>The photos of an automatic album as a condition (MatPhoto's rules of its scopes; no scope: none).</summary>
+    private static string ExploreCondition(SqliteCommand command, ExploreScope? scope)
+    {
+        switch (scope?.Kind)
+        {
+            case ExploreScope.Place:
+                var (country, city) = scope.PlaceParts;
+                command.Parameters.AddWithValue("$xcountry", country);
+                if (city is null)
+                {
+                    return "CountryCode = $xcountry";
+                }
+
+                command.Parameters.AddWithValue("$xcity", city);
+                return "(CountryCode = $xcountry AND City = $xcity)";
+            case ExploreScope.Camera:
+                command.Parameters.AddWithValue("$xcamera", scope.Value ?? "");
+                return "CameraModel = $xcamera";
+            case ExploreScope.Year:
+                command.Parameters.AddWithValue("$xfrom", $"{scope.YearValue:D4}-");
+                command.Parameters.AddWithValue("$xto", $"{scope.YearValue + 1:D4}-");
+                return "(TakenDate >= $xfrom AND TakenDate < $xto)";
+            case "videos":
+                return $"Kind = {(int)MediaKind.Video}";
+            case "screenshots":
+                return $"(Traits & {(int)PhotoTraits.Screenshot}) <> 0";
+            case "selfies":
+                // the front camera of a phone names itself in the lens
+                return $"(Kind = {(int)MediaKind.Photo} AND LensModel LIKE '%front%')";
+            case "panoramas":
+                return $"(Kind = {(int)MediaKind.Photo} AND Width > 0 AND Height > 0 AND MAX(Width, Height) >= 2.5 * MIN(Width, Height))";
+            case "live":
+                return $"""
+                    (Kind = {(int)MediaKind.Photo} AND EXISTS (SELECT 1 FROM Photo v WHERE v.AlbumPath = Photo.AlbumPath AND v.Kind = {(int)MediaKind.Video}
+                        AND (v.DurationMs IS NULL OR v.DurationMs <= {LiveVideoMs}) AND stem(v.FileName) = stem(Photo.FileName) COLLATE NOCASE))
+                    """;
+            case "animated":
+                return $"(Traits & {(int)PhotoTraits.Animated}) <> 0";
+            case "raw":
+                return "IsRaw = 1";
+            case "nodate":
+                return $"(Traits & {(int)PhotoTraits.Undated}) <> 0";
+            case "noplace":
+                return $"(Latitude IS NULL AND Kind = {(int)MediaKind.Photo} AND (Traits & {(int)PhotoTraits.Screenshot}) = 0)";
+            default:
+                return "0";
         }
     }
 
@@ -1163,6 +1284,9 @@ internal sealed partial class CatalogStore : IDisposable
                 DurationMs INTEGER NULL,
                 VideoFacts TEXT NULL,
                 VideoEdit TEXT NULL,
+                Traits INTEGER NOT NULL DEFAULT 0,
+                City TEXT NULL,
+                CountryCode TEXT NULL,
                 SearchText TEXT NOT NULL DEFAULT '',
                 ChangeDate INTEGER NOT NULL DEFAULT 0,
                 CreateDate INTEGER NOT NULL,
@@ -1209,7 +1333,13 @@ internal sealed partial class CatalogStore : IDisposable
             AddColumn("DurationMs", "INTEGER NULL");
             AddColumn("VideoFacts", "TEXT NULL");
             AddColumn("VideoEdit", "TEXT NULL");
+            AddColumn("Traits", "INTEGER NOT NULL DEFAULT 0");
+            AddColumn("City", "TEXT NULL");
+            AddColumn("CountryCode", "TEXT NULL");
         }
+
+        command.CommandText = "CREATE INDEX IF NOT EXISTS IX_Photo_Place ON Photo (CountryCode, City)";
+        command.ExecuteNonQuery();
 
         if (version is > 0 and < SchemaVersion)
         {
@@ -1269,6 +1399,11 @@ internal sealed partial class CatalogStore : IDisposable
             command.ExecuteNonQuery();
         }
 
+        if (version < 8)
+        {
+            FillExplore(transaction);
+        }
+
         if (version < 5)
         {
             command.CommandText = "INSERT INTO State (Key, Value) VALUES ($key, '1') ON CONFLICT (Key) DO NOTHING";
@@ -1279,6 +1414,59 @@ internal sealed partial class CatalogStore : IDisposable
 
         transaction.Commit();
     }
+
+    /// <summary>
+    /// Schema 8 (Entdecken): the town and country of every position, and what only the files tell – a screenshot by its name at once; the files of a folder
+    /// library that may tell more (without a camera: screenshots, scans, downloads, most photos without a date; GIFs and WebPs: animations) are read again by the
+    /// next scan (<see cref="TraitsUnread"/>), which is wanted at once (<see cref="WantScan"/>). A photo of a camera keeps its date (it has one).
+    /// </summary>
+    private void FillExplore(SqliteTransaction transaction)
+    {
+        var rows = new List<(long Id, string FileName, double? Latitude, double? Longitude, bool ReadAgain)>();
+        using (var select = Connection.CreateCommand())
+        {
+            select.Transaction = transaction;
+            select.CommandText = """
+                SELECT Id, FileName, Latitude, Longitude, RemoteId IS NULL AND (CameraModel IS NULL OR FileName LIKE '%.gif' OR FileName LIKE '%.webp') FROM Photo
+                """;
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                rows.Add((reader.GetInt64(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetDouble(2), reader.IsDBNull(3) ? null : reader.GetDouble(3),
+                    reader.GetInt64(4) != 0));
+            }
+        }
+
+        using var update = Connection.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText = "UPDATE Photo SET City = $city, CountryCode = $country, Traits = $traits WHERE Id = $id";
+        var id = update.Parameters.Add("$id", SqliteType.Integer);
+        var city = update.Parameters.Add("$city", SqliteType.Text);
+        var country = update.Parameters.Add("$country", SqliteType.Text);
+        var traits = update.Parameters.Add("$traits", SqliteType.Integer);
+        foreach (var row in rows)
+        {
+            var place = PlaceOf(row.Latitude, row.Longitude);
+            id.Value = row.Id;
+            city.Value = (object?)place?.City ?? DBNull.Value;
+            country.Value = (object?)place?.CountryCode ?? DBNull.Value;
+            traits.Value = (Imaging.MetadataReader.IsScreenshotName(row.FileName) ? (int)PhotoTraits.Screenshot : 0) | (row.ReadAgain ? TraitsUnread : 0);
+            update.ExecuteNonQuery();
+        }
+
+        if (rows.Any(row => row.ReadAgain))
+        {
+            update.CommandText = "INSERT INTO State (Key, Value) VALUES ($key, $value) ON CONFLICT (Key) DO UPDATE SET Value = $value";
+            update.Parameters.Clear();
+            update.Parameters.AddWithValue("$key", ScanWantedKey);
+            update.Parameters.AddWithValue("$value", Guid.NewGuid().ToString("N"));
+            update.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>The town of a position (null: none, or none within <see cref="GeoPlaces.MaxDistanceKm"/>).</summary>
+    private static Place? PlaceOf(double? latitude, double? longitude) =>
+        latitude is { } lat && longitude is { } lon ? GeoPlaces.Nearest(lat, lon) : null;
 
     /// <summary>A column of the photos, added when the index does not have it yet.</summary>
     private void AddColumn(string name, string type)
@@ -1486,6 +1674,7 @@ internal sealed partial class CatalogStore : IDisposable
             VideoEdit = edit?.Edit ?? VideoEdit.Empty,
             VideoRotation = edit?.Rotation ?? 0,
             VideoFlip = edit?.FlipHorizontal ?? false,
+            Traits = (PhotoTraits)(reader.GetInt32(37) & ~TraitsUnread),
         };
     }
 
@@ -1553,6 +1742,17 @@ internal sealed partial class CatalogStore : IDisposable
 
 /// <summary>The column VideoEdit: a video's edit and the turn and mirror of its development (what its poster and stamp need without the development).</summary>
 internal sealed record IndexedVideoEdit(VideoEdit Edit, int Rotation, bool FlipHorizontal);
+
+/// <summary>
+/// What <see cref="CatalogStore.ExploreGroups"/> counts: towns (country code, town), countries (code), cameras (model, make) and years (the year as text), each with
+/// its number of photos and its cover; the types in the order of <see cref="ExploreScope.TypeKinds"/>.
+/// </summary>
+internal sealed record ExploreGroups(
+    IReadOnlyList<(string Key, string? Second, int Count, long Cover)> Towns,
+    IReadOnlyList<(string Key, string? Second, int Count, long Cover)> Countries,
+    IReadOnlyList<(string Key, string? Second, int Count, long Cover)> Cameras,
+    IReadOnlyList<(string Key, string? Second, int Count, long Cover)> Years,
+    IReadOnlyList<(string Kind, int Count, long Cover)> Types);
 
 /// <summary>The column VideoFacts: what the engine read, with the size and time of the file it read.</summary>
 internal sealed record IndexedVideoFacts(VideoFacts Facts, long Size, long Modified);

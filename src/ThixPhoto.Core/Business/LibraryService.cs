@@ -454,13 +454,13 @@ public static class LibraryService
         /// <summary>The index was never read: read it, unless another scan (Neu einlesen, an import, the caller of OpenAsync) read it first.</summary>
         IfNeverScanned = 1,
 
-        /// <summary><see cref="AppSettings.ScanOnStart"/>, or an older ThixPhoto read the developments of the index.</summary>
+        /// <summary><see cref="AppSettings.ScanOnStart"/>, an older ThixPhoto read the developments of the index, or the index wants the library read again.</summary>
         Full = 2,
     }
 
     /// <summary>The first scan as the opening finds the index (read under the gate: the index is open).</summary>
     private static FirstScan FirstScanOf(LibrarySession session) =>
-        SettingsService.Get().ScanOnStart || session.Store.DevelopOutdated ? FirstScan.Full
+        SettingsService.Get().ScanOnStart || session.Store.DevelopOutdated || session.Store.ScanWanted is not null ? FirstScan.Full
             : session.Store.GetState("last-scan") is null ? FirstScan.IfNeverScanned
             : FirstScan.None;
 

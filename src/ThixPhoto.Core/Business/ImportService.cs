@@ -443,7 +443,7 @@ public static class ImportService
             Place = place?.City,
             Country = place is null ? null : GeoPlaces.CountryName(place.CountryCode),
             CameraModel = metadata.CameraModel,
-            IsScreenshot = (format.Kind == MediaKind.Photo && metadata.SaysScreenshot) || MetadataReader.IsScreenshotName(file.Name),
+            IsScreenshot = MetadataReader.IsScreenshot(format.Kind, metadata, file.Name),
         };
     }
 

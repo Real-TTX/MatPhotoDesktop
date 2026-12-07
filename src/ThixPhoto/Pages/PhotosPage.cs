@@ -228,8 +228,11 @@ public sealed class PhotosPage : UserControl
 
     private string ChosenPerson => _personFilter.SelectedIndex > 0 && _personFilter.SelectedIndex < _personValues.Count ? _personValues[_personFilter.SelectedIndex] : "";
 
+    /// <summary>The photos of an automatic album of Entdecken (a place, a type, a camera, a year); the filters stay, the search starts empty.</summary>
+    public void ShowExplore(ExploreScope scope) => Show(PhotoScope.Explore, explore: scope);
+
     /// <summary>Shows a view of the library (the filters stay, the search starts empty).</summary>
-    public void Show(PhotoScope scope, string albumPath = "", Guid collectionId = default)
+    public void Show(PhotoScope scope, string albumPath = "", Guid collectionId = default, ExploreScope? explore = null)
     {
         _query = new PhotoQuery
         {
@@ -237,6 +240,7 @@ public sealed class PhotosPage : UserControl
             AlbumPath = albumPath,
             IncludeSubAlbums = scope == PhotoScope.Album && AlbumService.Find(albumPath) is null or { PhotoCount: 0 },
             CollectionId = collectionId,
+            Explore = scope == PhotoScope.Explore ? explore : null,
             Sort = _query.Sort,
         };
         _isLoading = true;
@@ -352,6 +356,7 @@ public sealed class PhotosPage : UserControl
             PhotoScope.Edited => ("Bearbeitet", "Fotos mit einer Entwicklung, einem Zuschnitt oder einer Drehung."),
             PhotoScope.Rejected => ("Abgelehnt", "Fotos mit dem X – bereit für den Papierkorb."),
             PhotoScope.Album => (Core.Files.LibraryLayout.NameOf(_query.AlbumPath), _query.AlbumPath),
+            PhotoScope.Explore when _query.Explore is { } explore => (ExploreService.TitleOf(explore), ExploreService.SubtitleOf(explore)),
             PhotoScope.Collection => (CollectionService.Find(_query.CollectionId)?.Name ?? "Sammlung", CollectionService.Find(_query.CollectionId) is { } collection
                 ? collection.Description.Length > 0 ? collection.Description : collection.IsSmart ? "Intelligente Sammlung: zeigt jedes Foto, das ihren Regeln entspricht." : "Sammlung"
                 : ""),
@@ -377,7 +382,8 @@ public sealed class PhotosPage : UserControl
                 action.Click += (_, _) => Ui.MainOf(this)?.ShowImport();
             }
 
-            _gridHost.Content = new EmptyState("image", filtered ? "Keine Treffer" : "Hier sind noch keine Fotos",
+            _gridHost.Content = new EmptyState(_query.Scope == PhotoScope.Explore ? "compass" : "image",
+                filtered ? "Keine Treffer" : _query.Scope == PhotoScope.Explore ? "Hier ist nichts" : "Hier sind noch keine Fotos",
                 filtered ? _isAiSearch
                     ? "Kein Foto passt zur Suche nach Bedeutung. Die KI kennt nur Fotos mit Titel, Beschreibung oder Stichwörtern – „Mit KI beschreiben“ schreibt sie."
                     : "Kein Foto passt zur Suche und den Filtern." : _query.Scope switch
@@ -385,6 +391,7 @@ public sealed class PhotosPage : UserControl
                     PhotoScope.Favorites => "Markiere Fotos mit dem Herz (Taste P), dann stehen sie hier.",
                     PhotoScope.Edited => "Entwickelte Fotos stehen hier.",
                     PhotoScope.Collection => "Ziehe Fotos auf die Sammlung in der Seitenleiste oder nutze „Zu Sammlung …“.",
+                    PhotoScope.Explore => "Kein Foto der Bibliothek gehört hierher.",
                     _ => "Importiere Fotos von einer Speicherkarte oder einem Ordner – oder lege sie in den Ordner der Bibliothek.",
                 }, action);
             _grid.SetPhotos([]);

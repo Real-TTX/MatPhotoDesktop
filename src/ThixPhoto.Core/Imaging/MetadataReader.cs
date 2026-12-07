@@ -4,9 +4,11 @@ using ThixPhoto.Core.Files;
 using ThixPhoto.Core.Models;
 using MetadataExtractor;
 using MetadataExtractor.Formats.Exif;
+using MetadataExtractor.Formats.Gif;
 using MetadataExtractor.Formats.Jpeg;
 using MetadataExtractor.Formats.Png;
 using MetadataExtractor.Formats.QuickTime;
+using MetadataExtractor.Formats.WebP;
 using MetadataExtractor.Formats.Xmp;
 
 namespace ThixPhoto.Core.Imaging;
@@ -134,6 +136,10 @@ public static partial class MetadataReader
             result.SaysScreenshot = true;
         }
 
+        // a GIF has a directory per frame; a WebP says in its header that it moves (MatPhoto counts the frames: more than one)
+        result.IsAnimated = directories.OfType<GifImageDirectory>().Count() > 1
+            || directories.OfType<WebPDirectory>().Any(webp => webp.TryGetBoolean(WebPDirectory.TagIsAnimation, out var animated) && animated);
+
         if (format.Kind == MediaKind.Video)
         {
             ReadQuickTime(directories, result);
@@ -233,6 +239,10 @@ public static partial class MetadataReader
 
     /// <summary>A file named like a screenshot of a phone or a computer (<c>Screenshot_20231109-142233.png</c>, <c>Bildschirmfoto 2023-11-09 um 14.22.33.png</c>).</summary>
     public static bool IsScreenshotName(string fileName) => ScreenshotNameRegex().IsMatch(fileName);
+
+    /// <summary>MatPhoto's rule of a screenshot: a photo whose metadata says so, or any file named like one.</summary>
+    public static bool IsScreenshot(MediaKind kind, PhotoMetadata metadata, string fileName) =>
+        (kind == MediaKind.Photo && metadata.SaysScreenshot) || IsScreenshotName(fileName);
 
     /// <summary>A UTC time in the time zone of this computer: a video stores UTC, the timeline shows the local time.</summary>
     public static DateTime ToLocal(DateTime utc)

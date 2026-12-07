@@ -26,6 +26,25 @@ public enum ColorLabel
     Purple = 5,
 }
 
+/// <summary>
+/// What only the file tells of a photo (read with its metadata, kept in the index): the types of Entdecken that no column of the index says by itself – MatPhoto's
+/// rules (its <c>MediaTraits</c> and <c>DateSource</c>).
+/// </summary>
+[Flags]
+public enum PhotoTraits
+{
+    None = 0,
+
+    /// <summary>A screenshot: a photo whose metadata says so (iOS writes "Screenshot" into the XMP of the PNG), or a file named like one.</summary>
+    Screenshot = 1,
+
+    /// <summary>A picture that moves: a GIF with several frames or an animated WebP.</summary>
+    Animated = 2,
+
+    /// <summary>No date: neither the metadata, the file name nor the album's name had one – the time of the file stands in.</summary>
+    Undated = 4,
+}
+
 /// <summary>What a person marks on a photo. Written into its XMP sidecar, so every computer and every program that reads XMP sees it.</summary>
 public sealed record PhotoMarks
 {
@@ -106,6 +125,9 @@ public sealed record PhotoRecord
     public double? Latitude { get; init; }
 
     public double? Longitude { get; init; }
+
+    /// <summary>What only the file tells (a screenshot, an animation, no date); a MatPhoto library knows only the screenshots by their names.</summary>
+    public PhotoTraits Traits { get; init; }
 
     public PhotoMarks Marks { get; init; } = PhotoMarks.Empty;
 
@@ -274,4 +296,7 @@ public sealed class PhotoMetadata
 
     /// <summary>The software or a comment says it is a screenshot (iOS writes "Screenshot" into the XMP of the PNG).</summary>
     public bool SaysScreenshot { get; set; }
+
+    /// <summary>The picture moves: a GIF with more than one frame, a WebP with an animation (what MatPhoto counts as "Animationen").</summary>
+    public bool IsAnimated { get; set; }
 }

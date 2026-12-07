@@ -970,6 +970,13 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         }
     }
 
+    /// <summary>A photo more (a Canon of 3000 × 2000 like the others), changed by <paramref name="change"/> – a position, a name, a size.</summary>
+    public void AddPhoto(string id, string album, string name, DateTime taken, Func<MatPhotoMediaDto, MatPhotoMediaDto> change)
+    {
+        Add(id, album, name, taken, 0);
+        Store(change(_media[id]));
+    }
+
     private void Add(string id, string album, string name, DateTime taken, int rating) => Store(new MatPhotoMediaDto
     {
         Id = id,

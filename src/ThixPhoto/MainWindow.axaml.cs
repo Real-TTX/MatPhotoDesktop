@@ -30,6 +30,7 @@ public partial class MainWindow : MatWindow
     private readonly Lazy<VideoPage> _video = new(() => new VideoPage());
     private readonly Lazy<AlbumsPage> _albums = new(() => new AlbumsPage());
     private readonly Lazy<AlbumForm> _albumForm = new(() => new AlbumForm());
+    private readonly Lazy<ExplorePage> _explore = new(() => new ExplorePage());
     private readonly Lazy<PeoplePage> _people = new(() => new PeoplePage());
     private readonly Lazy<PersonPage> _person = new(() => new PersonPage());
     private readonly Lazy<CollectionsPage> _collections = new(() => new CollectionsPage());
@@ -172,6 +173,8 @@ public partial class MainWindow : MatWindow
 
     public AlbumsPage AlbumsPage => _albums.Value;
 
+    public ExplorePage ExplorePage => _explore.Value;
+
     public AlbumForm AlbumForm => _albumForm.Value;
 
     public CollectionsPage CollectionsPage => _collections.Value;
@@ -297,6 +300,15 @@ public partial class MainWindow : MatWindow
     }
 
     public void ShowAlbums() => ShowSection(PhotoSidebar.AlbumsKey, _albums.Value);
+
+    public void ShowExplore() => ShowSection(PhotoSidebar.ExploreKey, _explore.Value);
+
+    /// <summary>The photos of an automatic album of Entdecken (a place, a type, a camera, a year); back leads to Entdecken.</summary>
+    public void ShowExplore(ExploreScope scope)
+    {
+        Push(_photos);
+        _photos.ShowExplore(scope);
+    }
 
     public void ShowPeople() => ShowSection(PhotoSidebar.PeopleKey, _people.Value);
 
@@ -435,6 +447,9 @@ public partial class MainWindow : MatWindow
             case AlbumsPage albums:
                 albums.Refresh();
                 break;
+            case ExplorePage explore:
+                explore.Refresh();
+                break;
             case PeoplePage people:
                 people.Refresh();
                 break;
@@ -468,6 +483,9 @@ public partial class MainWindow : MatWindow
                 break;
             case PhotoSidebar.AlbumsKey:
                 ShowAlbums();
+                break;
+            case PhotoSidebar.ExploreKey:
+                ShowExplore();
                 break;
             case PhotoSidebar.PeopleKey:
                 ShowPeople();

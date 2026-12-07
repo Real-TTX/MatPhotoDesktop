@@ -802,6 +802,8 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         FocalLength = media.FocalLength,
         Latitude = media.Latitude,
         Longitude = media.Longitude,
+        // MatPhoto's app API does not tell what only the file says: a screenshot is known by its name, an animation and a photo without a date not at all
+        Traits = Imaging.MetadataReader.IsScreenshotName(media.FileName) ? PhotoTraits.Screenshot : PhotoTraits.None,
         Marks = media.Marks?.ToMarks() ?? PhotoMarks.Empty,
         RemoteId = media.Id,
         ContentHash = ContentHash.IsHash(media.ContentHash) ? media.ContentHash : null,

@@ -14,7 +14,7 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - **Bibliotheken** auf diesem Computer, auf einer SMB-Freigabe (NAS) oder in MatPhoto; mehrere Bibliotheken, eine ist geöffnet
   (Wechsel in der Titelleiste). **In MatPhoto öffnen** zeigt eine MatPhoto-Bibliothek im Browser (ihre Alben in MatPhoto) – in der
   Liste der Bibliotheken, im Formular neben „Im Browser anmelden“ und in der Fotoansicht für das Foto (MatPhotos Betrachter).
-- **Seitenleiste** wie in Fotos und MatPhoto: Alle Fotos, Favoriten, Bearbeitet, Personen, Papierkorb, die **Alben als Baum** ihrer Ordner
+- **Seitenleiste** wie in Fotos und MatPhoto: Alle Fotos, Favoriten, Bearbeitet, Entdecken, Personen, Papierkorb, die **Alben als Baum** ihrer Ordner
   (Jahre, darin die Alben), die **Sammlungen** – Fotos aus dem Raster auf ein Album oder eine Sammlung ziehen verschiebt bzw. fügt hinzu.
 - **Raster** mit Suche (Name, Album, Stichwort, Kamera), Filtern (Sterne, Favorit/abgelehnt, Farbe, Person), Sortierung und frei
   wählbarer Größe; virtualisiert, auch für 100.000 Fotos.
@@ -57,6 +57,11 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   (lesbar für Lightroom, IMatch und jedes andere Programm); was du selbst geschrieben hast, bleibt. Auf Wunsch gleich beim Import,
   im Hintergrund. Die **Suche nach Bedeutung** findet Fotos auch mit anderen Wörtern: „baden“ findet den Badesee und das Meer.
   Mit Ollama oder LM Studio verlassen die Fotos den Computer nicht.
+- **Entdecken** (wie in MatPhoto): Alben, die ThixPhoto selbst bildet – **Orte** (Städte und Länder aus den GPS-Positionen, offline),
+  **Arten** (Videos, Bildschirmfotos, Selfies, Panoramen, Live Photos, Animationen, RAW-Fotos, ohne Datum, ohne Ort), **Jahre** und
+  **Kameras**, jedes als Karte mit dem neuesten Foto und der Anzahl; oben die Personen mit den meisten Fotos. Eine Karte öffnet ihre
+  Fotos im Raster. Für jede Bibliothek – Ordner, NAS und MatPhoto – aus dem Index auf diesem Computer. In einer MatPhoto-Bibliothek
+  kennt ThixPhoto Bildschirmfotos nur am Namen; „Animationen“ und „Ohne Datum“ fehlen dort, weil MatPhoto sie den Apps nicht sagt.
 - **Personen** (wie MatPhoto, ohne Cloud): ThixPhoto findet die Gesichter auf den Fotos – auf diesem Computer, im Hintergrund nach
   Import und Scan – und fasst sie zu Personen zusammen; ein neues Gesicht kommt zur Person des ähnlichsten Gesichts, so werden Kind und
   Erwachsener eine Person. Auf der Seite **Personen** benennen, „**Dieselbe Person wie …**“, Gesichter **verschieben**, „**Nicht diese
@@ -75,6 +80,8 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 | ![Entwickeln](docs/images/main-develop-light.png) | ![Looks](docs/images/main-develop-looks-light.png) |
 | **Vorher \| Nachher** | **Zuschneiden am Foto** |
 | ![Vergleichen](docs/images/main-develop-compare-light.png) | ![Zuschneiden](docs/images/main-develop-crop-light.png) |
+| **Entdecken** | **Dunkel** |
+| ![Entdecken](docs/images/main-explore-light.png) | ![Entdecken dunkel](docs/images/main-explore-dark.png) |
 | **Personen** | **Eine Person** |
 | ![Personen](docs/images/main-people-light.png) | ![Person](docs/images/main-person-light.png) |
 | **Nur das Foto (F)** | **Alben** |

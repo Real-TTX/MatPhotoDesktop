@@ -570,6 +570,7 @@ public sealed class WindowTests : IDisposable
             ("Fotoansicht", () => window.ShowDevelop(photo.Id, [photo])),
             ("Alben", () => window.ShowAlbums()),
             ("Album", () => window.ShowAlbumForm(Summer)),
+            ("Entdecken", () => window.ShowExplore()),
             ("Sammlungen", () => window.ShowCollections()),
             ("Sammlung", () => window.ShowCollectionForm(null)),
             ("Importieren", () => window.ShowImport()),
@@ -843,6 +844,8 @@ public sealed class WindowTests : IDisposable
             window.ShowPhotos(PhotoScope.All);
             await TestData.SettleAsync();
             window.ShowAlbums();
+            window.ShowExplore();
+            await TestData.SettleAsync(2);
             window.ShowCollections();
             window.ShowImport();
             window.ShowLibraries();

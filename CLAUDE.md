@@ -67,7 +67,10 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     without the recognition reading the names, "Nicht diese Person" into the sidecar and respected after the file changed, a new photo of a named person
     named by itself, "Dieselbe Person wie" and a name another person has joining them, a face moved to a new name, forgetting; Lightroom's regions as
     elements read and a pet region kept, a star leaving the regions; `MatPhotoPeopleTests`: the names of MatPhoto's `marks.faces` as people, a star
-    keeping them, naming refused), the video engine (`VideoTests`, `[VideoFact]`: skipped without the natives unless
+    keeping them, naming refused), Entdecken (`ExploreTests`: the towns, countries, cameras and years of `SamplePhotos` with their numbers and the newest
+    photo as the cover, every card's scope giving exactly its photos; the types from the files – a screenshot by its name, a GIF of two frames, files without a
+    date, a panorama, a Live Photo, a RAW, a selfie of the front camera; an index of schema 7 getting its places at once and its types from one more read of
+    the files without a camera; a MatPhoto library from its answers; MatPhoto's scope texts), the video engine (`VideoTests`, `[VideoFact]`: skipped without the natives unless
     `THIXPHOTO_REQUIRE_VIDEO=1`, which CI sets – the version/licence, the probe of every fixture (length, display size with SAR then the file's
     rotation, codecs, start time), exact seeks, VFR times, second 0 of a WMV and an MTS, bwdif, colours by matrix and range, the strip, the sound,
     broken and empty files, umlauts, a file moved and deleted while it is open, the GC and the callbacks, the watchdog over a read that hangs, the crash
@@ -127,7 +130,8 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     until MatPhoto read it; the same while MatPhoto cannot be reached; "In MatPhoto öffnen" of the list, the form and the photo view)),
     every page light/dark); `PeopleWindowTests`: the people of the sidecars as cards (named first, the most photos first), a person renamed into
     the XMP files, a face ticked and "Nicht diese Person", the grid with the person filter and back to the person, a name another person has joining
-    them; `VideoWindowTests` (`FakeVideoPlayer` through `VideoService.PlayerFactory`, never a sound device): the tile's length, Enter opening the video
+    them; `ExploreWindowTests`: Entdecken above Personen in the menu, the people row, the cards with their covers, a card opening the grid of its photos
+    and back, a library without photos; `VideoWindowTests` (`FakeVideoPlayer` through `VideoService.PlayerFactory`, never a sound device): the tile's length, Enter opening the video
     view, the keys and the transport bar, stepping photo → video → photo in one list (the view replaced, going back to the grid), full screen and Esc,
     a library switch stopping the player, a video that cannot be played and no engine ("Mit dem Player des Systems öffnen"), no sound device and a
     turned file, the panel "Bearbeiten" (I/O/T, a turn with the mirror on as seen, Ton entfernen, undo, a time typed – all into the XMP file),
@@ -153,7 +157,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   sample library "Familienfotos" (+ a NAS and a MatPhoto library that stay closed, two collections) with pinned clock 12.11.2026 14:32,
   version 1.0.0, computer ANNA-PC (the samples with drawn people named in their sidecars and the sample video: `SamplePhotos.Write(withPeople: true,
   withVideo: true)`): `setup-*`,
-  `main-{photos,album,favorites,develop,albums,album-form,people,person,collections,collection-form,import,
+  `main-{photos,album,favorites,develop,albums,album-form,explore,people,person,collections,collection-form,import,
   import-review,libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,video,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`
   (`main-video`: the sample video paused on its first frame, drawn by the engine without a sound device – skipped without the natives, so run the
   snapshots after `scripts/video-natives.sh`),
@@ -169,6 +173,11 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
 - **The towns of the import** (`src/ThixPhoto.Core/Resources/Geo`: towns of 15,000 people or more of GeoNames, CC BY 4.0 – About names it)
   are a COPY of MatPhoto's `src/MatPhoto/Resources/Geo` (made by its `scripts/geonames.js`): never edit them here; copy both files again
   when MatPhoto renews them, so both apps name albums after the same towns. `GeoPlaces` is a port of MatPhoto's.
+- **Entdecken** follows MatPhoto's Explore (`LibraryService.ExploreAsync`, `MediaScope`, texts `Explore.*`): the same scopes (`place:DE/Hamburg`,
+  `camera:…`, `year:2024`, the nine type kinds), rules (a selfie: "front" in the lens; a panorama: 2.5 : 1; a Live Photo: a video of at most 5 s of the
+  same name; no date: neither metadata, name nor album; no place: a photo without a position that is no screenshot), limits (48 towns, 48 countries,
+  24 cameras, 12 people) and order – change both apps together. The cover is the newest photo by its date (MatPhoto: the highest id), the same on every
+  computer.
 - **Face models:** not in the repository and not in the installer – `FaceModels` downloads YuNet and SFace (SHA-256 checked) into
   `<data>/models` when the recognition is switched on. For the real-model test take MatPhoto's (`node ../MatPhoto/scripts/models.js`) and set
   `THIXPHOTO_FACE_MODELS`.
@@ -212,7 +221,9 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
   MatCloud/            COPY of MatCloud's contract (CloudApps.Photo, general sync, sign-in, CloudHandoff)
   Models/              Photo (PhotoRecord, PhotoMarks, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Video (VideoEdit – Range/PosterMs, the
                        reading rules of the video format, Stamp –, VideoFacts), Develop (DevelopSettings,
-                       DevelopPreset, ExportPreset), Query (PhotoQuery, PhotoScope, PhotoFilter, PhotoSort, PhotoCollection), Library,
+                       DevelopPreset, ExportPreset), Query (PhotoQuery, PhotoScope – Explore with PhotoQuery.Explore –, PhotoFilter, PhotoSort, PhotoCollection),
+                       Explore (ExploreScope: MatPhoto's scope texts, Parse/ToString; ExploreCard, ExploreModel), PhotoTraits (what only the file tells:
+                       Screenshot, Animated, Undated – PhotoRecord.Traits, PhotoMetadata.IsAnimated), Library,
                        Import, Trash, People (FaceRegion – the MWG region of PhotoMarks.Faces –, PersonCard, PersonFace, PhotoPerson,
                        FaceStatus), AppSettings (with the main window's WindowX / WindowY / WindowWidth / WindowHeight / WindowMode –
                        MatDesktop's MatWindowPlacement, only SettingsService.Remember writes it), SyncState, InstallerConfig, BusinessException, LibraryClosedException (work on a
@@ -320,7 +331,10 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        VideoFacts (+ the size and time of the file read: facts of a changed file count as none), DurationMs, VideoEdit (the edit
                        with the turn and mirror its poster shows); every writer takes the stamp from StampOf – a video's is its edit's, never
                        the crs: values Lightroom left on it; the columns are added by pragma_table_info, so an index an older ThixPhoto set back
-                       to 5 opens again),
+                       to 5 opens again; schema 8: City + CountryCode – GeoPlaces.Nearest of the position, made by every write of a photo – and
+                       Traits, filled by the upgrade from the positions and the names, the files of a folder library without a camera (and GIFs, WebPs)
+                       marked to be read again (TraitsUnread → FileState.TraitsUnread, the scan wanted: the opening scans then at once);
+                       ExploreGroups and the conditions of the scopes of Entdecken – a Live Photo through the SQL function `stem`),
                        GeoPlaces (towns offline), AppPaths, AppInfo, SettingsStore,
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
   Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
@@ -332,7 +346,8 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        thread (ScanProgress, not Progress<T>: a posted report came after the scan's last status and said Scanning again);
                        two openings at once close the one that lost), LibrarySession (the open library; ChangeOneByOneAsync serialises marks
                        changes; ScanGate: one scan after the other, per library; Stopping stays readable after the close),
-                       CatalogService (query, marks, WebUrl of a photo: MatPhoto's viewer `/Photos#m<id>`) + TrashService, AlbumService (albums inside albums: MoveAsync, RenameAsync = name +
+                       CatalogService (query, marks, WebUrl of a photo: MatPhoto's viewer `/Photos#m<id>`) + TrashService, ExploreService (Entdecken:
+                       Explore – the cards of the index –, People – the 12 with the most photos –, TitleOf/SubtitleOf for the grid), AlbumService (albums inside albums: MoveAsync, RenameAsync = name +
                        place in one folder move, MoveTargets/PlaceOf/FolderOf for the UI, "Oberste Ebene" = TopLevelOf(date of the name –
                        AlbumNames.Parse reads year first and day first), the top of a library with year folders a place of its own
                        (AlbumPlace.LibraryTopPath: an album there stays there); a year folder a move or a delete left empty goes:
@@ -387,7 +402,10 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
 src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (starts where it was: MatWindow.RestorePlacement –
                        off the screens connected now centred in its default size, maximised or full screen again on the screen where it was, else the
                        primary one, with normal bounds that fit; PlacementChanged → SettingsService.Remember; title bar with the library chooser,
-                       PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel (the faces of a photo, named there; the person filter), PeoplePages (PeoplePage: the cards;
+                       PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel (the faces of a photo, named there; the person filter; ShowExplore: the grid of an automatic album),
+                       ExplorePage (Entdecken: the people row, then Orte, Länder (two or more), Arten, Jahre, Kameras as cards – the cover loaded after, the
+                       icons of the sprite: the cameras wear "image" –; counted on the thread pool, again 350 ms after a change; a card → MainWindow.ShowExplore(scope),
+                       back leads here), PeoplePages (PeoplePage: the cards;
                        PersonPage: the name, the faces to tick, Fotos zeigen, Dieselbe Person wie, Verschieben zu, Nicht diese Person, Als Bild der
                        Person, Vergessen), DevelopPage, AlbumPages ("Liegt in" of the form,
                        "Verschieben …" through ChooseDialog), CollectionPages,

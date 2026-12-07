@@ -11,6 +11,9 @@ public enum PhotoScope
     Edited = 5,
     Videos = 6,
     Raw = 7,
+
+    /// <summary>An automatic album of Entdecken (<see cref="PhotoQuery.Explore"/>): a place, a type, a camera or a year.</summary>
+    Explore = 8,
 }
 
 public enum PhotoSort
@@ -72,6 +75,9 @@ public sealed record PhotoQuery
 
     /// <summary><see cref="PhotoScope.Collection"/>: the collection.</summary>
     public Guid CollectionId { get; init; }
+
+    /// <summary><see cref="PhotoScope.Explore"/>: the automatic album (null: none – nothing is shown).</summary>
+    public ExploreScope? Explore { get; init; }
 
     public PhotoFilter Filter { get; init; } = PhotoFilter.None;
 

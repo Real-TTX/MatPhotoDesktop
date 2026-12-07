@@ -147,7 +147,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                 var libraryPath = LibraryLayout.Join(relative, file.Name);
                 seen.Add(libraryPath);
                 var sidecar = SidecarStamp(files, file.Name);
-                if (!known.TryGetValue(libraryPath, out var state) || state.Size != file.Length || state.Modified != Milliseconds(file.LastWriteTimeUtc))
+                if (!known.TryGetValue(libraryPath, out var state) || state.Size != file.Length || state.Modified != Milliseconds(file.LastWriteTimeUtc) || state.TraitsUnread)
                 {
                     toIndex.Add(libraryPath);
                 }
@@ -316,10 +316,13 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             }
 
             var album = LibraryLayout.ParentOf(libraryPath);
-            var taken = metadata.TakenDate
+            var dated = metadata.TakenDate
                 ?? MetadataReader.DateFromName(file.Name)
-                ?? AlbumNames.Parse(LibraryLayout.NameOf(album)).Date?.ToDateTime(TimeOnly.MinValue)
-                ?? DateTime.SpecifyKind(file.LastWriteTime, DateTimeKind.Unspecified);
+                ?? AlbumNames.Parse(LibraryLayout.NameOf(album)).Date?.ToDateTime(TimeOnly.MinValue);
+            var taken = dated ?? DateTime.SpecifyKind(file.LastWriteTime, DateTimeKind.Unspecified);
+            var traits = (dated is null ? PhotoTraits.Undated : PhotoTraits.None)
+                | (metadata.IsAnimated ? PhotoTraits.Animated : PhotoTraits.None)
+                | (MetadataReader.IsScreenshot(format.Kind, metadata, file.Name) ? PhotoTraits.Screenshot : PhotoTraits.None);
             var turned = metadata.Orientation is >= 5 and <= 8;
             var sidecar = XmpSidecar.Read(local, out var status);
             if (status == SidecarStatus.Unreadable)
@@ -348,6 +351,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                 FocalLength = metadata.FocalLength,
                 Latitude = metadata.Latitude,
                 Longitude = metadata.Longitude,
+                Traits = traits,
                 Marks = sidecar?.Marks ?? metadata.EmbeddedMarks ?? PhotoMarks.Empty,
                 VideoEdit = sidecar?.Video ?? VideoEdit.Empty,
             };

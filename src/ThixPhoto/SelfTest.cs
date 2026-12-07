@@ -272,6 +272,10 @@ internal static class SelfTest
             Ensure(window.AlbumsPage.Table.ItemCount > 0, "no album listed");
             window.ShowAlbumForm(AlbumService.List()[0].Path);
             await Settle();
+            window.ShowExplore();
+            await Settle();
+            window.ShowExplore(ExploreScope.ForYear(AlbumService.List()[0].Date?.Year ?? 2024));
+            await Settle();
             window.ShowPeople();
             await Settle();
             window.ShowPerson(PeopleService.List()[0].Id);
