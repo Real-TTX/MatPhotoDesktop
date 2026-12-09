@@ -373,8 +373,8 @@ internal sealed partial class CatalogStore
             using var command = Connection.CreateCommand();
             command.CommandText = """
                 SELECT p.Id, p.Name, COUNT(DISTINCT f.PhotoId),
-                    IFNULL((SELECT c.Id FROM Face c WHERE c.Id = p.CoverFaceId AND c.PersonId = p.Id AND c.Ignored = 0), MAX(f.Id))
-                FROM Person p JOIN Face f ON f.PersonId = p.Id AND f.Ignored = 0 JOIN Photo ph ON ph.Id = f.PhotoId
+                    IFNULL((SELECT c.Id FROM Face c JOIN Photo cp ON cp.Id = c.PhotoId AND cp.Flag <> 2 WHERE c.Id = p.CoverFaceId AND c.PersonId = p.Id AND c.Ignored = 0), MAX(f.Id))
+                FROM Person p JOIN Face f ON f.PersonId = p.Id AND f.Ignored = 0 JOIN Photo ph ON ph.Id = f.PhotoId AND ph.Flag <> 2
                 GROUP BY p.Id
                 """;
             using var reader = command.ExecuteReader();

@@ -68,3 +68,17 @@ public sealed record Library
 
 /// <summary>A library as the list of libraries shows it: the definition and what this computer knows about it now.</summary>
 public sealed record LibrarySummary(Library Library, int PhotoCount, int AlbumCount, DateTimeOffset? LastScan, bool IsCurrent);
+
+/// <summary>
+/// "Abgelehnte nach … Tagen in den Papierkorb" of a library (<c>rejectedTrashDays</c>): 0 = off (the default), else the days after its rejection
+/// (<see cref="PhotoMarks.RejectedAt"/>) a rejected photo goes into the trash – the same on every computer. A folder library keeps it in its manifest
+/// (<c>.thixphoto/library.json</c>) and the computer that has it open trashes them; MatPhoto keeps it itself and trashes them on the server
+/// (<see cref="IsSetInMatPhoto"/>: ThixPhoto shows it, never changes it). <see cref="CanChange"/>: this computer may change it now.
+/// </summary>
+public sealed record RejectedTrash(int Days, bool IsSetInMatPhoto, bool CanChange)
+{
+    /// <summary>The choices: off, a week, a month, three months.</summary>
+    public static readonly IReadOnlyList<int> Choices = [0, 7, 30, 90];
+
+    public bool IsOn => Days > 0;
+}

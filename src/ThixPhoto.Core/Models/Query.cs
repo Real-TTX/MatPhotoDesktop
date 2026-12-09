@@ -7,6 +7,8 @@ public enum PhotoScope
     Favorites = 1,
     Album = 2,
     Collection = 3,
+
+    /// <summary>"Abgelehnt": every rejected photo of the library (the photos to throw away), newest first.</summary>
     Rejected = 4,
     Edited = 5,
     Videos = 6,
@@ -14,6 +16,12 @@ public enum PhotoScope
 
     /// <summary>An automatic album of Entdecken (<see cref="PhotoQuery.Explore"/>): a place, a type, a camera or a year.</summary>
     Explore = 8,
+
+    /// <summary>
+    /// Every photo of the library, the rejected ones too – no view of a person (<see cref="All"/> leaves the rejected out), but the work on the whole index:
+    /// the thumbnails kept, the texts of the search by meaning, the self test.
+    /// </summary>
+    Everything = 9,
 }
 
 public enum PhotoSort
@@ -87,6 +95,23 @@ public sealed record PhotoQuery
 
     /// <summary>At most this many (0: all).</summary>
     public int Limit { get; init; }
+
+    /// <summary>
+    /// <see cref="PhotoScope.Album"/> and <see cref="PhotoScope.Collection"/>: "Abgelehnte ausblenden" – their rejected photos are left out (else they show,
+    /// dimmed).
+    /// </summary>
+    public bool HideRejected { get; init; }
+
+    /// <summary>
+    /// Rejected photos are no memories: the timeline (all photos), the favourites and Entdecken leave them out, an album or a collection only with
+    /// <see cref="HideRejected"/> – a filter by the flag "Abgelehnt" shows them anywhere, and so does the view <see cref="PhotoScope.Rejected"/>.
+    /// </summary>
+    public bool LeavesOutRejected => Filter.Flag != PhotoFlag.Reject && Scope switch
+    {
+        PhotoScope.All or PhotoScope.Favorites or PhotoScope.Explore => true,
+        PhotoScope.Album or PhotoScope.Collection => HideRejected,
+        _ => false,
+    };
 }
 
 /// <summary>A page of a list and how many there are in all.</summary>

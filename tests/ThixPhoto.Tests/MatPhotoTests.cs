@@ -95,7 +95,7 @@ public sealed class MatPhotoTests : IDisposable
         _server.MoveFromElsewhere("2", "2024/2024.07.14 Sommer am See", "IMG_2041.JPG");
         Assert.True(await LibraryService.PollAsync());
 
-        var photos = CatalogService.Query(new PhotoQuery()).Items;
+        var photos = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items;
         Assert.Equal(3, photos.Count);
         Assert.Equal(["1", "2", "3"], photos.Select(photo => photo.RemoteId).Order());
         Assert.Equal(("1", "2025/2025.05.03 Wanderung im Harz/IMG_2041.JPG"), (CatalogService.Find(leaving.Id)?.RemoteId, CatalogService.Find(leaving.Id)?.Path));
@@ -130,7 +130,7 @@ public sealed class MatPhotoTests : IDisposable
 
         Assert.True(await LibraryService.PollAsync());
 
-        Assert.Single(CatalogService.Query(new PhotoQuery()).Items, photo => photo.Path.Equals("2026/2026.06.01 Neu/IMG_9.JPG", StringComparison.OrdinalIgnoreCase));
+        Assert.Single(CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items, photo => photo.Path.Equals("2026/2026.06.01 Neu/IMG_9.JPG", StringComparison.OrdinalIgnoreCase));
         Assert.Equal(2, CatalogService.Count(PhotoScope.All));
     }
 

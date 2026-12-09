@@ -88,6 +88,9 @@ public sealed record AppSettings
     /// <summary>The panel at the right of the grid (information, develop) is shown.</summary>
     public bool IsPanelOpen { get; init; } = true;
 
+    /// <summary>"Abgelehnte ausblenden" of albums and collections: their rejected photos are left out (else they show dimmed). Per computer.</summary>
+    public bool HideRejected { get; init; }
+
     public bool FirstStartDone { get; init; }
 
     public CloudSettings Cloud { get; init; } = new();

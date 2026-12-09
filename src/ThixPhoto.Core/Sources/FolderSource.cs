@@ -830,6 +830,43 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         Journal(entries);
     }, cancellationToken);
 
+    public Task<RejectedTrash> ReadRejectedTrashAsync(CancellationToken cancellationToken) => Task.Run(() =>
+        new RejectedTrash(LibraryFiles.ReadManifest(RootOrThrow)?.RejectedTrashDays ?? 0, IsSetInMatPhoto: false, CanChange: CanWrite), cancellationToken);
+
+    public Task WriteRejectedTrashDaysAsync(int days, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        EnsureWritable();
+        WriteRejectedTrashDays(RootOrThrow, Library, days);
+    }, cancellationToken);
+
+    /// <summary>
+    /// "Abgelehnte nach … Tagen in den Papierkorb" into the manifest of the library in <paramref name="root"/> (also of one that is not open), every other entry
+    /// kept; a library without a manifest gets one.
+    /// </summary>
+    internal static void WriteRejectedTrashDays(string root, Library library, int days)
+    {
+        var read = LibraryFiles.ReadManifest(root);
+        if (read is null && File.Exists(LibraryLayout.ManifestFile(root)))
+        {
+            // there but not readable now (another computer writes it, the share hiccups): never written over with a new one
+            throw new BusinessException("Die Beschreibung der Bibliothek (.thixphoto/library.json) kann gerade nicht gelesen werden. Versuche es gleich noch einmal.");
+        }
+
+        var manifest = read ?? new LibraryManifest
+        {
+            Id = library.Id,
+            Name = library.Name,
+            CreateDate = AppClock.Now,
+            CreatedBy = $"{AppInfo.ProductName} {AppInfo.Version}",
+        };
+        if (manifest.FormatVersion > LibraryLayout.FormatVersion)
+        {
+            throw new BusinessException($"Die Bibliothek „{library.Name}“ kann nur gelesen werden.");
+        }
+
+        LibraryFiles.WriteManifest(root, manifest with { RejectedTrashDays = days });
+    }
+
     public Task TrashAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken) => Task.Run(() =>
     {
         EnsureWritable();

@@ -79,6 +79,15 @@ public sealed class PhotoGrid : UserControl
         }
     }
 
+    /// <summary>
+    /// A rejected photo shows dimmed (an album, a collection); a view of rejected photos only (Abgelehnt, the filter "Abgelehnte") shows them as they are. Takes
+    /// effect with the next <see cref="SetPhotos"/>.
+    /// </summary>
+    public bool DimsRejected { get; set; } = true;
+
+    /// <summary>Tests: the tiles on screen now.</summary>
+    internal IReadOnlyCollection<PhotoTile> TilesShown => _tiles;
+
     /// <summary>Shows these photos; the chosen ones that are still there stay chosen, the place in the grid stays where it can.</summary>
     public void SetPhotos(IReadOnlyList<PhotoRecord> photos)
     {
@@ -232,7 +241,7 @@ public sealed class PhotoGrid : UserControl
         var panel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = Gap, Margin = new Thickness(0, 0, 0, Gap), Height = _cell };
         for (var index = row.Start; index < row.Start + row.Count && index < _photos.Count; index++)
         {
-            var tile = new PhotoTile(_photos[index], _cell);
+            var tile = new PhotoTile(_photos[index], _cell, DimsRejected);
             tile.SetState(_selected.Contains(_photos[index].Id), index == _current);
             tile.AttachedToVisualTree += (_, _) => _tiles.Add(tile);
             tile.DetachedFromVisualTree += (_, _) => _tiles.Remove(tile);
@@ -405,11 +414,13 @@ public sealed class PhotoTile : Border
     private readonly TextBlock _raw = new() { Text = "RAW", FontSize = 10, FontWeight = FontWeight.SemiBold, IsVisible = false };
     private readonly TextBlock _duration = new() { FontSize = 11, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White, VerticalAlignment = VerticalAlignment.Center };
     private readonly Border _durationBadge = new() { Padding = new Thickness(6, 1, 7, 1), CornerRadius = new CornerRadius(8), IsVisible = false, Background = new SolidColorBrush(Color.FromArgb(0x99, 0, 0, 0)) };
+    private readonly bool _dimsRejected;
     private CancellationTokenSource? _loading;
 
-    public PhotoTile(PhotoRecord photo, double size)
+    public PhotoTile(PhotoRecord photo, double size, bool dimsRejected = true)
     {
         Photo = photo;
+        _dimsRejected = dimsRejected;
         Width = size;
         Height = size;
         CornerRadius = new CornerRadius(10);
@@ -447,6 +458,9 @@ public sealed class PhotoTile : Border
     }
 
     public PhotoRecord Photo { get; private set; }
+
+    /// <summary>Tests: how strong the picture shows (a rejected photo dimmed).</summary>
+    internal double PictureOpacity => _image.Opacity;
 
     public void SetPhoto(PhotoRecord photo)
     {
@@ -505,7 +519,7 @@ public sealed class PhotoTile : Border
         _duration.Text = Photo.ShownDurationMs is { } length ? Formats.VideoTime(length, isLength: true) : "";
         _duration.IsVisible = _duration.Text.Length > 0;
         AutomationProperties.SetName(_durationBadge, _duration.Text.Length > 0 ? $"Video, {_duration.Text}" : "Video");
-        _image.Opacity = marks.Flag == PhotoFlag.Reject ? 0.4 : 1;
+        _image.Opacity = marks.Flag == PhotoFlag.Reject && _dimsRejected ? 0.4 : 1;
         AutomationProperties.SetName(this, Photo.FileName);
         ToolTip.SetTip(this, $"{Photo.FileName}\n{Photo.TakenDate.ToString("dd.MM.yyyy HH:mm", Formats.German)}");
     }

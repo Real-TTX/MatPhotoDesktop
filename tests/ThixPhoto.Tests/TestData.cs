@@ -80,7 +80,7 @@ internal sealed class TestData : IDisposable
 
     /// <summary>The photo of a file name in the open library.</summary>
     public static PhotoRecord Photo(string fileName) =>
-        CatalogService.Query(new PhotoQuery()).Items.Single(photo => photo.FileName == fileName);
+        CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Single(photo => photo.FileName == fileName);
 
     public string MakeTree(string name, IReadOnlyDictionary<string, string> files)
     {

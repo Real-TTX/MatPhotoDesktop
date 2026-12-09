@@ -71,10 +71,30 @@ public sealed record PhotoMarks
     /// <summary>The faces the sidecar names (MWG regions): the people on the photo, and the faces a person said are not someone (<see cref="FaceRegion"/>).</summary>
     public IReadOnlyList<FaceRegion> Faces { get; init; } = [];
 
+    /// <summary>
+    /// When the photo was rejected (UTC, whole seconds; <c>thixphoto:RejectedAt</c>): set in the write that turns the flag to <see cref="PhotoFlag.Reject"/>, kept
+    /// while it stays so, gone when it leaves it. A reject without it (Lightroom's, or one of before) is rejected all the same but never goes into the trash by the
+    /// timer of its library (docs/FORMAT.md "Abgelehnt").
+    /// </summary>
+    public DateTimeOffset? RejectedAt { get; init; }
+
+    /// <summary>
+    /// These marks as they are written after <paramref name="before"/>: a photo that becomes rejected is rejected from <paramref name="now"/> on (unless these
+    /// marks say when already), one that stays rejected keeps the moment it had (also none), any other has none.
+    /// </summary>
+    public PhotoMarks RejectionFrom(PhotoMarks before, DateTimeOffset now) => Flag != PhotoFlag.Reject
+        ? this with { RejectedAt = null }
+        : before.Flag == PhotoFlag.Reject
+            ? this with { RejectedAt = before.RejectedAt }
+            : this with { RejectedAt = RejectedAt ?? WholeSeconds(now) };
+
+    /// <summary>A moment as the sidecar keeps it: UTC, whole seconds.</summary>
+    public static DateTimeOffset WholeSeconds(DateTimeOffset moment) => DateTimeOffset.FromUnixTimeSeconds(moment.ToUnixTimeSeconds());
+
     public bool Equals(PhotoMarks? other) =>
         other is not null && Rating == other.Rating && Flag == other.Flag && Label == other.Label && Title == other.Title && Caption == other.Caption
         && Creator == other.Creator && Copyright == other.Copyright && Keywords.SequenceEqual(other.Keywords, StringComparer.Ordinal)
-        && Faces.SequenceEqual(other.Faces);
+        && Faces.SequenceEqual(other.Faces) && RejectedAt == other.RejectedAt;
 
     public override int GetHashCode() => HashCode.Combine(Rating, Flag, Label, Title, Caption, Keywords.Count);
 }

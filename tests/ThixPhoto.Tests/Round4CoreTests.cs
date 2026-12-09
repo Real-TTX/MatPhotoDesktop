@@ -138,7 +138,7 @@ public sealed class Round4CoreTests : IDisposable
         server.HoldOnePhoto!.SetResult();
         await copying;
 
-        var photos = CatalogService.Query(new PhotoQuery()).Items;
+        var photos = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items;
         Assert.Equal(3, photos.Count);
         Assert.Equal(Harz, Assert.Single(photos, each => each.RemoteId == "1").AlbumPath);
 
@@ -151,7 +151,7 @@ public sealed class Round4CoreTests : IDisposable
         await copying;
 
         Assert.Equal(2, CatalogService.Count(PhotoScope.All));
-        Assert.DoesNotContain(CatalogService.Query(new PhotoQuery()).Items, each => each.RemoteId == "1");
+        Assert.DoesNotContain(CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items, each => each.RemoteId == "1");
     }
 
     // ---- E3: a picture MatPhoto could not develop -----------------------------------------------------------------------

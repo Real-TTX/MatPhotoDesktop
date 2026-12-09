@@ -41,7 +41,7 @@ public sealed class ExploreWindowTests : IDisposable
         if (MagickSupport.IsAvailable)
         {
             // the positions of the EXIF (an Intel Mac writes the samples without)
-            Assert.Equal(["Bad Harzburg", "Hamburg", "Lisbon"], page.Shown.Places.Select(card => card.Title));
+            Assert.Equal(["Hamburg", "Bad Harzburg", "Lisbon"], page.Shown.Places.Select(card => card.Title)); // the rejected photo of the Harz is no memory
             Assert.NotNull(page.CardOf(ExploreScope.ForPlace("DE", "Hamburg")));
         }
 

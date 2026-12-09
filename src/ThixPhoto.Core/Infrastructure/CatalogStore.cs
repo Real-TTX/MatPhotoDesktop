@@ -36,8 +36,13 @@ internal sealed partial class CatalogStore : IDisposable
     /// 8: Entdecken – the town and country of a position (City, CountryCode: <see cref="GeoPlaces.Nearest"/>, made from the position whenever a photo is written,
     /// so every library has them) and what only the file tells (Traits: <see cref="PhotoTraits"/>); the files of a folder library that may tell something (without
     /// a camera, GIFs, WebPs) are read again once (<see cref="TraitsUnread"/>).
+    /// 9: the moment of a rejection (RejectedAt, Unix ms: <see cref="PhotoMarks.RejectedAt"/>); only the sidecars of the rejected photos of a folder library are
+    /// read again by the next scan (no other photo can have one).
     /// </summary>
-    private const int SchemaVersion = 8;
+    private const int SchemaVersion = 9;
+
+    /// <summary>The condition of a photo that is no memory (<see cref="PhotoQuery.LeavesOutRejected"/>): not rejected.</summary>
+    private const string NotRejected = "Flag <> 2";
 
     /// <summary>
     /// A bit of Traits beside the <see cref="PhotoTraits"/>: the file was not read since the index knows them (an index of before schema 8) – the next scan of a
@@ -55,7 +60,7 @@ internal sealed partial class CatalogStore : IDisposable
     private const string PhotoColumns = """
         Id, Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber, ExposureTime, Iso,
         FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId, SidecarModified, ContentHash,
-        Faces, DurationMs, VideoFacts, VideoEdit, Traits
+        Faces, DurationMs, VideoFacts, VideoEdit, Traits, RejectedAt
         """;
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
@@ -270,7 +275,7 @@ internal sealed partial class CatalogStore : IDisposable
                     FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title,
                     Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp, SidecarModified = $sidecar,
                     Faces = $faces, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2, VideoEdit = $videoedit,
-                    Traits = $traits, City = $city, CountryCode = $country,
+                    Traits = $traits, City = $city, CountryCode = $country, RejectedAt = $rejected,
                     ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END,
                     VideoFacts = CASE WHEN $facts IS NOT NULL THEN $facts WHEN Size = $size AND Modified = $modified THEN VideoFacts ELSE NULL END,
                     DurationMs = CASE WHEN $duration IS NOT NULL THEN $duration WHEN Size = $size AND Modified = $modified THEN DurationMs ELSE NULL END
@@ -293,17 +298,17 @@ internal sealed partial class CatalogStore : IDisposable
         command.CommandText = """
             INSERT INTO Photo (Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber,
                 ExposureTime, Iso, FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp,
-                SidecarModified, Faces, RemoteId, SearchText, ContentHash, VideoFacts, DurationMs, VideoEdit, Traits, City, CountryCode, ChangeDate, CreateDate,
+                SidecarModified, Faces, RemoteId, SearchText, ContentHash, VideoFacts, DurationMs, VideoEdit, Traits, City, CountryCode, RejectedAt, ChangeDate, CreateDate,
                 CreateUserId, UpdateDate, UpdateUserId, UpdateState)
             VALUES ($path, $album, $name, $kind, $raw, $size, $modified, $taken, $width, $height, $make, $model, $lens, $f, $exposure, $iso, $focal, $lat, $lon,
                 $rating, $flag, $label, $keywords, $title, $caption, $creator, $copyright, $develop, $stamp, $sidecar, $faces, $remote, $search, $hash, $facts,
-                $duration, $videoedit, $traits, $city, $country, $now, $now, 1, $now, 1, 1)
+                $duration, $videoedit, $traits, $city, $country, $rejected, $now, $now, 1, $now, 1, 1)
             ON CONFLICT (Path) DO UPDATE SET AlbumPath = $album, FileName = $name, Kind = $kind, IsRaw = $raw, Size = $size, Modified = $modified,
                 TakenDate = $taken, Width = $width, Height = $height, CameraMake = $make, CameraModel = $model, LensModel = $lens, FNumber = $f,
                 ExposureTime = $exposure, Iso = $iso, FocalLength = $focal, Latitude = $lat, Longitude = $lon, Rating = $rating, Flag = $flag, Label = $label,
                 Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator, Copyright = $copyright, Develop = $develop, EditStamp = $stamp,
                 SidecarModified = $sidecar, Faces = $faces, RemoteId = $remote, SearchText = $search, UpdateDate = $now, UpdateUserId = 1, UpdateState = 2,
-                VideoEdit = $videoedit, Traits = $traits, City = $city, CountryCode = $country,
+                VideoEdit = $videoedit, Traits = $traits, City = $city, CountryCode = $country, RejectedAt = $rejected,
                 ContentHash = CASE WHEN $hash IS NOT NULL THEN $hash WHEN Size = $size AND Modified = $modified THEN ContentHash ELSE NULL END,
                 VideoFacts = CASE WHEN $facts IS NOT NULL THEN $facts WHEN Size = $size AND Modified = $modified THEN VideoFacts ELSE NULL END,
                 DurationMs = CASE WHEN $duration IS NOT NULL THEN $duration WHEN Size = $size AND Modified = $modified THEN DurationMs ELSE NULL END
@@ -320,7 +325,7 @@ internal sealed partial class CatalogStore : IDisposable
     private static Dictionary<string, SqliteParameter> PhotoParameters(SqliteCommand command) =>
         new[] { "$path", "$album", "$name", "$kind", "$raw", "$size", "$modified", "$taken", "$width", "$height", "$make", "$model", "$lens",
             "$f", "$exposure", "$iso", "$focal", "$lat", "$lon", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright",
-            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$hash", "$now", "$faces", "$facts", "$duration", "$videoedit", "$traits", "$city", "$country" }
+            "$develop", "$stamp", "$sidecar", "$remote", "$search", "$hash", "$now", "$faces", "$facts", "$duration", "$videoedit", "$traits", "$city", "$country", "$rejected" }
             .ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
 
     private static void SetPhoto(Dictionary<string, SqliteParameter> parameters, PhotoRecord photo, DevelopSettings develop, long sidecarModified)
@@ -402,12 +407,12 @@ internal sealed partial class CatalogStore : IDisposable
             command.Transaction = transaction;
             command.CommandText = $"""
                 UPDATE Photo SET Rating = $rating, Flag = $flag, Label = $label, Keywords = $keywords, Title = $title, Caption = $caption, Creator = $creator,
-                    Copyright = $copyright, Faces = $faces, Develop = $develop, EditStamp = $stamp, VideoEdit = $videoedit, SidecarModified = $sidecar,
-                    {(changed ? "ChangeDate = $now, " : "")}UpdateDate = $now, UpdateUserId = 1, UpdateState = 2
+                    Copyright = $copyright, Faces = $faces, RejectedAt = $rejected, Develop = $develop, EditStamp = $stamp, VideoEdit = $videoedit,
+                    SidecarModified = $sidecar, {(changed ? "ChangeDate = $now, " : "")}UpdateDate = $now, UpdateUserId = 1, UpdateState = 2
                 WHERE Id = $id
                 """;
             var parameters = new[] { "$id", "$rating", "$flag", "$label", "$keywords", "$title", "$caption", "$creator", "$copyright", "$develop", "$stamp",
-                "$sidecar", "$now", "$faces", "$videoedit" }.ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
+                "$sidecar", "$now", "$faces", "$videoedit", "$rejected" }.ToDictionary(name => name, name => command.Parameters.Add(name, SqliteType.Text));
             var videos = VideoEditsOf(transaction, changes.Select(change => change.Id));
             foreach (var (id, marks, develop, sidecarModified) in changes)
             {
@@ -715,6 +720,13 @@ internal sealed partial class CatalogStore : IDisposable
             }
 
             AddFilter(command, where, query.Filter, "f");
+
+            // rejected photos are no memories (a smart collection that asks for them shows them, like a filter of the grid)
+            if (query.LeavesOutRejected && smartFilter?.Flag != PhotoFlag.Reject)
+            {
+                where.Add(NotRejected);
+            }
+
             var condition = where.Count == 0 ? "" : "WHERE " + string.Join(" AND ", where);
             command.CommandText = $"SELECT COUNT(*) FROM Photo {condition}";
             var total = Convert.ToInt32(command.ExecuteScalar(), CultureInfo.InvariantCulture);
@@ -763,6 +775,25 @@ internal sealed partial class CatalogStore : IDisposable
     public List<long> Ids(PhotoQuery query, IReadOnlyList<string>? collectionPaths = null, PhotoFilter? smartFilter = null) =>
         [.. Query(query with { Offset = 0, Limit = 0 }, collectionPaths, smartFilter).Items.Select(photo => photo.Id)];
 
+    /// <summary>The rejected photos whose rejection is older than <paramref name="before"/> (a reject without its moment never), the oldest rejection first.</summary>
+    public List<PhotoRecord> RejectedBefore(DateTimeOffset before)
+    {
+        lock (_gate)
+        {
+            using var command = Connection.CreateCommand();
+            command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE Flag = {(int)PhotoFlag.Reject} AND RejectedAt IS NOT NULL AND RejectedAt < $before ORDER BY RejectedAt";
+            command.Parameters.AddWithValue("$before", before.ToUnixTimeMilliseconds());
+            using var reader = command.ExecuteReader();
+            var photos = new List<PhotoRecord>();
+            while (reader.Read())
+            {
+                photos.Add(ReadPhoto(reader));
+            }
+
+            return photos;
+        }
+    }
+
     /// <summary>Every album: the folders with photos and the folders the scan or a person made (empty ones too).</summary>
     public List<AlbumRecord> Albums()
     {
@@ -772,11 +803,11 @@ internal sealed partial class CatalogStore : IDisposable
             command.CommandText = """
                 WITH Counted AS (
                     SELECT AlbumPath, COUNT(*) AS PhotoCount, MIN(TakenDate) AS FirstTaken, MAX(TakenDate) AS LastTaken,
-                        (SELECT p.Id FROM Photo p WHERE p.AlbumPath = Photo.AlbumPath ORDER BY p.Flag = 1 DESC, p.Rating DESC, p.TakenDate LIMIT 1) AS CoverId
+                        (SELECT p.Id FROM Photo p WHERE p.AlbumPath = Photo.AlbumPath AND p.Flag <> 2 ORDER BY p.Flag = 1 DESC, p.Rating DESC, p.TakenDate LIMIT 1) AS CoverId
                     FROM Photo GROUP BY AlbumPath)
                 SELECT f.Path, IFNULL(c.PhotoCount, 0), c.FirstTaken, c.LastTaken, IFNULL(c.CoverId, 0) FROM Folder f LEFT JOIN Counted c ON c.AlbumPath = f.Path
                 UNION
-                SELECT c.AlbumPath, c.PhotoCount, c.FirstTaken, c.LastTaken, c.CoverId FROM Counted c WHERE c.AlbumPath NOT IN (SELECT Path FROM Folder)
+                SELECT c.AlbumPath, c.PhotoCount, c.FirstTaken, c.LastTaken, IFNULL(c.CoverId, 0) FROM Counted c WHERE c.AlbumPath NOT IN (SELECT Path FROM Folder)
                 """;
             using var reader = command.ExecuteReader();
             var albums = new List<AlbumRecord>();
@@ -826,23 +857,24 @@ internal sealed partial class CatalogStore : IDisposable
                 return groups;
             }
 
-            var towns = Groups("""
-                SELECT CountryCode, City, COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE CountryCode IS NOT NULL AND City IS NOT NULL
+            var towns = Groups($"""
+                SELECT CountryCode, City, COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE CountryCode IS NOT NULL AND City IS NOT NULL AND {NotRejected}
                 GROUP BY CountryCode, City ORDER BY COUNT(*) DESC, City
                 """);
-            var countries = Groups("""
-                SELECT CountryCode, NULL, COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE CountryCode IS NOT NULL GROUP BY CountryCode ORDER BY COUNT(*) DESC, CountryCode
+            var countries = Groups($"""
+                SELECT CountryCode, NULL, COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE CountryCode IS NOT NULL AND {NotRejected}
+                GROUP BY CountryCode ORDER BY COUNT(*) DESC, CountryCode
                 """);
-            var cameras = Groups("""
-                SELECT CameraModel, CameraMake, COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE CameraModel IS NOT NULL
+            var cameras = Groups($"""
+                SELECT CameraModel, CameraMake, COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE CameraModel IS NOT NULL AND {NotRejected}
                 GROUP BY CameraModel, CameraMake ORDER BY COUNT(*) DESC, CameraModel
                 """);
-            var years = Groups("SELECT substr(TakenDate, 1, 4), NULL, COUNT(*), Id, MAX(TakenDate) FROM Photo GROUP BY substr(TakenDate, 1, 4) ORDER BY 1 DESC");
+            var years = Groups($"SELECT substr(TakenDate, 1, 4), NULL, COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE {NotRejected} GROUP BY substr(TakenDate, 1, 4) ORDER BY 1 DESC");
             var types = new List<(string Kind, int Count, long Cover)>();
             foreach (var kind in ExploreScope.TypeKinds)
             {
                 command.Parameters.Clear();
-                command.CommandText = $"SELECT COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE {ExploreCondition(command, new ExploreScope(kind))}";
+                command.CommandText = $"SELECT COUNT(*), Id, MAX(TakenDate) FROM Photo WHERE {ExploreCondition(command, new ExploreScope(kind))} AND {NotRejected}";
                 using var reader = command.ExecuteReader();
                 reader.Read();
                 var count = reader.GetInt32(0);
@@ -1287,6 +1319,7 @@ internal sealed partial class CatalogStore : IDisposable
                 Traits INTEGER NOT NULL DEFAULT 0,
                 City TEXT NULL,
                 CountryCode TEXT NULL,
+                RejectedAt INTEGER NULL,
                 SearchText TEXT NOT NULL DEFAULT '',
                 ChangeDate INTEGER NOT NULL DEFAULT 0,
                 CreateDate INTEGER NOT NULL,
@@ -1336,6 +1369,7 @@ internal sealed partial class CatalogStore : IDisposable
             AddColumn("Traits", "INTEGER NOT NULL DEFAULT 0");
             AddColumn("City", "TEXT NULL");
             AddColumn("CountryCode", "TEXT NULL");
+            AddColumn("RejectedAt", "INTEGER NULL");
         }
 
         command.CommandText = "CREATE INDEX IF NOT EXISTS IX_Photo_Place ON Photo (CountryCode, City)";
@@ -1385,6 +1419,16 @@ internal sealed partial class CatalogStore : IDisposable
             id.Value = photo.Id;
             stamp.Value = photo.Stamp;
             videoEdit.Value = (object?)photo.VideoEdit ?? DBNull.Value;
+            command.ExecuteNonQuery();
+        }
+
+        if (version < 9)
+        {
+            // the moment of a rejection: only a rejected photo can have one in its sidecar (MatPhoto or another computer wrote it meanwhile), so only the
+            // sidecars of the rejected photos of a folder library are read again by the next scan – a MatPhoto library brings it with its next answers
+            command.CommandText = $"UPDATE Photo SET SidecarModified = $unread WHERE Flag = {(int)PhotoFlag.Reject} AND RemoteId IS NULL";
+            command.Parameters.Clear();
+            command.Parameters.AddWithValue("$unread", SidecarUnread);
             command.ExecuteNonQuery();
         }
 
@@ -1493,6 +1537,9 @@ internal sealed partial class CatalogStore : IDisposable
         parameters["$creator"].Value = marks.Creator;
         parameters["$copyright"].Value = marks.Copyright;
         parameters["$faces"].Value = FacesJson(marks.Faces);
+
+        // the moment of a rejection only while the photo is rejected
+        parameters["$rejected"].Value = marks is { Flag: PhotoFlag.Reject, RejectedAt: { } rejectedAt } ? rejectedAt.ToUnixTimeMilliseconds() : DBNull.Value;
     }
 
     /// <summary>The filter of the toolbar or of a smart collection as SQL (parameters named with <paramref name="prefix"/>).</summary>
@@ -1659,6 +1706,7 @@ internal sealed partial class CatalogStore : IDisposable
                 Creator = reader.GetString(26),
                 Copyright = reader.GetString(27),
                 Faces = ParseFaces(reader.GetString(33)),
+                RejectedAt = reader.IsDBNull(38) ? null : DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(38)),
             },
             IsEdited = reader.GetString(29).Length > 0,
             EditStamp = reader.GetString(29),

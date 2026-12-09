@@ -38,18 +38,18 @@ public sealed class ExploreTests : IDisposable
         await TestData.OpenFolderAsync(_data.Samples());
         var explore = ExploreService.Explore();
 
-        // two towns of four photos (by name), then Lisbon; the newest photo of each is its cover
-        Assert.Equal([("Bad Harzburg", "Deutschland", 4), ("Hamburg", "Deutschland", 4), ("Lisbon", "Portugal", 3)],
+        // Hamburg of four photos, then two towns of three (by name) – the rejected photo of the Harz is no memory; the newest photo of each is its cover
+        Assert.Equal([("Hamburg", "Deutschland", 4), ("Bad Harzburg", "Deutschland", 3), ("Lisbon", "Portugal", 3)],
             explore.Places.Select(card => (card.Title, card.Subtitle, card.Count)));
-        Assert.Equal(TestData.Photo("IMG_2060.JPG").Id, explore.Places[1].CoverPhotoId);
+        Assert.Equal(TestData.Photo("IMG_2060.JPG").Id, explore.Places[0].CoverPhotoId);
         Assert.Equal(TestData.Photo("PXL_20260308_191200.jpg").Id, explore.Places[2].CoverPhotoId);
-        Assert.Equal(["place:DE/Bad Harzburg", "place:DE/Hamburg", "place:PT/Lisbon"], explore.Places.Select(card => card.Scope.ToString()));
-        Assert.Equal([("Deutschland", 8), ("Portugal", 3)], explore.Countries.Select(card => (card.Title, card.Count)));
+        Assert.Equal(["place:DE/Hamburg", "place:DE/Bad Harzburg", "place:PT/Lisbon"], explore.Places.Select(card => card.Scope.ToString()));
+        Assert.Equal([("Deutschland", 7), ("Portugal", 3)], explore.Countries.Select(card => (card.Title, card.Count)));
 
         // the cameras: the model with its make, the most photos first; the years newest first
-        Assert.Equal([("Canon EOS R6", "Canon", 4), ("FUJIFILM X-T5", "FUJIFILM", 4), ("Canon EOS R5", "Canon", 3), ("NIKON Z 6", "NIKON", 3), ("Pixel 9 Pro", "Google", 3)],
+        Assert.Equal([("Canon EOS R6", "Canon", 4), ("Canon EOS R5", "Canon", 3), ("FUJIFILM X-T5", "FUJIFILM", 3), ("NIKON Z 6", "NIKON", 3), ("Pixel 9 Pro", "Google", 3)],
             explore.Cameras.Select(card => (card.Title, card.Subtitle, card.Count)));
-        Assert.Equal([("2026", 3), ("2025", 7), ("2024", 7)], explore.Years.Select(card => (card.Title, card.Count)));
+        Assert.Equal([("2026", 3), ("2025", 6), ("2024", 7)], explore.Years.Select(card => (card.Title, card.Count)));
         Assert.Equal(TestData.Photo("IMG_5371.JPG").Id, explore.Years[1].CoverPhotoId);
 
         // of the types only "Ohne Ort": the wedding and Christmas have no position
@@ -139,12 +139,12 @@ public sealed class ExploreTests : IDisposable
             """);
 
         await LibraryService.OpenAsync(library.Id);
-        Assert.Equal(["Bad Harzburg", "Hamburg", "Lisbon"], ExploreService.Explore().Places.Select(card => card.Title));
+        Assert.Equal(["Hamburg", "Bad Harzburg", "Lisbon"], ExploreService.Explore().Places.Select(card => card.Title));
 
         // the opening reads the file without a camera again (the index wants a scan): the GIF moves again
         await WaitUntilAsync(() => ExploreService.Explore().Types.Any(card => card.Scope.Kind == "animated"));
         Assert.Equal(PhotoTraits.Animated, TestData.Photo("winken.gif").Traits); // the album names its day
-        Assert.Equal(["Bad Harzburg", "Hamburg", "Lisbon"], ExploreService.Explore().Places.Select(card => card.Title));
+        Assert.Equal(["Hamburg", "Bad Harzburg", "Lisbon"], ExploreService.Explore().Places.Select(card => card.Title));
     }
 
     [Fact]

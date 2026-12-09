@@ -227,6 +227,12 @@ public sealed class LibraryForm : UserControl
     private readonly ComboBox _remoteLibrary = new() { MinWidth = 320 };
     private readonly ToggleSwitch _yearFolders = new() { OnContent = "", OffContent = "" };
     private readonly ComboBox _dateFormat = new() { MinWidth = 220, ItemsSource = DateFormats.Select(format => format.Text).ToList() };
+    private readonly ComboBox _rejectedTrash = new() { MinWidth = 260 };
+    private readonly MatFormField _rejectedTrashField;
+    private IReadOnlyList<int> _rejectedTrashValues = RejectedTrash.Choices;
+
+    /// <summary>The setting as the library has it (null: not known here – the field is hidden).</summary>
+    private RejectedTrash? _rejectedTrashLoaded;
     private readonly Button _save = Ui.Button("save", "Speichern", "MatButton.Primary");
     private readonly Button _back = Ui.Button("back", "Zurück");
     private readonly Button _delete = Ui.Button("trash", "Entfernen", "MatButton.Danger");
@@ -255,6 +261,9 @@ public sealed class LibraryForm : UserControl
         AutomationProperties.SetName(_remoteLibrary, "Bibliothek in MatPhoto");
         AutomationProperties.SetName(_yearFolders, "Jahresordner");
         AutomationProperties.SetName(_dateFormat, "Datum im Albumnamen");
+        AutomationProperties.SetName(_rejectedTrash, "Abgelehnte in den Papierkorb");
+        _rejectedTrashField = _fields.Add("RejectedTrashDays", "Abgelehnte Fotos", _rejectedTrash, tab: _generalTab);
+        _rejectedTrashField.IsVisible = false;
         _kind.SelectionChanged += (_, _) => ShowKind();
 
         var browse = Ui.Button("folder-open", "Durchsuchen …");
@@ -278,6 +287,7 @@ public sealed class LibraryForm : UserControl
             {
                 _fields.Add(nameof(LibraryInput.Name), "Name", _name, "So heißt die Bibliothek in ThixPhoto, z. B. „Familienfotos“.", _generalTab),
                 _fields.Add(nameof(LibraryInput.Kind), "Art", _kind, tab: _generalTab),
+                _rejectedTrashField,
             },
         };
 
@@ -376,6 +386,48 @@ public sealed class LibraryForm : UserControl
 
     internal TextBox ServerUrlBox => _serverUrl;
 
+    /// <summary>"Abgelehnte Fotos": nie, nach 7, 30 or 90 Tagen in den Papierkorb (tests).</summary>
+    internal ComboBox RejectedTrashBox => _rejectedTrash;
+
+    internal MatFormField RejectedTrashField => _rejectedTrashField;
+
+    /// <summary>The read of the setting of the library shown (it may ask its folder or MatPhoto's answer of the opening).</summary>
+    internal Task RejectedTrashLoaded { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// "Abgelehnte Fotos" as the library has it: a folder library in its manifest (shown when the folder can be reached), MatPhoto's own read only ("in MatPhoto
+    /// eingestellt"); hidden while it is not known here (a share not connected, a MatPhoto library that is not open).
+    /// </summary>
+    private async Task LoadRejectedTrashAsync(Guid id)
+    {
+        RejectedTrash? setting;
+        try
+        {
+            setting = await LibraryService.RejectedTrashOfAsync(id);
+        }
+        catch (BusinessException)
+        {
+            setting = null;
+        }
+
+        if (_id != id || setting is null)
+        {
+            return;
+        }
+
+        _rejectedTrashLoaded = setting;
+        _rejectedTrashValues = RejectedTrash.Choices.Contains(setting.Days) ? RejectedTrash.Choices : [.. RejectedTrash.Choices.Append(setting.Days).Order()];
+        _rejectedTrash.ItemsSource = _rejectedTrashValues.Select(days => days == 0 ? "Behalten (nie automatisch in den Papierkorb)" : $"Nach {days} Tagen in den Papierkorb").ToList();
+        _rejectedTrash.SelectedIndex = Math.Max(0, _rejectedTrashValues.ToList().IndexOf(setting.Days));
+        _rejectedTrash.IsEnabled = setting.CanChange;
+        _rejectedTrashField.Hint = setting.IsSetInMatPhoto
+            ? "In MatPhoto eingestellt – MatPhoto legt abgelehnte Fotos selbst in den Papierkorb."
+            : setting.CanChange
+                ? "Gilt auf jedem Computer: Fotos, die du abgelehnt hast (X), kommen so viele Tage danach in den Papierkorb – von dort holst du sie zurück. Von Lightroom abgelehnte Fotos bleiben."
+                : "Die Bibliothek kann hier nur gelesen werden.";
+        _rejectedTrashField.IsVisible = true;
+    }
+
     public static string IconOf(LibraryKind kind) => kind switch
     {
         LibraryKind.NetworkShare => "network",
@@ -421,6 +473,9 @@ public sealed class LibraryForm : UserControl
         _codeCard.IsVisible = false;
         _yearFolders.IsChecked = library?.UsesYearFolders ?? true;
         _dateFormat.SelectedIndex = Math.Max(0, Array.FindIndex(DateFormats, format => format.Format == (library?.AlbumDateFormat ?? "yyyy.MM.dd")));
+        _rejectedTrashLoaded = null;
+        _rejectedTrashField.IsVisible = false;
+        RejectedTrashLoaded = library is null ? Task.CompletedTask : LoadRejectedTrashAsync(library.Id);
         _delete.IsVisible = library is not null;
         _save.IsEnabled = _delete.IsEnabled = !AccessPolicy.IsConfigurationLocked;
         if (AccessPolicy.IsConfigurationLocked)
@@ -542,6 +597,15 @@ public sealed class LibraryForm : UserControl
         {
             var library = LibraryService.Save(input);
             _password.Text = "";
+
+            // "Abgelehnte Fotos" lives in the library itself (its manifest), not in the list of libraries
+            var rejectedDays = _rejectedTrash.SelectedIndex >= 0 && _rejectedTrash.SelectedIndex < _rejectedTrashValues.Count ? _rejectedTrashValues[_rejectedTrash.SelectedIndex] : 0;
+            if (_rejectedTrashLoaded is { CanChange: true } loaded && _rejectedTrashField.IsVisible && rejectedDays != loaded.Days)
+            {
+                await LibraryService.SetRejectedTrashDaysAsync(library.Id, rejectedDays);
+                _rejectedTrashLoaded = loaded with { Days = rejectedDays };
+            }
+
             if (_id is null || LibraryService.Current?.Id == library.Id)
             {
                 // through the window: the photo view of the library before goes

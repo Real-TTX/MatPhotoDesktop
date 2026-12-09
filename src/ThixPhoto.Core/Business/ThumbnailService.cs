@@ -298,7 +298,7 @@ public static class ThumbnailService
         }
 
         var started = DateTime.UtcNow.AddMinutes(-1);
-        var shown = session.Store.Query(new PhotoQuery()).Items
+        var shown = session.Store.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items
             .Select(photo => KeyOf(photo, ThumbnailCache.ThumbnailEdge, shared: true))
             .ToHashSet(StringComparer.Ordinal);
         var deleted = 0;

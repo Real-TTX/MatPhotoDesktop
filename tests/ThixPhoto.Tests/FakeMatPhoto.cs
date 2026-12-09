@@ -5,6 +5,8 @@ using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 using SkiaSharp;
+using ThixPhoto.Core.Files;
+using ThixPhoto.Core.Infrastructure;
 using ThixPhoto.Core.Models;
 using ThixPhoto.Core.Sources;
 
@@ -91,6 +93,15 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
     }
 
     public bool CanWrite { get; set; } = true;
+
+    /// <summary>"Abgelehnte nach … Tagen in den Papierkorb" of the library (<c>rejectedTrashDays</c> of <c>GET libraries</c>; null: a MatPhoto older than it).</summary>
+    public int? RejectedTrashDays { get; set; }
+
+    /// <summary>False: a MatPhoto older than <c>marks.rejectedAt</c> – it keeps no moment of a rejection and sends none.</summary>
+    public bool TellsRejectedAt { get; set; } = true;
+
+    /// <summary>The bodies of <c>PUT …/marks</c> as ThixPhoto sent them.</summary>
+    public List<string> MarksBodies { get; } = [];
 
     /// <summary>False: a MatPhoto older than the tools beyond Lightroom's basic panel – it ignores what it does not know and keeps the rest.</summary>
     public bool KnowsEveryTool { get; set; } = true;
@@ -291,6 +302,16 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         }
     }
 
+    /// <summary>Another device rejects a photo (MatPhoto keeps the moment it says; null: a reject without it, as Lightroom's).</summary>
+    public void RejectFromElsewhere(string id, string? rejectedAt)
+    {
+        lock (_gate)
+        {
+            var media = _media[id];
+            Store(media with { Marks = (media.Marks ?? Marks(0)) with { Flag = "reject", RejectedAt = rejectedAt }, Version = Guid.NewGuid().ToString("N") });
+        }
+    }
+
     /// <summary>A person names faces in MatPhoto (or ThixPhoto on the NAS): the sidecar of the photo has these regions now.</summary>
     public void NameFromElsewhere(string id, IReadOnlyList<FaceRegion> faces)
     {
@@ -357,7 +378,7 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
         if (parts is ["libraries"])
         {
-            return Ok(new[] { new MatPhotoLibraryDto(LibraryId, "Familie", _media.Count, CanWrite, "yyyy.MM.dd") });
+            return Ok(new[] { new MatPhotoLibraryDto(LibraryId, "Familie", _media.Count, CanWrite, "yyyy.MM.dd", RejectedTrashDays) });
         }
 
         if (parts[2..] is ["media"] && request.Method == HttpMethod.Post && request.Content is MultipartFormDataContent upload)
@@ -516,8 +537,17 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                     };
                 case ["media", var id, "marks"]:
                 {
-                    // MatPhoto keeps the faces its sidecar names: an app sends none
-                    var marks = JsonSerializer.Deserialize<MatPhotoMarksDto>(body!, Json)! with { Faces = _media[id].Marks?.Faces };
+                    // MatPhoto keeps the faces its sidecar names: an app sends none; it sets the moment of a rejection itself (thixphoto:RejectedAt): when the flag
+                    // becomes reject, kept while it stays, gone when it leaves – whatever an app sends
+                    MarksBodies.Add(body!);
+                    var before = _media[id].Marks;
+                    var marks = JsonSerializer.Deserialize<MatPhotoMarksDto>(body!, Json)! with { Faces = before?.Faces };
+                    marks = marks with
+                    {
+                        RejectedAt = !TellsRejectedAt || marks.Flag != "reject" ? null
+                            : before?.Flag == "reject" ? before.RejectedAt
+                            : XmpSidecar.FormatMoment(AppClock.UtcNow),
+                    };
                     return CanWrite
                         ? Ok(Store(_media[id] with { Marks = marks, Develop = Answer(_sidecars.GetValueOrDefault(id, DevelopSettings.Default)), Version = Guid.NewGuid().ToString("N") }))
                         : new HttpResponseMessage(HttpStatusCode.Forbidden);
@@ -940,7 +970,7 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                 File.WriteAllBytes(Core.Files.LibraryLayout.SidecarOf(photo), sidecar);
                 if (Core.Files.XmpSidecar.Read(photo) is { } read)
                 {
-                    (marks, develop) = (MatPhotoMarksDto.Of(read.Marks), read.Develop);
+                    (marks, develop) = (MatPhotoMarksDto.Of(read.Marks) with { RejectedAt = read.Marks.RejectedAt is { } at && TellsRejectedAt ? XmpSidecar.FormatMoment(at) : null }, read.Develop);
                 }
 
                 folder.Delete(recursive: true);

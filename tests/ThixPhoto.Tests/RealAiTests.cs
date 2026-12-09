@@ -75,7 +75,7 @@ public sealed class RealAiTests : IDisposable
         }
 
         Assert.Equal(0, failed);
-        Assert.All(CatalogService.Query(new PhotoQuery()).Items, photo => Assert.NotEmpty(photo.Marks.Keywords));
+        Assert.All(CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items, photo => Assert.NotEmpty(photo.Marks.Keywords));
     }
 
     private sealed class RealAiFactAttribute : FactAttribute

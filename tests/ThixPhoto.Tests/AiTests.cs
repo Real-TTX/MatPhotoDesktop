@@ -76,7 +76,7 @@ public sealed class AiTests : IDisposable
     {
         await TestData.OpenFolderAsync(_data.Samples());
         var ai = UseAi();
-        var all = CatalogService.Query(new PhotoQuery()).Items.Select(photo => photo.Id).ToList();
+        var all = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Select(photo => photo.Id).ToList();
         var described = await AiService.DescribeAsync(all);
         Assert.Equal(0, described.Failed);
 
@@ -124,7 +124,7 @@ public sealed class AiTests : IDisposable
         await TestData.OpenFolderAsync(_data.Samples());
         var ai = UseAi(search: false);
         ai.Answer = prompt => prompt.Contains("Weihnachten", StringComparison.Ordinal) ? "Das kann ich leider nicht sagen." : null;
-        var all = CatalogService.Query(new PhotoQuery()).Items.Select(photo => photo.Id).ToList();
+        var all = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Select(photo => photo.Id).ToList();
 
         var result = await AiService.DescribeAsync(all);
 
@@ -150,7 +150,7 @@ public sealed class AiTests : IDisposable
         // describing stops at once when the service itself fails: every other photo would fail the same way
         await TestData.OpenFolderAsync(_data.Samples());
         AiService.Save(settings);
-        var all = CatalogService.Query(new PhotoQuery()).Items.Select(photo => photo.Id).ToList();
+        var all = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Select(photo => photo.Id).ToList();
         await Assert.ThrowsAsync<BusinessException>(() => AiService.DescribeAsync(all));
 
         ai.Failure = null;

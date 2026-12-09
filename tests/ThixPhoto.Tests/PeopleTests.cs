@@ -270,7 +270,7 @@ public sealed class MatPhotoPeopleTests : IDisposable
         });
         await LibraryService.OpenAsync(library.Id);
         await LibraryService.ScanAsync();
-        var photo = CatalogService.Query(new PhotoQuery()).Items.First();
+        var photo = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.First();
 
         server.NameFromElsewhere(photo.RemoteId!, [new FaceRegion { Name = "Lena", X = 0.2, Y = 0.3, Width = 0.1, Height = 0.12 }]);
         Assert.True(await LibraryService.PollAsync());

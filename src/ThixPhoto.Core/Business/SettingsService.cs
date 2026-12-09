@@ -48,6 +48,7 @@ public static class SettingsService
             WindowMode = WindowModes.Contains(next.WindowMode) ? next.WindowMode : "Normal",
             IsSidebarCollapsed = next.IsSidebarCollapsed,
             IsPanelOpen = next.IsPanelOpen,
+            HideRejected = next.HideRejected,
             FirstStartDone = next.FirstStartDone,
             CurrentLibraryId = next.CurrentLibraryId,
             ThumbnailSize = Math.Clamp(next.ThumbnailSize, AppSettings.MinThumbnailSize, AppSettings.MaxThumbnailSize),

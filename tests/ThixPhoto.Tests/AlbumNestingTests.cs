@@ -384,7 +384,7 @@ public sealed class AlbumNestingTests : IDisposable
         // Ben's computer reads Anna's line: the summer is not where it says – its photos stay, and the library is to be read again
         var session = LibraryService.Session!;
         Assert.True(await session.Source.PollChangesAsync(session.Store, default));
-        Assert.Equal(summer.Count, CatalogService.Query(new PhotoQuery()).Items.Count(photo => summer.Contains(photo.FileName)));
+        Assert.Equal(summer.Count, CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Count(photo => summer.Contains(photo.FileName)));
         Assert.NotNull(session.Store.ScanWanted);
 
         // read again (a poll does it now, the watch loop at its next round): where the disk has them, as on Anna's computer after reading Ben's line
@@ -418,7 +418,7 @@ public sealed class AlbumNestingTests : IDisposable
         await AlbumService.MovePhotosAsync([TestData.Photo("IMG_2041.JPG").Id], Christmas);
         Assert.True(await LibraryService.PollAsync());
         Assert.Equal(1, AlbumService.Find(Christmas)!.PhotoCount);
-        Assert.DoesNotContain(CatalogService.Query(new PhotoQuery()).Items, photo => photo.FileName.StartsWith("DSC_08", StringComparison.Ordinal));
+        Assert.DoesNotContain(CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items, photo => photo.FileName.StartsWith("DSC_08", StringComparison.Ordinal));
         var ben = IndexOfThisComputer();
 
         // Anna's computer reads Ben's line: the same index
@@ -641,7 +641,7 @@ public sealed class AlbumNestingTests : IDisposable
         await LibraryService.OpenAsync();
         Assert.True(await LibraryService.PollAsync());
         Assert.Equal(0, AlbumService.Find(moved)!.PhotoCount);
-        Assert.DoesNotContain(CatalogService.Query(new PhotoQuery()).Items, photo => photo.FileName.StartsWith("DSC_08", StringComparison.Ordinal));
+        Assert.DoesNotContain(CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items, photo => photo.FileName.StartsWith("DSC_08", StringComparison.Ordinal));
         Assert.Equal(anna, IndexOfThisComputer());
     }
 
@@ -983,7 +983,7 @@ public sealed class AlbumNestingTests : IDisposable
     private static string IndexOfThisComputer()
     {
         var albums = AlbumService.List().Select(album => $"{album.Path} ({album.PhotoCount})").Order(StringComparer.Ordinal);
-        var photos = CatalogService.Query(new PhotoQuery()).Items.Select(photo => photo.Path).Order(StringComparer.Ordinal);
+        var photos = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Select(photo => photo.Path).Order(StringComparer.Ordinal);
         var folders = LibraryService.Session!.Store.Folders().Order(StringComparer.Ordinal);
         return string.Join("\n", ["albums:", .. albums, "photos:", .. photos, "folders:", .. folders]);
     }

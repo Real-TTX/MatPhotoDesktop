@@ -53,6 +53,8 @@ public sealed class PhotosPage : UserControl
     private readonly Button _addToCollection = Ui.Button("layers", "Zu Sammlung …");
     private readonly Button _removeFromCollection = Ui.Button("minus", "Aus Sammlung entfernen");
     private readonly Button _trash = Ui.Button("trash", "In den Papierkorb", "MatButton.Danger");
+    private readonly Button _trashRejected = Ui.Button("trash", "Alle in den Papierkorb", "MatButton.Danger");
+    private readonly CheckBox _hideRejected;
     private readonly InfoPanel _panel;
     private PhotoQuery _query = new() { Scope = PhotoScope.All };
     private bool _isLoading;
@@ -92,6 +94,18 @@ public sealed class PhotosPage : UserControl
         _labelFilter = _toolbar.AddChoice("Farbe", ["Alle Farben", .. LabelColors.All.Select(LabelColors.Name)], 130);
         _personFilter = _toolbar.AddChoice("Person", ["Alle Personen"], 150);
         _sort = _toolbar.AddChoice("Sortierung", SortNames, 160);
+
+        // an album or a collection shows its rejected photos dimmed – or not at all (remembered on this computer)
+        _hideRejected = _toolbar.AddSwitch("Abgelehnte ausblenden");
+        _hideRejected.IsChecked = SettingsService.Get().HideRejected;
+        ToolTip.SetTip(_hideRejected, "Abgelehnte Fotos (X) in Alben und Sammlungen nicht zeigen. Unter „Abgelehnt“ stehen sie alle.");
+        _hideRejected.IsCheckedChanged += (_, _) =>
+        {
+            if (!_isLoading)
+            {
+                SettingsService.Remember(current => current with { HideRejected = _hideRejected.IsChecked == true });
+            }
+        };
         var sizeIcon = new MatIcon { Icon = "grid", Size = 16, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0) }.Use(MatIcon.ForegroundProperty, "Mat.TextMuted");
         AutomationProperties.SetName(_size, "Größe der Vorschaubilder");
         AutomationProperties.SetName(_panelToggle, "Informationen");
@@ -163,8 +177,10 @@ public sealed class PhotosPage : UserControl
         _removeFromCollection.Click += async (_, _) => await RunAsync(() => CollectionService.RemoveAsync(_query.CollectionId, [.. _grid.SelectedIds]), "Aus der Sammlung entfernt.");
         _trash.Click += async (_, _) => await TrashAsync();
         ActionBar.SetSeparated(_trash, true);
+        _trashRejected.Click += async (_, _) => await TrashRejectedAsync();
+        ToolTip.SetTip(_trashRejected, "Jedes abgelehnte Foto der Bibliothek in den Papierkorb – von dort holst du es zurück, bis er geleert wird.");
         _selectionText.Themed("MatText.Muted");
-        _frame.SetFooter(new ActionBar { Children = { _develop, _export, _move, _addToCollection, _removeFromCollection, _trash } }, _selectionText);
+        _frame.SetFooter(new ActionBar { Children = { _develop, _export, _move, _addToCollection, _removeFromCollection, _trash, _trashRejected } }, _selectionText);
 
         var import = Ui.Button("download", "Importieren …");
         import.Click += (_, _) => Ui.MainOf(this)?.ShowImport();
@@ -188,6 +204,12 @@ public sealed class PhotosPage : UserControl
     internal Button DescribeButton => _describe;
 
     internal ToggleButton AiSearch => _aiSearch;
+
+    /// <summary>"Abgelehnte ausblenden" (albums and collections).</summary>
+    internal CheckBox HideRejectedSwitch => _hideRejected;
+
+    /// <summary>"Alle in den Papierkorb" (the view Abgelehnt).</summary>
+    internal Button TrashRejectedButton => _trashRejected;
 
     public string TitleText => _frame.TitleText.Text ?? "";
 
@@ -276,7 +298,7 @@ public sealed class PhotosPage : UserControl
         }
 
         FillPeople(ChosenPerson);
-        var query = _query with { Filter = FilterFromToolbar(), Sort = (PhotoSort)Math.Max(0, _sort.SelectedIndex) };
+        var query = _query with { Filter = FilterFromToolbar(), Sort = (PhotoSort)Math.Max(0, _sort.SelectedIndex), HideRejected = _hideRejected.IsChecked == true };
         var version = ++_loadVersion;
         _aiSearch.IsVisible = AiService.CanSearch;
 
@@ -354,7 +376,7 @@ public sealed class PhotosPage : UserControl
         {
             PhotoScope.Favorites => ("Favoriten", "Die Fotos mit dem Herz (P) – in Lightroom „markiert“."),
             PhotoScope.Edited => ("Bearbeitet", "Fotos mit einer Entwicklung, einem Zuschnitt oder einer Drehung."),
-            PhotoScope.Rejected => ("Abgelehnt", "Fotos mit dem X – bereit für den Papierkorb."),
+            PhotoScope.Rejected => ("Abgelehnt", "Fotos mit dem X (abgelehnt) – keine Erinnerungen, bereit für den Papierkorb."),
             PhotoScope.Album => (Core.Files.LibraryLayout.NameOf(_query.AlbumPath), _query.AlbumPath),
             PhotoScope.Explore when _query.Explore is { } explore => (ExploreService.TitleOf(explore), ExploreService.SubtitleOf(explore)),
             PhotoScope.Collection => (CollectionService.Find(_query.CollectionId)?.Name ?? "Sammlung", CollectionService.Find(_query.CollectionId) is { } collection
@@ -365,6 +387,7 @@ public sealed class PhotosPage : UserControl
         _frame.TitleText.Text = title;
         _frame.Subtitle = subtitle;
         _removeFromCollection.IsVisible = _query.Scope == PhotoScope.Collection && CollectionService.Find(_query.CollectionId) is { IsSmart: false };
+        _hideRejected.IsVisible = _query.Scope is PhotoScope.Album or PhotoScope.Collection;
     }
 
     private void Show(IReadOnlyList<PhotoRecord> photos)
@@ -382,14 +405,20 @@ public sealed class PhotosPage : UserControl
                 action.Click += (_, _) => Ui.MainOf(this)?.ShowImport();
             }
 
-            _gridHost.Content = new EmptyState(_query.Scope == PhotoScope.Explore ? "compass" : "image",
-                filtered ? "Keine Treffer" : _query.Scope == PhotoScope.Explore ? "Hier ist nichts" : "Hier sind noch keine Fotos",
+            _gridHost.Content = new EmptyState(_query.Scope switch { PhotoScope.Explore => "compass", PhotoScope.Rejected => "x-circle", _ => "image" },
+                filtered ? "Keine Treffer" : _query.Scope switch
+                {
+                    PhotoScope.Explore => "Hier ist nichts",
+                    PhotoScope.Rejected => "Nichts abgelehnt",
+                    _ => "Hier sind noch keine Fotos",
+                },
                 filtered ? _isAiSearch
                     ? "Kein Foto passt zur Suche nach Bedeutung. Die KI kennt nur Fotos mit Titel, Beschreibung oder Stichwörtern – „Mit KI beschreiben“ schreibt sie."
                     : "Kein Foto passt zur Suche und den Filtern." : _query.Scope switch
                 {
                     PhotoScope.Favorites => "Markiere Fotos mit dem Herz (Taste P), dann stehen sie hier.",
                     PhotoScope.Edited => "Entwickelte Fotos stehen hier.",
+                    PhotoScope.Rejected => "Lehne ein Foto ab, das du nicht behalten willst (Taste X) – dann steht es hier und nicht mehr bei deinen Erinnerungen.",
                     PhotoScope.Collection => "Ziehe Fotos auf die Sammlung in der Seitenleiste oder nutze „Zu Sammlung …“.",
                     PhotoScope.Explore => "Kein Foto der Bibliothek gehört hierher.",
                     _ => "Importiere Fotos von einer Speicherkarte oder einem Ordner – oder lege sie in den Ordner der Bibliothek.",
@@ -398,7 +427,9 @@ public sealed class PhotosPage : UserControl
         }
         else
         {
+            // rejected photos show dimmed among the others, as they are where only they show (Abgelehnt, the filter "Abgelehnte")
             _gridHost.Content = _grid;
+            _grid.DimsRejected = _query.Scope != PhotoScope.Rejected && FilterFromToolbar().Flag != PhotoFlag.Reject;
             _grid.SetPhotos(photos);
         }
 
@@ -440,6 +471,10 @@ public sealed class PhotosPage : UserControl
         _describe.IsEnabled = _describing is not null || (count > 0 && canWrite);
         _move.IsEnabled = _addToCollection.IsEnabled = _removeFromCollection.IsEnabled = count > 0 && canWrite;
         _trash.IsEnabled = count > 0 && canWrite && !AccessPolicy.IsDeleteDisabled;
+
+        // "Alle in den Papierkorb" of the view Abgelehnt (not in a library that is only read)
+        _trashRejected.IsVisible = _query.Scope == PhotoScope.Rejected && canWrite && !AccessPolicy.IsDeleteDisabled;
+        _trashRejected.IsEnabled = _grid.Photos.Count > 0;
         _panel.Show(_grid.SelectedPhotos, _grid.Current);
     }
 
@@ -618,6 +653,27 @@ public sealed class PhotosPage : UserControl
         }
 
         await RunAsync(() => TrashService.TrashPhotosAsync([.. _grid.SelectedIds]), count == 1 ? "1 Foto ist im Papierkorb." : $"{count} Fotos sind im Papierkorb.");
+        Reload();
+    }
+
+    /// <summary>"Alle in den Papierkorb" of the view Abgelehnt: asks first, then every rejected photo of the library goes into its trash.</summary>
+    private async Task TrashRejectedAsync()
+    {
+        var count = CatalogService.Count(PhotoScope.Rejected);
+        if (count == 0 || !await ConfirmDialog.AskAsync(Ui.WindowOf(this), count == 1 ? "Das abgelehnte Foto in den Papierkorb?" : $"Alle {count} abgelehnten Fotos in den Papierkorb?",
+                "Die Dateien kommen in den Papierkorb der Bibliothek – von dort holst du sie zurück, bis er geleert wird. Andere Computer sehen das sofort.",
+                "Alle in den Papierkorb", isDestructive: true))
+        {
+            return;
+        }
+
+        var trashed = 0;
+        await RunAsync(async () => trashed = await TrashService.TrashRejectedAsync());
+        if (trashed > 0)
+        {
+            ShowMessage(trashed == 1 ? "1 Foto ist im Papierkorb." : $"{trashed} Fotos sind im Papierkorb.", InfoSeverity.Success);
+        }
+
         Reload();
     }
 

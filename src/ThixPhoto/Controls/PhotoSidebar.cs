@@ -11,7 +11,7 @@ namespace ThixPhoto.Controls;
 
 /// <summary>
 /// The menu of ThixPhoto in MatDesktop's look (the items are MatNavItems), like the sidebar of Fotos and MatPhoto: the views of the library (Alle Fotos, Favoriten,
-/// Bearbeitet, Entdecken, Personen, Papierkorb), the albums as a tree of their folders (years, then the albums of a year), the collections; below the line Importieren, Bibliotheken,
+/// Bearbeitet, Entdecken, Personen, Papierkorb, Abgelehnt), the albums as a tree of their folders (years, then the albums of a year), the collections; below the line Importieren, Bibliotheken,
 /// Vorgaben and Einstellungen; at the foot the state, the version (About) and the fold to a rail. Photos dragged from the grid onto an album move there, onto a
 /// collection they are added to it. An album dragged onto another album or folder moves into it, onto "Alben" to "Oberste Ebene" – only where it can go
 /// (<see cref="CanMoveAlbum"/>: not into itself, not inside itself, not where it lies, not in a library that is only read); a year folder is not dragged
@@ -23,6 +23,7 @@ public sealed class PhotoSidebar : Border
     public const string FavoritesKey = "favorites";
     public const string EditedKey = "edited";
     public const string TrashKey = "trash";
+    public const string RejectedKey = "rejected";
     public const string AlbumsKey = "albums";
     public const string ExploreKey = "explore";
     public const string PeopleKey = "people";
@@ -85,6 +86,7 @@ public sealed class PhotoSidebar : Border
         _main.Children.Add(Item(ExploreKey, "compass", "Entdecken"));
         _main.Children.Add(Item(PeopleKey, "users", "Personen"));
         _main.Children.Add(Item(TrashKey, "trash", "Papierkorb"));
+        _main.Children.Add(Item(RejectedKey, "x-circle", "Abgelehnt"));
         var albumsItem = Item(AlbumsKey, "folder", "Alben", $"{command}+3");
         AcceptDrop(albumsItem, null, "");
         _albumsHeader = Header(albumsItem, _addAlbum);

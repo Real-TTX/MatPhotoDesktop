@@ -18,6 +18,12 @@ public sealed record LibraryManifest
 
     /// <summary>The program that made it (<c>ThixPhoto 0.1.12-20261202</c>).</summary>
     public string CreatedBy { get; init; } = "";
+
+    /// <summary>
+    /// "Abgelehnte nach … Tagen in den Papierkorb": 0 (off, also when missing – a manifest of before), 7, 30 or 90 days after <c>thixphoto:RejectedAt</c>. The
+    /// computer that has the library open trashes them, so every computer does the same.
+    /// </summary>
+    public int RejectedTrashDays { get; init; }
 }
 
 /// <summary>Reads and writes the JSON files of a library (manifest, collections): indented and readable, written atomically.</summary>

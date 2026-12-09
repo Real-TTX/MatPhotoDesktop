@@ -19,7 +19,7 @@ Familienfotos/                              ← die Bibliothek (Ordner oder \\na
 ├── 2025/
 │   └── …
 └── .thixphoto/                             ← Daten der Bibliothek (unter Windows versteckt)
-    ├── library.json                        ← Kennung, Format, Name
+    ├── library.json                        ← Kennung, Format, Name, Frist für Abgelehnte
     ├── collections/<id>.json               ← Sammlungen
     ├── journal/<gerät>.jsonl               ← was jeder Computer geändert hat
     ├── cache/<xx>/<schlüssel>.jpg          ← gemeinsame Vorschaubilder (abschaltbar)
@@ -91,6 +91,7 @@ atomar (temporäre Datei, dann umbenennen), damit ein anderer Computer nie eine 
 | Bewertung | `xmp:Rating` | 0–5 Sterne; **−1 = abgelehnt** (wie Lightroom) |
 | Farbe | `xmp:Label` | `Red`, `Yellow`, `Green`, `Blue`, `Purple` |
 | Favorit / abgelehnt | `thixphoto:Flag` | `pick` oder `reject` |
+| Abgelehnt seit | `thixphoto:RejectedAt` | ISO 8601 in UTC, ganze Sekunden (`2026-12-09T10:15:00Z`); nur solange das Foto abgelehnt ist (siehe unten) |
 | Stichwörter | `dc:subject` + `lr:hierarchicalSubject` | `Familie|Julius` = Familie › Julius |
 | Titel, Beschreibung | `dc:title`, `dc:description` | Alt-Liste, `x-default`; auch was die KI schreibt (es gibt kein eigenes Feld „von der KI“) |
 | Urheber, Rechte | `dc:creator`, `dc:rights` | |
@@ -113,6 +114,20 @@ atomar (temporäre Datei, dann umbenennen), damit ein anderer Computer nie eine 
 
 Namensraum `thixphoto`: `https://thixphoto.de/ns/1.0/`. Die Entwicklung nutzt die Namen von Adobe Camera Raw, damit Lightroom die
 Grundwerte versteht; die Bildberechnung ist ThixPhotos eigene (die Ergebnisse sehen ähnlich aus, nicht gleich).
+
+### Abgelehnt: `thixphoto:RejectedAt`
+
+„Abgelehnt“ (`thixphoto:Flag` `reject`, auch Lightroms `xmp:Rating` −1) ist die Markierung eines Wegwerf-Fotos (das Foto der Heizung, der
+Kassenzettel): Es gehört nicht zu den Erinnerungen – „Alle Fotos“, Favoriten, Entdecken, die Personen, die Titelbilder und die Suche lassen
+es aus –, bleibt aber in seinem Album (blass, „Abgelehnte ausblenden“) und steht unter „Abgelehnt“. MatPhoto und die iOS-App halten es ebenso
+(MatPhoto: `docs/INBOX-RULES.md`).
+
+`thixphoto:RejectedAt` ist der Zeitpunkt der Ablehnung, ISO 8601 in UTC (`2026-12-09T10:15:00Z`). Es wird **in demselben Schreiben**
+gesetzt, das die Markierung auf `reject` stellt, bleibt, solange sie `reject` bleibt (ein Stern, ein Stichwort, eine Entwicklung ändern es
+nicht), und verschwindet, sobald sie `reject` verlässt. Gelesen wird es nur zusammen mit `reject`: hat ein anderes Programm die Markierung
+weggenommen und den Zeitpunkt stehen lassen, zählt er nicht; eine Zeit ohne Zeitzone oder sonst Unlesbares zählt als keiner. Eine Ablehnung
+**ohne** Zeitpunkt (Lightroms −1, eine von früher) ist genauso abgelehnt, kommt aber **nie** durch die Frist in den Papierkorb
+(`rejectedTrashDays` in `library.json`).
 
 ### Gesichter und Personen: `mwg-rs:Regions`
 
@@ -191,11 +206,18 @@ denselben Ausschnitt, dasselbe Titelbild und dieselbe Drehung.
   "name": "Familienfotos",
   "formatVersion": 1,
   "createDate": "2026-12-02T10:00:00+01:00",
-  "createdBy": "ThixPhoto 0.1.42-20261202"
+  "createdBy": "ThixPhoto 0.1.42-20261202",
+  "rejectedTrashDays": 30
 }
 ```
 
 Eine Bibliothek eines neueren Formats (`formatVersion` > 1) öffnet ein älteres ThixPhoto nur lesend.
+
+`rejectedTrashDays` – „Abgelehnte nach … Tagen in den Papierkorb“ (Bibliothek bearbeiten → Allgemein): `0` (aus, auch wenn es fehlt), `7`,
+`30` oder `90`. Der Computer, der die Bibliothek geöffnet hat, legt jedes Foto, dessen `thixphoto:RejectedAt` länger her ist, in den
+Papierkorb (wie jedes gelöschte Foto, mit seiner Zeile `Trashed` im Journal) – vorher liest er die XMP-Datei, so dass ein Foto, das ein anderer
+Computer gerade wieder angenommen hat, bleibt. Jeder Computer liest die Zahl aus dieser Datei und tut dasselbe; ein älteres ThixPhoto lässt sie
+stehen. Eine Bibliothek in MatPhoto hat die Einstellung in MatPhoto (dort räumt der Server auf); ThixPhoto zeigt sie nur.
 
 ## Sammlungen: `.thixphoto/collections/<id>.json`
 

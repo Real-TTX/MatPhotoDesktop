@@ -14,12 +14,16 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - **Bibliotheken** auf diesem Computer, auf einer SMB-Freigabe (NAS) oder in MatPhoto; mehrere Bibliotheken, eine ist geöffnet
   (Wechsel in der Titelleiste). **In MatPhoto öffnen** zeigt eine MatPhoto-Bibliothek im Browser (ihre Alben in MatPhoto) – in der
   Liste der Bibliotheken, im Formular neben „Im Browser anmelden“ und in der Fotoansicht für das Foto (MatPhotos Betrachter).
-- **Seitenleiste** wie in Fotos und MatPhoto: Alle Fotos, Favoriten, Bearbeitet, Entdecken, Personen, Papierkorb, die **Alben als Baum** ihrer Ordner
+- **Seitenleiste** wie in Fotos und MatPhoto: Alle Fotos, Favoriten, Bearbeitet, Entdecken, Personen, Papierkorb, Abgelehnt, die **Alben als Baum** ihrer Ordner
   (Jahre, darin die Alben), die **Sammlungen** – Fotos aus dem Raster auf ein Album oder eine Sammlung ziehen verschiebt bzw. fügt hinzu.
 - **Raster** mit Suche (Name, Album, Stichwort, Kamera), Filtern (Sterne, Favorit/abgelehnt, Farbe, Person), Sortierung und frei
   wählbarer Größe; virtualisiert, auch für 100.000 Fotos.
 - **Markieren wie in Lightroom**: 0–5 Sterne, Favorit (P), abgelehnt (X), Farben (6–9), Stichwörter mit Hierarchie
   (`Familie|Julius`), Titel und Beschreibung – für ein Foto oder alle gewählten.
+- **Abgelehnt = Wegwerf-Foto** (X, wie in Lightroom): abgelehnte Fotos gehören nicht zu den Erinnerungen – Alle Fotos, Favoriten, Entdecken,
+  die Personen, die Titelbilder und die Suche lassen sie aus; im Album stehen sie blass („Abgelehnte ausblenden“), unter **Abgelehnt** alle
+  zusammen mit **Alle in den Papierkorb**. Auf Wunsch kommen sie nach 7, 30 oder 90 Tagen von selbst in den Papierkorb (Bibliothek bearbeiten;
+  der Zeitpunkt steht als `thixphoto:RejectedAt` in der XMP-Datei, so zählt jeder Computer gleich).
 - **Fotoansicht** – Betrachter und Editor in einem: das Foto so groß wie möglich, **Zoom** (Mausrad und Touchpad stufenlos,
   Doppelklick, Z, bis 400 %; 100 % ist ein Pixel des Fotos auf einem Pixel des Bildschirms, in voller Auflösung – beim Ändern bleibt
   das scharfe Bild stehen, bis die volle Auflösung neu gerechnet ist; ausgezoomt zeigt es die Änderung sofort) und Verschieben, **Vorher | Nachher** mit Trennlinie (Y; nur

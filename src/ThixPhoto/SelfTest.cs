@@ -87,7 +87,7 @@ internal static class SelfTest
         {
             SamplePhotos.Write(samples, width: 900, withVideo: true);
             await SamplePhotos.CreateLibraryAsync(samples);
-            var photos = CatalogService.Query(new PhotoQuery()).Items.Where(item => item.Kind == MediaKind.Photo).ToList();
+            var photos = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Where(item => item.Kind == MediaKind.Photo).ToList();
             Ensure(photos.Count == 17, $"{photos.Count} photos read instead of 17");
             var favourite = photos.First(photo => photo.FileName == "IMG_2047.JPG");
             Ensure(favourite.Marks is { Rating: 5, Flag: PhotoFlag.Pick, Label: ColorLabel.Green } && favourite.IsEdited, "the marks of the XMP file are missing");
@@ -102,7 +102,7 @@ internal static class SelfTest
 
         await Check("thumbnail, develop, looks, export", async () =>
         {
-            var photo = CatalogService.Query(new PhotoQuery()).Items.First(each => each.IsEdited && each.Kind == MediaKind.Photo);
+            var photo = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.First(each => each.IsEdited && each.Kind == MediaKind.Photo);
             var thumbnail = await ThumbnailService.GetThumbnailAsync(photo);
             Ensure(thumbnail is { Length: > 1000 }, "no thumbnail");
             var result = await DevelopService.RenderAsync(photo, DevelopService.Get(photo.Id) with { Exposure = 0.5 });
@@ -129,7 +129,7 @@ internal static class SelfTest
             AiService.Save(new AiSettings { IsEnabled = true, VisionModel = "gemma3", EmbeddingModel = "embeddinggemma" });
             var check = await AiService.CheckAsync(AiService.Settings);
             Ensure(check is { HasVisionModel: true, HasEmbeddingModel: true }, "the models of the service were not read");
-            var photo = CatalogService.Query(new PhotoQuery()).Items.First(each => each.FileName == "IMG_2052.JPG");
+            var photo = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.First(each => each.FileName == "IMG_2052.JPG");
             var result = await AiService.DescribeAsync([photo.Id]);
             Ensure(result.Described == 1, $"not described: {string.Join(", ", result.Errors)}");
             Ensure(CatalogService.Find(photo.Id)!.Marks.Caption == "Ein See im Sommer.", "the description is not in the marks");
@@ -153,7 +153,7 @@ internal static class SelfTest
             var runtime = OperatingSystem.IsMacOS() && System.Runtime.InteropServices.RuntimeInformation.ProcessArchitecture == System.Runtime.InteropServices.Architecture.X64
                 ? "no ONNX Runtime on an Intel Mac"
                 : $"ONNX Runtime {Microsoft.ML.OnnxRuntime.OrtEnv.Instance().GetVersionString()}";
-            var photo = CatalogService.Query(new PhotoQuery()).Items.First(each => each.FileName == "IMG_2047.JPG");
+            var photo = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.First(each => each.FileName == "IMG_2047.JPG");
             var local = Path.Combine(LibraryService.CurrentRoot!, photo.Path.Replace('/', Path.DirectorySeparatorChar));
             var sidecar = XmpSidecar.Read(local)!;
             XmpSidecar.Write(local, sidecar.Marks with { Faces = [new FaceRegion { Name = "Lena", X = 0.4, Y = 0.3, Width = 0.1, Height = 0.12 }] }, sidecar.Develop,
@@ -197,7 +197,7 @@ internal static class SelfTest
             Ensure(samples > 48000, $"{samples} samples of sound");
 
             // the poster of the sample video of the library
-            var video = CatalogService.Query(new PhotoQuery()).Items.Single(item => item.Kind == MediaKind.Video);
+            var video = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Single(item => item.Kind == MediaKind.Video);
             var poster = await ThumbnailService.GetThumbnailAsync(video);
             Ensure(poster is { Length: > 500 }, "no poster of the video");
             Ensure(CatalogService.Find(video.Id)!.DurationMs is > 2800 and < 3200, "the length of the video is not in the index");

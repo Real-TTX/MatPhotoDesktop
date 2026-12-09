@@ -289,7 +289,7 @@ public sealed class Round3CoreTests : IDisposable
             Assert.Empty(store.FacesOf(store.FindByPath($"{Album}/IMG_1.JPG")!.Id));
         }
 
-        Assert.Equal(8L, Scalar(path, "PRAGMA user_version"));
+        Assert.Equal(9L, Scalar(path, "PRAGMA user_version"));
         Assert.Equal(3L, Scalar(path, "SELECT COUNT(*) FROM pragma_table_info('Photo') WHERE name IN ('Traits', 'City', 'CountryCode')"));
         Assert.Equal(1L, Scalar(path, "SELECT COUNT(*) FROM pragma_table_info('Photo') WHERE name = 'VideoFacts'"));
         Assert.Equal(1L, Scalar(path, "SELECT COUNT(*) FROM pragma_table_info('Photo') WHERE name = 'Faces'"));
@@ -321,7 +321,7 @@ public sealed class Round3CoreTests : IDisposable
     public async Task A_photo_of_a_folder_library_has_no_version_of_server_pictures()
     {
         await TestData.OpenFolderAsync(LightroomLibrary());
-        Assert.All(CatalogService.Query(new PhotoQuery()).Items, photo => Assert.Equal(0L, photo.PictureVersion));
+        Assert.All(CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items, photo => Assert.Equal(0L, photo.PictureVersion));
     }
 
     // ---- P4: a changed sidecar the update's scan cannot read -----------------------------------------------------------
@@ -444,7 +444,7 @@ public sealed class Round3CoreTests : IDisposable
     public async Task The_thumbnails_no_photo_shows_any_more_leave_this_computers_cache_but_never_the_librarys_own()
     {
         var server = await OpenMatPhotoAsync();
-        foreach (var photo in CatalogService.Query(new PhotoQuery()).Items)
+        foreach (var photo in CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items)
         {
             Assert.NotNull(await ThumbnailService.GetThumbnailAsync(photo));
         }
@@ -471,7 +471,7 @@ public sealed class Round3CoreTests : IDisposable
         await LibraryService.ScanAsync();
         Assert.Equal(3, Files().Length);
         Assert.False(File.Exists(stray));
-        foreach (var photo in CatalogService.Query(new PhotoQuery()).Items)
+        foreach (var photo in CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items)
         {
             Assert.NotNull(await ThumbnailService.GetThumbnailAsync(photo));
         }

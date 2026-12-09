@@ -70,7 +70,17 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     keeping them, naming refused), Entdecken (`ExploreTests`: the towns, countries, cameras and years of `SamplePhotos` with their numbers and the newest
     photo as the cover, every card's scope giving exactly its photos; the types from the files – a screenshot by its name, a GIF of two frames, files without a
     date, a panorama, a Live Photo, a RAW, a selfie of the front camera; an index of schema 7 getting its places at once and its types from one more read of
-    the files without a camera; a MatPhoto library from its answers; MatPhoto's scope texts), the video engine (`VideoTests`, `[VideoFact]`: skipped without the natives unless
+    the files without a camera; a MatPhoto library from its answers; MatPhoto's scope texts – the rejected sample photo P1050101 counts nowhere there),
+    Abgelehnt (`RejectedTests`: `thixphoto:RejectedAt` written with the flag and gone with it, Lightroom's −1 without it, a moment without the flag or
+    without its offset counting nothing, MatPhoto's `marks.rejectedAt` read the same; X from now on and kept by a star or X again, U taking it away – sidecar,
+    journal, index; the exclusions per scope – Alle Fotos, the search unless the filter asks for "Abgelehnt", Entdecken's cards, numbers, covers and grids,
+    a person's number, cover face and grid, the album and a collection with and without "Abgelehnte ausblenden", the album's cover –, the view Abgelehnt
+    newest first; "Alle in den Papierkorb" and a library only read refusing it; the timer of a folder library – the manifest, not before its days, Lightroom's
+    reject never, a second computer (`TestData.UseComputer`) trashing what it rejected and leaving a photo whose sidecar another program took out of
+    "Abgelehnt", the first computer learning it from the journal, a photo brought back from the trash rejected from now on, off again; a folder library not open changed in its manifest, one not reachable showing
+    nothing; a MatPhoto library: its `rejectedTrashDays` shown read only, the moment from its answers and the change feed, never sent, never trashed by
+    ThixPhoto, its trash for "Alle in den Papierkorb"; an older MatPhoto without both; an index of schema 8 reading only the sidecars of its rejected
+    photos again), the video engine (`VideoTests`, `[VideoFact]`: skipped without the natives unless
     `THIXPHOTO_REQUIRE_VIDEO=1`, which CI sets – the version/licence, the probe of every fixture (length, display size with SAR then the file's
     rotation, codecs, start time), exact seeks, VFR times, second 0 of a WMV and an MTS, bwdif, colours by matrix and range, the strip, the sound,
     broken and empty files, umlauts, a file moved and deleted while it is open, the GC and the callbacks, the watchdog over a read that hangs, the crash
@@ -131,7 +141,11 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     every page light/dark); `PeopleWindowTests`: the people of the sidecars as cards (named first, the most photos first), a person renamed into
     the XMP files, a face ticked and "Nicht diese Person", the grid with the person filter and back to the person, a name another person has joining
     them; `ExploreWindowTests`: Entdecken above Personen in the menu, the people row, the cards with their covers, a card opening the grid of its photos
-    and back, a library without photos; `VideoWindowTests` (`FakeVideoPlayer` through `VideoService.PlayerFactory`, never a sound device): the tile's length, Enter opening the video
+    and back, a library without photos; `RejectedWindowTests`: Abgelehnt right below Papierkorb with the rejected photo not dimmed and "Alle in den
+    Papierkorb" (asked first: cancelled nothing, confirmed both into the trash), X in the grid of all photos (the photo leaves it, the moment in the XMP
+    file), the album with it dimmed and "Abgelehnte ausblenden" (remembered), U and X in the photo view, the library form changing the timer of a folder
+    library in its manifest and showing MatPhoto's read only; the grids of all photos count 16 of the 17 samples (P1050101 is rejected);
+    `VideoWindowTests` (`FakeVideoPlayer` through `VideoService.PlayerFactory`, never a sound device): the tile's length, Enter opening the video
     view, the keys and the transport bar, stepping photo → video → photo in one list (the view replaced, going back to the grid), full screen and Esc,
     a library switch stopping the player, a video that cannot be played and no engine ("Mit dem Player des Systems öffnen"), no sound device and a
     turned file, the panel "Bearbeiten" (I/O/T, a turn with the mirror on as seen, Ton entfernen, undo, a time typed – all into the XMP file),
@@ -158,7 +172,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   version 1.0.0, computer ANNA-PC (the samples with drawn people named in their sidecars and the sample video: `SamplePhotos.Write(withPeople: true,
   withVideo: true)`): `setup-*`,
   `main-{photos,album,favorites,develop,albums,album-form,explore,people,person,collections,collection-form,import,
-  import-review,libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,video,presets,presets-export,preset-form,export-preset-form,trash,settings-<tab>,about,folded}`
+  import-review,libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,video,presets,presets-export,preset-form,export-preset-form,trash,rejected,settings-<tab>,about,folded}`
   (`main-video`: the sample video paused on its first frame, drawn by the engine without a sound device – skipped without the natives, so run the
   snapshots after `scripts/video-natives.sh`),
   `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`).
@@ -177,7 +191,12 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   `camera:…`, `year:2024`, the nine type kinds), rules (a selfie: "front" in the lens; a panorama: 2.5 : 1; a Live Photo: a video of at most 5 s of the
   same name; no date: neither metadata, name nor album; no place: a photo without a position that is no screenshot), limits (48 towns, 48 countries,
   24 cameras, 12 people) and order – change both apps together. The cover is the newest photo by its date (MatPhoto: the highest id), the same on every
-  computer.
+  computer. Rejected photos are none of it (see Abgelehnt).
+- **Abgelehnt** is the mark of a throwaway photo – step 1 of MatPhoto's concept `docs/INBOX-RULES.md` (approved 9.12.2026; MatPhoto, ThixPhoto and the
+  iOS app together): `thixphoto:RejectedAt` (FORMAT.md), the rejected photos out of the memories (`PhotoQuery.LeavesOutRejected` – one rule for every
+  view; work on the whole index asks `PhotoScope.Everything`, never `All`), the view Abgelehnt, "Alle in den Papierkorb", `rejectedTrashDays` (folder
+  library: the manifest and this computer's watch loop; MatPhoto: its server, shown only). Change it with MatPhoto. Open (later steps of the
+  concept): "Ablehnen"/"Aufräumen?" in the import review, the rules of the inbox, the image model.
 - **Face models:** not in the repository and not in the installer – `FaceModels` downloads YuNet and SFace (SHA-256 checked) into
   `<data>/models` when the recognition is switched on. For the real-model test take MatPhoto's (`node ../MatPhoto/scripts/models.js`) and set
   `THIXPHOTO_FACE_MODELS`.
@@ -221,25 +240,25 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
 ```
 src/ThixPhoto.Core     (no UI) models, business layer (static classes), library format, imaging, sources, infrastructure, native code
   MatCloud/            COPY of MatCloud's contract (CloudApps.Photo, general sync, sign-in, CloudHandoff)
-  Models/              Photo (PhotoRecord, PhotoMarks, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Video (VideoEdit – Range/PosterMs, the
+  Models/              Photo (PhotoRecord, PhotoMarks – RejectedAt, RejectionFrom: the moment of a rejection set, kept or dropped with the flag –, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Video (VideoEdit – Range/PosterMs, the
                        reading rules of the video format, Stamp –, VideoFacts), Develop (DevelopSettings,
-                       DevelopPreset, ExportPreset), Query (PhotoQuery, PhotoScope – Explore with PhotoQuery.Explore –, PhotoFilter, PhotoSort, PhotoCollection),
+                       DevelopPreset, ExportPreset), Query (PhotoQuery – LeavesOutRejected: the rule which views leave rejected photos out, HideRejected –, PhotoScope – Explore with PhotoQuery.Explore, Rejected (the view Abgelehnt), Everything (the whole index, rejected too: thumbnails, the AI texts, tests) –, PhotoFilter, PhotoSort, PhotoCollection),
                        Explore (ExploreScope: MatPhoto's scope texts, Parse/ToString; ExploreCard, ExploreModel), PhotoTraits (what only the file tells:
                        Screenshot, Animated, Undated – PhotoRecord.Traits, PhotoMetadata.IsAnimated), Library,
-                       Import, Trash, People (FaceRegion – the MWG region of PhotoMarks.Faces –, PersonCard, PersonFace, PhotoPerson,
+                       Import, Trash (RejectedTrash: "Abgelehnte nach … Tagen in den Papierkorb" in Library.cs), People (FaceRegion – the MWG region of PhotoMarks.Faces –, PersonCard, PersonFace, PhotoPerson,
                        FaceStatus), AppSettings (with the main window's WindowX / WindowY / WindowWidth / WindowHeight / WindowMode –
                        MatDesktop's MatWindowPlacement, only SettingsService.Remember writes it), SyncState, InstallerConfig, BusinessException, LibraryClosedException (work on a
                        library closed or switched meanwhile ends with it: CatalogStore throws it once closed; App.OnUnhandledException
                        logs it without a message – the files were written before the index, the next scan brings the index up to date)
   Files/               the format: LibraryLayout (paths), AlbumNames, MediaFormats, ContentHash (MatPhoto's rule: SHA-256 of a photo, of a
-                       large video its size and ends), XmpSidecar (read/update/write, keeps foreign
+                       large video its size and ends), XmpSidecar (read/update/write – `thixphoto:RejectedAt` with `reject` only, ParseMoment/FormatMoment –, keeps foreign
                        properties; of a video also the four video properties – ReadVideo with the strict ParseSeconds, FormatSeconds; Update/Write
                        with `video: null` leave them byte for byte, a value replaces them in every form; LibraryLayout.MayUseAdobeSidecar: Adobe's
                        `<stem>.xmp` is never a video's beside a photo of that name; Read tells "none" from "cannot be read now" (SidecarStatus): such a sidecar keeps what the index knows
                        (a new photo is indexed without it: PhotoRecord.SidecarUnread – so is a known one the scan after an update cannot read)
                        and is read at every scan until it can, a change reads it first, nothing is written over it), LibraryJournal (own file
                        per device, whole lines only),
-                       LibraryFiles (manifest, collections JSON)
+                       LibraryFiles (manifest – with rejectedTrashDays –, collections JSON)
   Video/               the engine (FFmpeg through FFmpeg.AutoGen; every call on a thread of ours, never the UI thread): VideoSupport (loading,
                        the lookup above, avcodec 63 and LGPL checked, av_log into the log: VideoLog, rate-limited), VideoInput (a file through
                        a .NET FileStream with FileShare.ReadWrite|Delete – an open video never blocks a move – or any seekable stream, through
@@ -290,7 +309,7 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        development, DevelopSettings.Stamp: a change of the engine adds a revision to the stamps of the tools it changed and
                        raises CatalogStore's schema, which makes the stored stamps again). MatPhoto's
                        server has a port of this engine (../MatPhoto, Services/Library/DevelopEngine.cs): change both together
-  Sources/             IPhotoSource (the contract of a library; WriteVideoEditAsync (VideoEditChange: only what the view changed onto what the
+  Sources/             IPhotoSource (the contract of a library; ReadRejectedTrashAsync/WriteRejectedTrashDaysAsync – a folder library's manifest, MatPhoto's `rejectedTrashDays` of the opening, refused there –; WriteVideoEditAsync (VideoEditChange: only what the view changed onto what the
                        library has), CanEditVideos, MakesVideoPosters, OpenVideoAsync; ImportFileAsync carries the sidecar and the file time, answers
                        ImportedFile.AlreadyThere when MatPhoto had the file), FolderSource (folder and SMB share: scan with sidecar stamps,
                        journals – a poll first works out what its lines mean and asks the disk, then changes the index: a folder counts as
@@ -336,19 +355,19 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        to 5 opens again; schema 8: City + CountryCode – GeoPlaces.Nearest of the position, made by every write of a photo – and
                        Traits, filled by the upgrade from the positions and the names, the files of a folder library without a camera (and GIFs, WebPs)
                        marked to be read again (TraitsUnread → FileState.TraitsUnread, the scan wanted: the opening scans then at once);
-                       ExploreGroups and the conditions of the scopes of Entdecken – a Live Photo through the SQL function `stem`),
+                       ExploreGroups and the conditions of the scopes of Entdecken – a Live Photo through the SQL function `stem`; schema 9: RejectedAt (Unix ms), only the sidecars of the rejected photos of a folder library read again; NotRejected leaves rejected photos out of Alle Fotos, Favoriten, Entdecken (groups, covers, grids), the search, the people (numbers, cover faces), the covers of albums, and of an album or collection with HideRejected – PhotoQuery.LeavesOutRejected; RejectedBefore for the timer),
                        GeoPlaces (towns offline), AppPaths, AppInfo, SettingsStore,
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
   Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
   Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min and
-                       when the index wants one (CatalogStore.ScanWanted; PollAsync scans then at once), PollAsync, MatPhoto sign-in, WebUrl/MatPhotoWebUrl ("In MatPhoto öffnen": MatPhoto's `/Albums?storage=<lib>`, docs/MATPHOTO-API.md "Web pages"; null outside MatPhoto and under DisableMatPhoto); the
+                       when the index wants one (CatalogStore.ScanWanted; PollAsync scans then at once), the timer of rejected photos at its first round and every RejectedTrashInterval (10 min, at once after its setting changed: LibrarySession.RejectedTrashDue), RejectedTrashOfAsync/SetRejectedTrashDaysAsync (the open library through its source, a folder library not open through its manifest, MatPhoto refused), PollAsync, MatPhoto sign-in, WebUrl/MatPhotoWebUrl ("In MatPhoto öffnen": MatPhoto's `/Albums?storage=<lib>`, docs/MATPHOTO-API.md "Web pages"; null outside MatPhoto and under DisableMatPhoto); the
                        first scan is decided at the opening (FirstScan); the status is set only while its library is the open one
                        (SetStatusWhileOpen, under the gate Close takes before it closes the index) – work that ends after a close or the
                        opening of another library (an opening, a scan, the watch loop) changes nothing; a scan reports its progress on its own
                        thread (ScanProgress, not Progress<T>: a posted report came after the scan's last status and said Scanning again);
                        two openings at once close the one that lost), LibrarySession (the open library; ChangeOneByOneAsync serialises marks
                        changes; ScanGate: one scan after the other, per library; Stopping stays readable after the close),
-                       CatalogService (query, marks, WebUrl of a photo: MatPhoto's viewer `/Photos#m<id>`) + TrashService, ExploreService (Entdecken:
+                       CatalogService (query, marks – a change of marks stamps the rejection: PhotoMarks.RejectionFrom –, WebUrl of a photo: MatPhoto's viewer `/Photos#m<id>`) + TrashService (TrashRejectedAsync "Alle in den Papierkorb"; TrashOutdatedRejectedAsync the timer of a folder library: one after the other with the changes of marks, the sidecar asked first, a reject without its moment never, one photo after the other – a photo another computer took meanwhile is passed over; RestoreAsync: a rejected photo whose time was up brought back is rejected from now on), ExploreService (Entdecken:
                        Explore – the cards of the index –, People – the 12 with the most photos –, TitleOf/SubtitleOf for the grid), AlbumService (albums inside albums: MoveAsync, RenameAsync = name +
                        place in one folder move, MoveTargets/PlaceOf/FolderOf for the UI, "Oberste Ebene" = TopLevelOf(date of the name –
                        AlbumNames.Parse reads year first and day first), the top of a library with year folders a place of its own
@@ -404,16 +423,16 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
 src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (starts where it was: MatWindow.RestorePlacement –
                        off the screens connected now centred in its default size, maximised or full screen again on the screen where it was, else the
                        primary one, with normal bounds that fit; PlacementChanged → SettingsService.Remember; title bar with the library chooser,
-                       PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel (the faces of a photo, named there; the person filter; ShowExplore: the grid of an automatic album),
+                       PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel (the faces of a photo, named there; the person filter; ShowExplore: the grid of an automatic album; the view Abgelehnt with "Alle in den Papierkorb" (asked first; not in a library only read), "Abgelehnte ausblenden" of albums and collections – AppSettings.HideRejected, kept by SettingsService.Remember),
                        ExplorePage (Entdecken: the people row, then Orte, Länder (two or more), Arten, Jahre, Kameras as cards – the cover loaded after, the
                        icons of the sprite: the cameras wear "image" –; counted on the thread pool, again 350 ms after a change; a card → MainWindow.ShowExplore(scope),
                        back leads here), PeoplePages (PeoplePage: the cards;
                        PersonPage: the name, the faces to tick, Fotos zeigen, Dieselbe Person wie, Verschieben zu, Nicht diese Person, Als Bild der
                        Person, Vergessen), DevelopPage, AlbumPages ("Liegt in" of the form,
                        "Verschieben …" through ChooseDialog), CollectionPages,
-                       LibraryPages (the list: Öffnen, In MatPhoto öffnen, Neue Bibliothek, Bearbeiten, Neu einlesen, Entfernen; the form: "In MatPhoto öffnen" beside "Im Browser anmelden" once there is an address), PresetPages, ImportPage (sources + "Zuletzt importiert"; the review: an album card per
+                       LibraryPages (the list: Öffnen, In MatPhoto öffnen, Neue Bibliothek, Bearbeiten, Neu einlesen, Entfernen; the form: "In MatPhoto öffnen" beside "Im Browser anmelden" once there is an address; "Abgelehnte Fotos" on Allgemein – the timer, shown when the library can tell it, MatPhoto's read only "In MatPhoto eingestellt", written by Speichern only when changed), PresetPages, ImportPage (sources + "Zuletzt importiert"; the review: an album card per
                        group with its thumbnail strip, places, date, name, "Wohin"; "Neue Alben in"; duplicates and unreadable files folded), TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
-                       rows; a video's tile: its poster, its length where "RAW" goes, the play icon while it has no poster), PhotoSidebar (albums dragged onto albums: AlbumPathFormat, CanMoveAlbum, CanDragAlbum, AlbumDropped), PageFrame, EntryList (ChosenKey: the row chosen on screen – one a search hid stays unchosen; an entry that left the list itself stays chosen until AlbumsPage.FollowAlbum/Choose names its new key after a move), DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
+                       rows; a video's tile: its poster, its length where "RAW" goes, the play icon while it has no poster), PhotoGrid.DimsRejected (a rejected photo dimmed, not in a view of rejected photos only), PhotoSidebar (Abgelehnt below Papierkorb; albums dragged onto albums: AlbumPathFormat, CanMoveAlbum, CanDragAlbum, AlbumDropped), PageFrame, EntryList (ChosenKey: the row chosen on screen – one a search hid stays unchosen; an entry that left the list itself stays chosen until AlbumsPage.FollowAlbum/Choose names its new key after a move), DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
                        that open and close), PhotoStage (fit/zoom/pan, before | after divider), CropOverlay (the crop frame on the
                        photo), LookGallery, MarkEditors, PhotoImages, VideoView (the poster upright, then the player's frames turned by the file's
                        and the person's quarters, mirrored after the turn, in two WriteableBitmaps taking turns), VideoController (the player of

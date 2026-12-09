@@ -144,6 +144,16 @@ internal interface IPhotoSource : IDisposable
     /// <summary>Moves photos into the trash of the library.</summary>
     Task TrashPhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// "Abgelehnte nach … Tagen in den Papierkorb" as the library has it now: a folder library reads its manifest (another computer may have changed it; a manifest
+    /// that cannot be read is off), MatPhoto answers what <c>GET libraries</c> said at the opening (<see cref="RejectedTrash.IsSetInMatPhoto"/>: its server
+    /// trashes them).
+    /// </summary>
+    Task<RejectedTrash> ReadRejectedTrashAsync(CancellationToken cancellationToken);
+
+    /// <summary>Changes it (a folder library: in its manifest, every other entry kept); MatPhoto refuses (<see cref="BusinessException"/>: it is set there).</summary>
+    Task WriteRejectedTrashDaysAsync(int days, CancellationToken cancellationToken);
+
     /// <summary>Moves an album with everything in it into the trash.</summary>
     Task TrashAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken);
 

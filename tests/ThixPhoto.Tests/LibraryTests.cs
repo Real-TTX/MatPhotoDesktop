@@ -41,7 +41,9 @@ public sealed class LibraryTests : IDisposable
     {
         await TestData.OpenFolderAsync(_data.Samples());
         Assert.Equal(3, CatalogService.Query(new PhotoQuery { Filter = new PhotoFilter { Search = "Lissabon" } }).TotalCount);
-        Assert.Equal(4, CatalogService.Query(new PhotoQuery { Filter = new PhotoFilter { Search = "FUJIFILM" } }).TotalCount);
+        // the search leaves the rejected photo out (P1050101: no memory) unless the filter asks for it
+        Assert.Equal(3, CatalogService.Query(new PhotoQuery { Filter = new PhotoFilter { Search = "FUJIFILM" } }).TotalCount);
+        Assert.Single(CatalogService.Query(new PhotoQuery { Filter = new PhotoFilter { Search = "FUJIFILM", Flag = PhotoFlag.Reject } }).Items);
         Assert.Equal(3, CatalogService.Query(new PhotoQuery { Filter = new PhotoFilter { MinRating = 5 } }).TotalCount);
         Assert.Single(CatalogService.Query(new PhotoQuery { Filter = new PhotoFilter { Flag = PhotoFlag.Reject } }).Items);
         Assert.Equal(2, CatalogService.Query(new PhotoQuery { Filter = new PhotoFilter { Keyword = "Sonnenuntergang" } }).TotalCount);
@@ -112,7 +114,7 @@ public sealed class LibraryTests : IDisposable
         // the scan of the watch loop may find the changes first: what counts is what the index knows afterwards
         await LibraryService.ScanAsync();
 
-        var photos = CatalogService.Query(new PhotoQuery()).Items;
+        var photos = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items;
         Assert.Contains(photos, photo => photo.Path == "2026/2026.06.01 Neues Album/kopie.jpg");
         Assert.DoesNotContain(photos, photo => photo.FileName == "DSC_0815.JPG");
         Assert.Equal(17, CatalogService.Count(PhotoScope.All));

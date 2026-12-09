@@ -725,7 +725,7 @@ public static partial class AiService
 
         var known = session.Store.Embeddings(settings.EmbeddingModel);
         var prefix = EmbeddingPrefixes(settings.EmbeddingModel).Document;
-        var missing = session.Store.Query(new PhotoQuery()).Items
+        var missing = session.Store.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items
             .Select(photo => (Photo: photo, Text: TextOf(photo)))
             .Where(item => item.Text.Length > 0)
             .Select(item => (item.Photo.Id, Text: prefix + item.Text, Hash: Hash(prefix + item.Text)))

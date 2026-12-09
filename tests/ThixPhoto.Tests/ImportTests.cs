@@ -156,7 +156,7 @@ public sealed class ImportTests : IDisposable
         var other = File.ReadAllBytes(Path.Combine(library, "2025", "2025.05.03 Wanderung im Harz", "P1050117.JPG")).Concat("anders"u8.ToArray()).ToArray();
         File.WriteAllBytes(Path.Combine(card, "DCIM", "100CANON", "IMG_2047.JPG"), other); // a new photo with the name of one of the library
         File.WriteAllBytes(Path.Combine(card, "DCIM", "101CANON", "Kopie.JPG"), other); // twice on the card
-        Assert.All(CatalogService.Query(new PhotoQuery()).Items, photo => Assert.Null(photo.ContentHash));
+        Assert.All(CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items, photo => Assert.Null(photo.ContentHash));
 
         var plan = await ImportService.AnalyzeAsync(card);
 
@@ -173,7 +173,7 @@ public sealed class ImportTests : IDisposable
 
         // only the library's photos of a size of the card were hashed, and the index keeps their hashes
         var sizes = new[] { known.Size, harz.Size };
-        var photos = CatalogService.Query(new PhotoQuery()).Items;
+        var photos = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items;
         Assert.All(photos, photo => Assert.Equal(sizes.Contains(photo.Size), photo.ContentHash is not null));
         Assert.Equal(known.ContentHash, TestData.Photo("IMG_2041.JPG").ContentHash);
 

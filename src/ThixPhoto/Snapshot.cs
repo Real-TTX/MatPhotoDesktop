@@ -49,7 +49,7 @@ internal static class Snapshot
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-video", "main-albums", "main-album-form", "main-explore", "main-people", "main-person", "main-collections", "main-collection-form",
         "main-import", "main-import-review", "main-libraries", "main-library-form", "main-library-connection", "main-presets", "main-presets-export", "main-preset-form",
-        "main-export-preset-form", "main-trash",
+        "main-export-preset-form", "main-trash", "main-rejected",
         .. SettingsTabs.Select(tab => $"main-settings-{tab}"),
         "main-about", "main-folded", "toast",
     ];
@@ -262,7 +262,7 @@ internal static class Snapshot
             AccountName = "anna@example.com",
             Token = "snapshot",
         });
-        var photos = CatalogService.Query(new PhotoQuery()).Items;
+        var photos = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items;
         var best = Wait(CollectionService.SaveAsync(null, "Beste Bilder", "Für das Fotobuch 2025", null));
         Wait(CollectionService.AddAsync(best.Id, [.. photos.Where(photo => photo.Marks.Rating >= 4).Select(photo => photo.Id)]));
         Wait(CollectionService.SaveAsync(null, "Fünf Sterne", "", new PhotoFilter { MinRating = 5 }));
@@ -293,7 +293,7 @@ internal static class Snapshot
         Directory.CreateDirectory(camera);
         var library = Path.Combine(AppPaths.DataDirectory, "Familienfotos");
         var index = 0;
-        foreach (var file in CatalogService.Query(new PhotoQuery()).Items.Select(photo => Path.Combine(library, photo.Path)).Order(StringComparer.Ordinal))
+        foreach (var file in CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Select(photo => Path.Combine(library, photo.Path)).Order(StringComparer.Ordinal))
         {
             var bytes = File.ReadAllBytes(file);
             var again = index++ % 8 == 0 ? bytes : [.. bytes, .. "2"u8.ToArray()];
@@ -329,6 +329,11 @@ internal static class Snapshot
         window.ShowPhotos(PhotoScope.Favorites);
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-favorites-{theme}.png", report);
+
+        // Abgelehnt: the rejected photos, not dimmed here, with "Alle in den Papierkorb"
+        window.ShowPhotos(PhotoScope.Rejected);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-rejected-{theme}.png", report);
 
         // Entwickeln: the sunset of the Harz, developed
         window.ShowPhotos(PhotoScope.All);

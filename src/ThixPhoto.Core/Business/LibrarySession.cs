@@ -13,6 +13,7 @@ internal sealed class LibrarySession : IDisposable
     private readonly SemaphoreSlim _marksGate = new(1, 1);
     private IReadOnlyList<PhotoCollection> _collections = [];
     private long _collectionsVersion;
+    private volatile bool _rejectedTrashDue;
 
     public LibrarySession(Library library, IPhotoSource source)
     {
@@ -30,6 +31,9 @@ internal sealed class LibrarySession : IDisposable
 
     /// <summary>Cancelled when the library is closed; it stays readable after the close (work that ends then still asks it).</summary>
     public CancellationToken Stopping => _stopping;
+
+    /// <summary>The timer of rejected photos looks at once (its setting changed): the watch loop takes it at its next round.</summary>
+    public bool RejectedTrashDue { get => _rejectedTrashDue; set => _rejectedTrashDue = value; }
 
     /// <summary>One scan of this library after the other (Neu einlesen, the watch loop, an import). Per library: a scan of a closed one never holds up the next.</summary>
     public SemaphoreSlim ScanGate { get; } = new(1, 1);

@@ -45,7 +45,7 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
 
 | Request | Response |
 |---|---|
-| `GET libraries` | `[{ "id", "name", "photoCount", "canWrite", "albumDateFormat": "yyyy.MM.dd" }]` |
+| `GET libraries` | `[{ "id", "name", "photoCount", "canWrite", "albumDateFormat": "yyyy.MM.dd", "rejectedTrashDays": 0 }]` (`rejectedTrashDays`: see "Abgelehnt") |
 | `GET libraries/{lib}/media?limit=500&cursor=…` | `{ "items": [Media], "next": "<cursor or null>", "revision": 1234 }` (stable order) |
 | `GET libraries/{lib}/changes?since=<revision>` | `{ "items": [Media changed or moved], "deleted": ["<id>"], "albums": ["<path>" of albums new, renamed, moved or counted again], "revision", "collectionsChanged": false }` |
 | `GET libraries/{lib}/media/{id}` | the Media as MatPhoto has it now: a record older than MatPhoto's reading of sidecars reads the sidecar first and keeps what it read; when that read fails, the record as it is with `developRead: false`. 404 for what the pages hide (a photo in the trash, the video part of a Live Photo) |
@@ -71,7 +71,7 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
   "fNumber": 4.0, "exposureTime": 0.004, "iso": 100, "focalLength": 35,
   "latitude": 53.55, "longitude": 10.0,
   "marks": { "rating": 4, "flag": "pick", "label": "green", "keywords": ["Familie|Julius"], "title": "", "caption": "", "creator": "", "copyright": "",
-             "faces": [ { "x": 0.2, "y": 0.3, "width": 0.12, "height": 0.16, "name": "Lena", "notNames": [] } ] },
+             "faces": [ { "x": 0.2, "y": 0.3, "width": 0.12, "height": 0.16, "name": "Lena", "notNames": [] } ], "rejectedAt": null },
   "develop": { "exposure": 0.3, "contrast": 15, "highlights": 0, "shadows": 0, "whites": 0, "blacks": 0, "temperature": 0, "tint": 0,
                "vibrance": 25, "saturation": 0, "clarity": 12, "dehaze": 0, "sharpness": 0, "vignette": 0, "grayscale": false,
                "enhance": 0, "texture": 0, "sky": 0, "goldenHour": 0, "foliage": 0, "glow": 0, "shadowHue": 0, "shadowSaturation": 0,
@@ -85,6 +85,11 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
 ```
 
 `kind`: `photo` | `video`. `flag`: `none` | `pick` | `reject`. `label`: `none` | `red` | `yellow` | `green` | `blue` | `purple`.
+`marks.rejectedAt` (string or `null`; an older MatPhoto sends none): the moment of the rejection, ISO 8601 UTC (`2026-12-09T10:15:00Z`) –
+`thixphoto:RejectedAt` of the sidecar (FORMAT.md "Abgelehnt"). **MatPhoto sets it** in the write that turns `flag` to `reject` (also through a
+sidecar it reads), keeps it while the flag stays `reject` and removes it when the flag leaves it; ThixPhoto never sends it in `PUT …/marks`
+(it reads it only while `flag` is `reject`). A reject without it (Lightroom's −1, one of before) is rejected all the same but never trashed
+by the timer.
 `marks.faces` (MatPhoto from December 2026 on; missing or `null` from an older one): the face regions the photo's sidecar names (FORMAT.md,
 "Gesichter und Personen") – `x`/`y` the **top left** of the box, `width`/`height`, all 0 … 1 of the photo upright and undeveloped,
 `name` (empty: only `notNames`). **Read only**: `PUT …/marks` keeps the faces the sidecar has (an app sends none), and `version` and the
@@ -242,6 +247,25 @@ same NAS folder and a MatPhoto library see the same edit. Times are integer mill
   as for marks (onto the row still where it was asked).
 - **A MatPhoto without the video API** answers `video` missing and `PUT …/video`, `play`, `render` 404: ThixPhoto plays the original and
   locks the panel "Bearbeiten" with "Zum Bearbeiten von Videos braucht MatPhoto ein Update."; "Als MP4" says MatPhoto needs an update.
+
+## Abgelehnt (throwaway photos)
+
+"Abgelehnt" (`flag: "reject"`) is the mark of a throwaway photo in every app of the family (MatPhoto's `docs/INBOX-RULES.md`, step 1). Rejected
+photos are no memories: the timeline, Favoriten, Explore, the people, the covers and the search leave them out; albums and lists show them
+dimmed ("Abgelehnte ausblenden"); a view "Abgelehnt" shows them all.
+
+| Request | Response |
+|---|---|
+| `GET libraries` | `rejectedTrashDays`: "Abgelehnte nach … Tagen in den Papierkorb" of the library – `0` (off, the default), `7`, `30` or `90`; missing from an older MatPhoto (off). Set in MatPhoto (Administration → Storages → a library, tab General); **MatPhoto's background trashes** every photo whose `rejectedAt` is older (through its trash, recorded). |
+| `GET explore`, `GET explore/media?scope=…` | leave rejected photos out (cards, numbers, covers, their photos) |
+| `GET explore/media?scope=rejected` | the rejected photos of every library the account sees, newest first |
+| `POST libraries/{lib}/media/trash` `{ "ids": [] }` | "Alle in den Papierkorb" of an app: the usual trash with the ids of the rejected photos |
+
+`media` and `changes` keep answering every photo, the rejected ones too (an app's index needs them). **What ThixPhoto does:** it reads
+`marks.rejectedAt` into its index, shows `rejectedTrashDays` read only in the library form ("In MatPhoto eingestellt") and **never trashes by
+the timer itself** in a MatPhoto library (the server does). It does not call `explore`: it leaves the rejected photos out of its own index's
+views by the same rules (`PhotoQuery.LeavesOutRejected`). "Alle in den Papierkorb" sends `media/trash` with the ids of every rejected photo of
+the library.
 
 ## Collections
 

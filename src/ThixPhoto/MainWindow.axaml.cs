@@ -286,6 +286,7 @@ public partial class MainWindow : MatWindow
         {
             PhotoScope.Favorites => PhotoSidebar.FavoritesKey,
             PhotoScope.Edited => PhotoSidebar.EditedKey,
+            PhotoScope.Rejected => PhotoSidebar.RejectedKey,
             PhotoScope.Album => PhotoSidebar.AlbumPrefix + albumPath,
             PhotoScope.Collection => PhotoSidebar.CollectionPrefix + collectionId.ToString("D"),
             _ => PhotoSidebar.AllKey,
@@ -480,6 +481,9 @@ public partial class MainWindow : MatWindow
                 break;
             case PhotoSidebar.TrashKey:
                 ShowTrash();
+                break;
+            case PhotoSidebar.RejectedKey:
+                ShowPhotos(PhotoScope.Rejected);
                 break;
             case PhotoSidebar.AlbumsKey:
                 ShowAlbums();

@@ -213,7 +213,7 @@ public sealed class VideoLibraryTests : IDisposable
         VideoService.Deadline = TimeSpan.FromSeconds(1);
         VideoService.InputForTests = _ => () => VideoInput.FromStream(new HangingStream(release), "hangs.mov");
 
-        var videos = CatalogService.Query(new PhotoQuery()).Items.Where(photo => photo.Kind == MediaKind.Video).ToList();
+        var videos = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Where(photo => photo.Kind == MediaKind.Video).ToList();
         var tiles = videos.Select(video => ThumbnailService.GetThumbnailAsync(video)).ToList();
 
         // the photo comes at once while thirty videos wait for their one slot

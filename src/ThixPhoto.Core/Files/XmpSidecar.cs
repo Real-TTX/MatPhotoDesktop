@@ -39,7 +39,7 @@ public enum SidecarStatus
 /// <c>crs:Sharpness</c>, <c>crs:PostCropVignetteAmount</c>, <c>crs:ConvertToGrayscale</c>, <c>crs:Texture</c>, <c>crs:GrainAmount</c>, <c>crs:LuminanceSmoothing</c>,
 /// <c>crs:ColorNoiseReduction</c>, <c>crs:SplitToningShadowHue|ShadowSaturation|HighlightHue|HighlightSaturation|Balance</c></item>
 /// <item><c>thixphoto:Enhance</c>, <c>thixphoto:Sky</c>, <c>thixphoto:GoldenHour</c>, <c>thixphoto:Foliage</c>, <c>thixphoto:Glow</c> (ThixPhoto's own tools)</item>
-/// <item><c>thixphoto:Flag</c>, <c>thixphoto:Rotation</c>, <c>thixphoto:FlipHorizontal</c>, <c>thixphoto:Angle</c>, <c>thixphoto:CropLeft|Top|Right|Bottom</c></item>
+/// <item><c>thixphoto:Flag</c>, <c>thixphoto:RejectedAt</c> (the moment of the rejection, ISO 8601 UTC – only while rejected), <c>thixphoto:Rotation</c>, <c>thixphoto:FlipHorizontal</c>, <c>thixphoto:Angle</c>, <c>thixphoto:CropLeft|Top|Right|Bottom</c></item>
 /// <item>of a video only: <c>thixphoto:TrimStart</c>, <c>thixphoto:TrimEnd</c>, <c>thixphoto:PosterTime</c> (decimal seconds) and <c>thixphoto:Mute</c>
 /// (docs/FORMAT.md "Videos") – owned by a video edit alone: a change of marks or development leaves them as they are</item>
 /// <item><c>mwg-rs:Regions</c>: the face regions (MWG, as Lightroom, digiKam and MatPhoto write them) with <c>mwg-rs:Name</c> and ThixPhoto's
@@ -231,8 +231,32 @@ public static class XmpSidecar
             Creator = Array(descriptions, Dc + "creator").FirstOrDefault() ?? "",
             Copyright = Array(descriptions, Dc + "rights").FirstOrDefault() ?? "",
             Faces = ReadFaces(descriptions),
+
+            // the moment of the rejection counts only while the photo is rejected (another program may have taken the flag away and left it)
+            RejectedAt = flag == PhotoFlag.Reject ? ParseMoment(Simple(descriptions, Thix + "RejectedAt")) : null,
         };
     }
+
+    /// <summary>
+    /// <c>thixphoto:RejectedAt</c>: ISO 8601 with its offset (<c>2026-12-09T10:15:00Z</c>), in UTC and whole seconds; anything else – also a time without an
+    /// offset – is none, never an exception.
+    /// </summary>
+    public static DateTimeOffset? ParseMoment(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || text.Length > 40)
+        {
+            return null;
+        }
+
+        var trimmed = text.Trim();
+        var hasOffset = trimmed.EndsWith('Z') || trimmed.EndsWith('z') || (trimmed.Length > 6 && trimmed[^6] is '+' or '-' && trimmed[^3] == ':');
+        return hasOffset && DateTimeOffset.TryParse(trimmed, CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal, out var moment)
+            ? PhotoMarks.WholeSeconds(moment)
+            : null;
+    }
+
+    /// <summary>A moment as <c>thixphoto:RejectedAt</c> is written: <c>2026-12-09T10:15:00Z</c>.</summary>
+    public static string FormatMoment(DateTimeOffset moment) => moment.ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture);
 
     public static DevelopSettings ReadDevelop(XDocument document)
     {
@@ -292,7 +316,7 @@ public static class XmpSidecar
         }
 
         var owned = new List<XName> { Xmp + "Rating", Xmp + "Label", Dc + "subject", Lr + "hierarchicalSubject", Dc + "title", Dc + "description", Dc + "creator",
-            Dc + "rights", Crs + "ConvertToGrayscale", Thix + "Flag", Thix + "Rotation", Thix + "FlipHorizontal" };
+            Dc + "rights", Crs + "ConvertToGrayscale", Thix + "Flag", Thix + "RejectedAt", Thix + "Rotation", Thix + "FlipHorizontal" };
         owned.AddRange(ToneProperties.Select(property => Crs + property.Name));
         owned.AddRange(OwnToneProperties.Select(property => Thix + property.Name));
         owned.AddRange(GeometryProperties.Select(property => Thix + property.Name));
@@ -326,6 +350,11 @@ public static class XmpSidecar
         if (marks.Flag != PhotoFlag.None)
         {
             target.SetAttributeValue(Thix + "Flag", marks.Flag == PhotoFlag.Pick ? "pick" : "reject");
+        }
+
+        if (marks.Flag == PhotoFlag.Reject && marks.RejectedAt is { } rejectedAt)
+        {
+            target.SetAttributeValue(Thix + "RejectedAt", FormatMoment(rejectedAt));
         }
 
         foreach (var (name, get, _, _, _) in ToneProperties)

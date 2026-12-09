@@ -1,4 +1,5 @@
 using System.Globalization;
+using ThixPhoto.Core.Files;
 using ThixPhoto.Core.Infrastructure;
 using ThixPhoto.Core.Models;
 using ThixPhoto.Core.Platform;
@@ -471,6 +472,8 @@ public static class LibraryService
     private static async Task WatchAsync(LibrarySession session, FirstScan firstScan)
     {
         var lastFullScan = DateTimeOffset.MinValue;
+        // the timer of rejected photos looks at the first round after the opening, then every RejectedTrashInterval
+        var lastRejectedPass = long.MinValue / 2;
         try
         {
             if (firstScan != FirstScan.None)
@@ -482,6 +485,11 @@ public static class LibraryService
             while (!session.Stopping.IsCancellationRequested)
             {
                 await Task.Delay(TimeSpan.FromSeconds(Math.Max(5, SettingsService.Get().WatchIntervalSeconds)), session.Stopping);
+                if (session.RejectedTrashDue || Environment.TickCount64 - lastRejectedPass > (long)RejectedTrashInterval.TotalMilliseconds)
+                {
+                    await TryTrashRejectedAsync();
+                }
+
                 if (AppClock.UtcNow - lastFullScan > FullScanInterval || _status.State == LibraryState.Offline || session.Store.ScanWanted is not null)
                 {
                     await TryScanAsync();
@@ -545,6 +553,113 @@ public static class LibraryService
                 // written down, and watching goes on: the next round scans again
                 Log.Error($"Watching {session.Library.Id}: a scan failed", ex);
             }
+        }
+
+        // the timer of "Abgelehnte nach … Tagen in den Papierkorb" (a folder library; MatPhoto's server does its own)
+        async Task TryTrashRejectedAsync()
+        {
+            lastRejectedPass = Environment.TickCount64;
+            session.RejectedTrashDue = false;
+            try
+            {
+                if (IsOpen(session) && _status.State != LibraryState.Offline)
+                {
+                    await TrashService.TrashOutdatedRejectedAsync(session, session.Stopping);
+                }
+            }
+            catch (BusinessException ex)
+            {
+                Log.Warning($"Watching {session.Library.Id}: rejected photos not trashed ({ex.Message})");
+            }
+            catch (Exception ex) when (IsOpen(session) && ex is not OperationCanceledException)
+            {
+                Log.Error($"Watching {session.Library.Id}: the trash of rejected photos failed", ex);
+            }
+        }
+    }
+
+    // ---- Abgelehnt -------------------------------------------------------------------------------------------------
+
+    /// <summary>How often the computer that has a folder library open looks for rejected photos whose time is up (and at once after the setting changed).</summary>
+    internal static readonly TimeSpan RejectedTrashInterval = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// "Abgelehnte nach … Tagen in den Papierkorb" of a library as the form shows it: of the open library as its source has it (MatPhoto's own, shown only); of a
+    /// folder library that is not open from its manifest when the folder can be reached; else null (a share that is not connected, MatPhoto not open).
+    /// </summary>
+    public static async Task<RejectedTrash?> RejectedTrashOfAsync(Guid libraryId, CancellationToken cancellationToken = default)
+    {
+        var locked = AccessPolicy.IsConfigurationLocked;
+        if (Session is { } session && session.Library.Id == libraryId)
+        {
+            try
+            {
+                var setting = await session.Source.ReadRejectedTrashAsync(cancellationToken);
+                return setting with { CanChange = setting.CanChange && !locked };
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or StorageException or InvalidOperationException)
+            {
+                return null;
+            }
+        }
+
+        if (Find(libraryId) is not { Kind: LibraryKind.Folder } library)
+        {
+            return null;
+        }
+
+        return await Task.Run(() =>
+        {
+            if (!Directory.Exists(library.FolderPath))
+            {
+                return null;
+            }
+
+            var manifest = LibraryFiles.ReadManifest(library.FolderPath);
+            return manifest is { FormatVersion: > LibraryLayout.FormatVersion }
+                ? new RejectedTrash(manifest.RejectedTrashDays, IsSetInMatPhoto: false, CanChange: false)
+                : new RejectedTrash(manifest?.RejectedTrashDays ?? 0, IsSetInMatPhoto: false, CanChange: !locked);
+        }, cancellationToken);
+    }
+
+    /// <summary>
+    /// Changes "Abgelehnte nach … Tagen in den Papierkorb" of a library (0 off, 7, 30, 90): in the manifest of a folder library – the open one, or one whose folder
+    /// can be reached –, so every computer trashes alike; the open library looks at once. MatPhoto's is set in MatPhoto.
+    /// </summary>
+    public static async Task SetRejectedTrashDaysAsync(Guid libraryId, int days, CancellationToken cancellationToken = default)
+    {
+        AccessPolicy.EnsureConfigurationEditable();
+        if (!RejectedTrash.Choices.Contains(days))
+        {
+            throw new BusinessException("Wähle aus: nie, nach 7, 30 oder 90 Tagen.", "RejectedTrashDays");
+        }
+
+        if (Session is { } session && session.Library.Id == libraryId)
+        {
+            session.EnsureWritable();
+            await session.Source.WriteRejectedTrashDaysAsync(days, cancellationToken);
+            session.RejectedTrashDue = true;
+            return;
+        }
+
+        var library = Find(libraryId) ?? throw new BusinessException("Diese Bibliothek gibt es nicht mehr.");
+        if (library.Kind == LibraryKind.MatPhoto)
+        {
+            throw new BusinessException("Das stellst du in MatPhoto ein (Verwaltung › Speicher › die Bibliothek).", "RejectedTrashDays");
+        }
+
+        if (library.Kind != LibraryKind.Folder || !Directory.Exists(library.FolderPath))
+        {
+            throw new BusinessException("Die Bibliothek ist gerade nicht erreichbar. Öffne sie, dann lässt sich das ändern.", "RejectedTrashDays");
+        }
+
+        try
+        {
+            await Task.Run(() => FolderSource.WriteRejectedTrashDays(library.FolderPath, library, days), cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new BusinessException("Die Bibliothek kann nur gelesen werden.", "RejectedTrashDays");
         }
     }
 

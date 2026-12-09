@@ -75,7 +75,7 @@ public sealed class WindowTests : IDisposable
         var window = await TestData.WindowAsync();
         window.ShowPhotos(PhotoScope.All);
         var grid = window.PhotosPage.Grid;
-        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        await TestData.UntilAsync(() => grid.Photos.Count == 16, "16 photos in the grid (the rejected one is no memory)");
 
         var photo = grid.Photos.First(each => each.FileName == "DSC_0822.JPG");
         grid.Select(photo.Id);
@@ -104,7 +104,7 @@ public sealed class WindowTests : IDisposable
         await _data.OpenSamplesAsync();
         var window = await TestData.WindowAsync();
         var grid = window.PhotosPage.Grid;
-        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        await TestData.UntilAsync(() => grid.Photos.Count == 16, "16 photos in the grid (the rejected one is no memory)");
         window.ShowPhotos(PhotoScope.Album, "2025/2025.09.20 Hochzeit Lena und Tom");
         await TestData.UntilAsync(() => grid.Photos.Count == 3, "the album");
         grid.SelectAll();
@@ -146,7 +146,7 @@ public sealed class WindowTests : IDisposable
         var folder = await _data.OpenSamplesAsync();
         var window = await TestData.WindowAsync();
         var grid = window.PhotosPage.Grid;
-        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        await TestData.UntilAsync(() => grid.Photos.Count == 16, "16 photos in the grid (the rejected one is no memory)");
         var photo = grid.Photos.First(each => each.FileName == "IMG_2041.JPG");
 
         window.ShowDevelop(photo.Id, grid.Photos);
@@ -179,7 +179,7 @@ public sealed class WindowTests : IDisposable
         AiService.Save(new Core.Models.AiSettings { IsEnabled = true, VisionModel = "gemma3" });
         var window = await TestData.WindowAsync();
         var grid = window.PhotosPage.Grid;
-        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        await TestData.UntilAsync(() => grid.Photos.Count == 16, "16 photos in the grid (the rejected one is no memory)");
         var photo = grid.Photos.First(each => each.FileName == "IMG_2047.JPG");
         var sidecarPath = Path.Combine(folder, photo.Path.Replace('/', Path.DirectorySeparatorChar));
         window.ShowDevelop(photo.Id, grid.Photos);
@@ -350,7 +350,7 @@ public sealed class WindowTests : IDisposable
         await TestData.UntilAsync(() => menu.ItemOf("album:" + Summer) is not null && menu.ItemOf("album:" + moved) is null, "the menu shows the tree again");
 
         // photos dropped on an album move there as before ("Alben" takes none)
-        var lake = CatalogService.Query(new PhotoQuery()).Items.Single(photo => photo.FileName == "IMG_2041.JPG");
+        var lake = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Single(photo => photo.FileName == "IMG_2041.JPG");
         var photos = new DataTransfer();
         photos.Add(DataTransferItem.Create(PhotoSidebar.PhotoIdsFormat, lake.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         Assert.Equal(DragDropEffects.None, menu.DropEffect(photos, null, ""));
@@ -563,7 +563,7 @@ public sealed class WindowTests : IDisposable
         await TestData.UntilAsync(() => window.CurrentPage is AboutPage about && Shows(about, "„2024.07.14 Sommer am See“ liegt jetzt in „2024“."), "the message on about");
 
         // every page the window shows has its place for it
-        var photo = CatalogService.Query(new PhotoQuery()).Items[0];
+        var photo = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items[0];
         var pages = new (string Name, Action Show)[]
         {
             ("Alle Fotos", () => window.ShowPhotos(PhotoScope.All)),
@@ -653,7 +653,7 @@ public sealed class WindowTests : IDisposable
     public async Task A_year_folder_with_photos_of_its_own_is_no_album_to_edit_move_or_drag()
     {
         await _data.OpenSamplesAsync();
-        var christmasPhoto = CatalogService.Query(new PhotoQuery()).Items.Single(photo => photo.FileName == "DSC_0815.JPG");
+        var christmasPhoto = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Single(photo => photo.FileName == "DSC_0815.JPG");
         await AlbumService.MovePhotosAsync([christmasPhoto.Id], "2024");
         var window = await TestData.WindowAsync();
         window.ShowAlbums();
@@ -792,7 +792,7 @@ public sealed class WindowTests : IDisposable
         Core.Infrastructure.AiClient.HandlerFactory = () => ai;
         var window = await TestData.WindowAsync();
         var photos = window.PhotosPage;
-        await TestData.UntilAsync(() => photos.Grid.Photos.Count == 17, "17 photos in the grid");
+        await TestData.UntilAsync(() => photos.Grid.Photos.Count == 16, "16 photos in the grid (the rejected one is no memory)");
         Assert.False(photos.DescribeButton.IsVisible || photos.AiSearch.IsVisible); // the AI is off
 
         // Einstellungen › KI: Ollama needs no key; the check suggests the models of the service
@@ -823,7 +823,7 @@ public sealed class WindowTests : IDisposable
         await TestData.UntilAsync(() => grid.Photos.All(photo => CatalogService.Find(photo.Id)!.Marks.Caption.Length > 0), "the lake described");
 
         window.ShowPhotos(PhotoScope.All);
-        await TestData.UntilAsync(() => grid.Photos.Count == 17, "all photos");
+        await TestData.UntilAsync(() => grid.Photos.Count == 16, "all photos but the rejected one");
         Assert.True(photos.AiSearch.IsVisible);
         photos.AiSearch.IsChecked = true;
         photos.Toolbar.SearchBox.Text = "baden";
@@ -977,7 +977,7 @@ public sealed class WindowTests : IDisposable
         Assert.Equal(untouched, Sidecars(other));
 
         // the photo of the same id in the other library opens as it is and stays so
-        await TestData.UntilAsync(() => window.PhotosPage.Grid.Photos.Count == 17, "the other library in the grid");
+        await TestData.UntilAsync(() => window.PhotosPage.Grid.Photos.Count == 16, "the other library in the grid");
         var same = window.PhotosPage.Grid.Photos.Single(each => each.Id == photo.Id);
         window.ShowDevelop(same.Id, window.PhotosPage.Grid.Photos);
         await page.Showing;
@@ -1394,7 +1394,7 @@ public sealed class WindowTests : IDisposable
         await LibraryService.ScanAsync();
         var window = await TestData.WindowAsync();
         var grid = window.PhotosPage.Grid;
-        await TestData.UntilAsync(() => grid.Photos.Count == 18, "the square photo in the grid");
+        await TestData.UntilAsync(() => grid.Photos.Count == 17, "the square photo in the grid (16 samples: the rejected one is no memory)");
         var photo = grid.Photos.Single(each => each.FileName == "Quadrat.webp");
         window.ShowDevelop(photo.Id, grid.Photos);
         var page = window.DevelopPage;
@@ -1629,7 +1629,7 @@ public sealed class WindowTests : IDisposable
         await LibraryService.ScanAsync();
         var window = await TestData.WindowAsync();
         var grid = window.PhotosPage.Grid;
-        await TestData.UntilAsync(() => grid.Photos.Count == 18, "the square photo in the grid");
+        await TestData.UntilAsync(() => grid.Photos.Count == 17, "the square photo in the grid (16 samples: the rejected one is no memory)");
         var photo = grid.Photos.Single(each => each.FileName == "Quadrat.webp");
         Assert.Equal(0, photo.Width);
 
@@ -1817,7 +1817,7 @@ public sealed class WindowTests : IDisposable
         var window = await TestData.WindowAsync();
         window.ShowPhotos(PhotoScope.All);
         var grid = window.PhotosPage.Grid;
-        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        await TestData.UntilAsync(() => grid.Photos.Count == 16, "16 photos in the grid (the rejected one is no memory)");
         var photo = grid.Photos.First(each => each.FileName == "DSC_0822.JPG");
         grid.Select(photo.Id);
         await TestData.SettleAsync();
@@ -1969,7 +1969,7 @@ public sealed class WindowTests : IDisposable
         await LibraryService.ScanAsync();
         var window = await TestData.WindowAsync();
         var grid = window.PhotosPage.Grid;
-        await TestData.UntilAsync(() => grid.Photos.Count == 18, "the panorama in the grid");
+        await TestData.UntilAsync(() => grid.Photos.Count == 17, "the panorama in the grid (16 samples: the rejected one is no memory)");
         var photo = grid.Photos.Single(each => each.FileName == "Panorama.webp");
         window.ShowDevelop(photo.Id, grid.Photos);
         var page = window.DevelopPage;
@@ -2033,7 +2033,7 @@ public sealed class WindowTests : IDisposable
         window.ShowPhotos(PhotoScope.All);
         var photos = window.PhotosPage;
         var grid = photos.Grid;
-        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        await TestData.UntilAsync(() => grid.Photos.Count == 16, "16 photos in the grid (the rejected one is no memory)");
         PhotoRecord Photo(string fileName) => grid.Photos.First(each => each.FileName == fileName);
         var (warm, lake, grey) = (Photo("IMG_2060.JPG"), Photo("IMG_2047.JPG"), Photo("DSC_0830.JPG"));
         grid.Select(warm.Id);
@@ -2088,7 +2088,7 @@ public sealed class WindowTests : IDisposable
         window.ShowPhotos(PhotoScope.All);
         var photos = window.PhotosPage;
         var grid = photos.Grid;
-        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        await TestData.UntilAsync(() => grid.Photos.Count == 16, "16 photos in the grid (the rejected one is no memory)");
         PhotoRecord Photo(string fileName) => grid.Photos.First(each => each.FileName == fileName);
         var (warm, held, target) = (Photo("IMG_2060.JPG"), Photo("IMG_2047.JPG"), Photo("IMG_2041.JPG"));
         var before = DevelopService.Get(target.Id);
@@ -2421,7 +2421,7 @@ public sealed class WindowTests : IDisposable
     private static async Task<DevelopPage> OpenPhotoAsync(MainWindow window, string fileName)
     {
         var grid = window.PhotosPage.Grid;
-        await TestData.UntilAsync(() => grid.Photos.Count == 17, "17 photos in the grid");
+        await TestData.UntilAsync(() => grid.Photos.Count == 16, "16 photos in the grid (the rejected one is no memory)");
         var photo = grid.Photos.First(each => each.FileName == fileName);
         window.ShowDevelop(photo.Id, grid.Photos);
         var page = window.DevelopPage;

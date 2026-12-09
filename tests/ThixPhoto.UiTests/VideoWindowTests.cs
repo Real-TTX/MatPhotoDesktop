@@ -184,7 +184,7 @@ public sealed class VideoWindowTests : IDisposable
         Assert.Single(page.MessageButtons);
 
         // photos are not touched by it
-        Assert.Equal(17, window.PhotosPage.Grid.Photos.Count(item => item.Kind == MediaKind.Photo));
+        Assert.Equal(16, window.PhotosPage.Grid.Photos.Count(item => item.Kind == MediaKind.Photo)); // the rejected one is no memory
     }
 
     [AvaloniaFact]
@@ -335,7 +335,7 @@ public sealed class VideoWindowTests : IDisposable
             return real = new FfmpegVideoPlayer(() => Core.Video.VideoInput.FromFile(file), photo.VideoEdit, clock, () => new NullAudioOutput(clock, hasDevice: true));
         };
         var window = await TestData.WindowAsync();
-        await TestData.UntilAsync(() => window.PhotosPage.Grid.Photos.Count == 18, "17 photos and the video in the grid");
+        await TestData.UntilAsync(() => window.PhotosPage.Grid.Photos.Count == 17, "16 photos (the rejected one is no memory) and the video in the grid");
         var video = window.PhotosPage.Grid.Photos.Single(item => item.Kind == MediaKind.Video);
         Assert.NotNull(await ThumbnailService.GetThumbnailAsync(video));
         Assert.Equal(3000, CatalogService.Find(video.Id)!.DurationMs);
@@ -379,7 +379,7 @@ public sealed class VideoWindowTests : IDisposable
             return new FfmpegVideoPlayer(() => Core.Video.VideoInput.FromFile(file), photo.VideoEdit, clock, () => new NullAudioOutput(clock, hasDevice: true));
         };
         var window = await TestData.WindowAsync();
-        await TestData.UntilAsync(() => window.PhotosPage.Grid.Photos.Count == 18, "17 photos and the video in the grid");
+        await TestData.UntilAsync(() => window.PhotosPage.Grid.Photos.Count == 17, "16 photos (the rejected one is no memory) and the video in the grid");
         var video = window.PhotosPage.Grid.Photos.Single(item => item.Kind == MediaKind.Video);
         window.ShowDevelop(video.Id, window.PhotosPage.Grid.Photos);
         var page = await VideoPageAsync(window, video);
@@ -456,7 +456,7 @@ public sealed class VideoWindowTests : IDisposable
     private async Task<(MainWindow Window, PhotoRecord Video)> OpenAsync(string? failure = null, VideoFacts? facts = null, bool noAudioDevice = false)
     {
         await _data.OpenSamplesAsync(withVideo: true);
-        var video = CatalogService.Query(new PhotoQuery()).Items.Single(item => item.Kind == MediaKind.Video);
+        var video = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Single(item => item.Kind == MediaKind.Video);
         LibraryService.RequireSession().Store.SetVideoFacts(video.Id, facts ?? Facts, video.Size, video.Modified);
         VideoService.AvailableForTests = true;
         VideoService.PlayerFactory = (photo, _) =>
@@ -466,7 +466,7 @@ public sealed class VideoWindowTests : IDisposable
             return player;
         };
         var window = await TestData.WindowAsync();
-        await TestData.UntilAsync(() => window.PhotosPage.Grid.Photos.Count == 18, "17 photos and the video in the grid");
+        await TestData.UntilAsync(() => window.PhotosPage.Grid.Photos.Count == 17, "16 photos (the rejected one is no memory) and the video in the grid");
         await TestData.SettleAsync();
         return (window, CatalogService.Find(video.Id)!);
     }

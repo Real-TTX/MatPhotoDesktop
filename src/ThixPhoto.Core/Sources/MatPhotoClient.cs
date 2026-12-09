@@ -15,14 +15,20 @@ public sealed record MatPhotoDeviceStart(string DeviceCode, string UserCode, str
 
 public sealed record MatPhotoDeviceToken(string Token, string AccountName);
 
-public sealed record MatPhotoLibraryDto(string Id, string Name, int PhotoCount, bool CanWrite, string AlbumDateFormat);
+/// <summary>
+/// A library of MatPhoto (<c>GET libraries</c>). <paramref name="RejectedTrashDays"/>: "Abgelehnte nach … Tagen in den Papierkorb" of the library (0 off, 7, 30,
+/// 90) – MatPhoto trashes them itself; null from a MatPhoto older than it (off).
+/// </summary>
+public sealed record MatPhotoLibraryDto(string Id, string Name, int PhotoCount, bool CanWrite, string AlbumDateFormat, int? RejectedTrashDays = null);
 
 /// <summary>
 /// The marks of a photo in MatPhoto. <paramref name="Faces"/>: the face regions its sidecar names (MatPhoto 2026-12 and later; read only – MatPhoto keeps them
-/// when marks are sent, and a MatPhoto library is named in MatPhoto).
+/// when marks are sent, and a MatPhoto library is named in MatPhoto). <paramref name="RejectedAt"/>: when the photo was rejected (ISO 8601 UTC; null: not
+/// rejected, a reject without its moment, or a MatPhoto older than it) – read only: MatPhoto sets it when the flag becomes <c>reject</c>, ThixPhoto never sends it.
 /// </summary>
 public sealed record MatPhotoMarksDto(int Rating, string Flag, string Label, IReadOnlyList<string> Keywords, string Title, string Caption, string Creator, string Copyright,
-    IReadOnlyList<FaceRegion>? Faces = null)
+    IReadOnlyList<FaceRegion>? Faces = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? RejectedAt = null)
 {
     public PhotoMarks ToMarks() => new()
     {
@@ -35,6 +41,7 @@ public sealed record MatPhotoMarksDto(int Rating, string Flag, string Label, IRe
         Creator = Creator ?? "",
         Copyright = Copyright ?? "",
         Faces = Faces ?? [],
+        RejectedAt = Flag == "reject" ? Files.XmpSidecar.ParseMoment(RejectedAt) : null,
     };
 
     public static MatPhotoMarksDto Of(PhotoMarks marks) => new(marks.Rating, marks.Flag switch { PhotoFlag.Pick => "pick", PhotoFlag.Reject => "reject", _ => "none" },

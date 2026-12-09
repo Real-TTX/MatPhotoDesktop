@@ -41,6 +41,9 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     /// </summary>
     private bool? _videoApi;
 
+    /// <summary>"Abgelehnte nach … Tagen in den Papierkorb" of the library in MatPhoto (<c>GET libraries</c> at the opening; 0 off, also from an older MatPhoto).</summary>
+    private int _rejectedTrashDays;
+
     public Library Library { get; } = library;
 
     public string? Root => null;
@@ -62,6 +65,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         var remote = libraries.FirstOrDefault(item => item.Id == RemoteId)
             ?? throw new StorageException(StorageErrorKind.Unreachable, "Die Bibliothek gibt es in MatPhoto nicht mehr (oder sie ist nicht mehr freigegeben).");
         CanWrite = remote.CanWrite;
+        _rejectedTrashDays = remote.RejectedTrashDays is { } days && days > 0 ? days : 0;
 
         // what an earlier run left: half downloads, and the cache trimmed to its limit
         await Task.Run(() => TrimDownloads(_downloads, keep: null), cancellationToken);
@@ -574,6 +578,13 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         store.Delete(photos.Select(photo => photo.Path));
     }
 
+    /// <summary>MatPhoto's own setting of the library (<c>rejectedTrashDays</c> of <c>GET libraries</c> at the opening): its server trashes them, ThixPhoto never.</summary>
+    public Task<RejectedTrash> ReadRejectedTrashAsync(CancellationToken cancellationToken) =>
+        Task.FromResult(new RejectedTrash(_rejectedTrashDays, IsSetInMatPhoto: true, CanChange: false));
+
+    public Task WriteRejectedTrashDaysAsync(int days, CancellationToken cancellationToken) =>
+        throw new BusinessException("Das stellst du in MatPhoto ein (Verwaltung › Speicher › die Bibliothek).", "RejectedTrashDays");
+
     public async Task TrashAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken)
     {
         EnsureWritable();
@@ -622,7 +633,8 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
 
         // a MatPhoto that knows no sidecar answers the photo without its marks: they go the usual way, so nothing of the sidecar is lost
         if (sidecars.Count > 0 && XmpSidecar.Read(sourcePath) is { } wanted
-            && (!wanted.Marks.Equals(record.Photo.Marks) || !wanted.Develop.Equals(record.Develop)) && store.FindByPath(record.Photo.Path) is { } photo)
+            && (!(wanted.Marks with { RejectedAt = record.Photo.Marks.RejectedAt }).Equals(record.Photo.Marks) || !wanted.Develop.Equals(record.Develop))
+            && store.FindByPath(record.Photo.Path) is { } photo)
         {
             var written = await WriteMarksAsync([(photo, wanted.Marks, new DevelopEdit(record.Develop, wanted.Develop))], cancellationToken);
             store.UpdateMarks(written);
