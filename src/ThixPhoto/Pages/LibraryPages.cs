@@ -205,6 +205,8 @@ public sealed class LibraryForm : UserControl
     private readonly TabItem _generalTab = new() { Header = "Allgemein" };
     private readonly TabItem _connectionTab = new() { Header = "Verbindung" };
     private readonly TabItem _albumsTab = new() { Header = "Alben" };
+    private readonly TabItem _importTab = new() { Header = "Import" };
+    private readonly InboxRulesEditor _inboxRules = new();
     private readonly TextBox _name = new();
     private readonly ChoiceCards _kind = new("Art", [
         new CardChoice("folder", "hard-drive", "Ordner", "Ein Ordner auf diesem Computer oder einem Laufwerk."),
@@ -345,6 +347,8 @@ public sealed class LibraryForm : UserControl
         _tabs.Items.Add(_generalTab);
         _tabs.Items.Add(_connectionTab);
         _tabs.Items.Add(_albumsTab);
+        _importTab.Content = new ScrollViewer { Content = _inboxRules, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        _tabs.Items.Add(_importTab);
         _save.IsDefault = true;
         _save.Click += async (_, _) => await SaveAsync();
         _back.Click += (_, _) => Ui.MainOf(this)?.GoBack();
@@ -393,6 +397,39 @@ public sealed class LibraryForm : UserControl
 
     /// <summary>The read of the setting of the library shown (it may ask its folder or MatPhoto's answer of the opening).</summary>
     internal Task RejectedTrashLoaded { get; private set; } = Task.CompletedTask;
+
+    /// <summary>The tab "Import": the rules of the inbox of the library (the UI tests fill them).</summary>
+    internal InboxRulesEditor InboxRules => _inboxRules;
+
+    internal TabItem ImportTab => _importTab;
+
+    internal Task InboxRulesLoaded { get; private set; } = Task.CompletedTask;
+
+    /// <summary>
+    /// The rules of the inbox (MatPhoto's docs/INBOX-RULES.md) as the open library tells them: its <c>.thixphoto/inbox-rules.json</c>, MatPhoto's own; a library that
+    /// is not open shows a note (its rules are read through the library).
+    /// </summary>
+    private async Task LoadInboxRulesAsync(Guid id)
+    {
+        if (LibraryService.Current?.Id != id)
+        {
+            _inboxRules.Show(null, "Öffne die Bibliothek, um die Regeln ihres Eingangs zu sehen und zu ändern.");
+            return;
+        }
+
+        try
+        {
+            var set = await ImportService.RulesAsync();
+            if (_id == id)
+            {
+                _inboxRules.Show(set);
+            }
+        }
+        catch (Exception ex) when (ex is BusinessException or LibraryClosedException)
+        {
+            _inboxRules.Show(null, ex.Message);
+        }
+    }
 
     /// <summary>
     /// "Abgelehnte Fotos" as the library has it: a folder library in its manifest (shown when the folder can be reached), MatPhoto's own read only ("in MatPhoto
@@ -476,6 +513,8 @@ public sealed class LibraryForm : UserControl
         _rejectedTrashLoaded = null;
         _rejectedTrashField.IsVisible = false;
         RejectedTrashLoaded = library is null ? Task.CompletedTask : LoadRejectedTrashAsync(library.Id);
+        _importTab.IsVisible = library is not null;
+        InboxRulesLoaded = library is null ? Task.CompletedTask : LoadInboxRulesAsync(library.Id);
         _delete.IsVisible = library is not null;
         _save.IsEnabled = _delete.IsEnabled = !AccessPolicy.IsConfigurationLocked;
         if (AccessPolicy.IsConfigurationLocked)
@@ -604,6 +643,12 @@ public sealed class LibraryForm : UserControl
             {
                 await LibraryService.SetRejectedTrashDaysAsync(library.Id, rejectedDays);
                 _rejectedTrashLoaded = loaded with { Days = rejectedDays };
+            }
+
+            // the rules of the inbox live in the library too (its file, MatPhoto's own)
+            if (_importTab.IsVisible && _inboxRules.IsChanged && LibraryService.Current?.Id == library.Id)
+            {
+                await ImportService.SaveRulesAsync(_inboxRules.Rules);
             }
 
             if (_id is null || LibraryService.Current?.Id == library.Id)

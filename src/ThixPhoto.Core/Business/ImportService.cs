@@ -60,6 +60,7 @@ public static class ImportService
 
         var skipDuplicates = SettingsService.Get().ImportSkipsDuplicates;
         Thumbnails.Clear();
+        var rules = (await RulesOfAsync(session, cancellationToken)).Rules;
         return await Task.Run(async () =>
         {
             var files = Enumerate(sourceFolder).OrderBy(file => file.FullName, StringComparer.OrdinalIgnoreCase).ToList();
@@ -83,12 +84,79 @@ public static class ImportService
             return new ImportPlan
             {
                 SourceFolder = sourceFolder,
-                Groups = Suggest(grouped, AlbumService.List()),
+                Groups = ApplyRules(Suggest(grouped, AlbumService.List()), rules),
                 Duplicates = leftOut,
                 Unreadable = unreadable,
+                Rules = rules,
             };
         }, cancellationToken);
     }
+
+    /// <summary>
+    /// The rules of the inbox of the open library (<c>IPhotoSource.ReadInboxRulesAsync</c>); a library that cannot tell them now (a share away, MatPhoto
+    /// offline) has the default for this import.
+    /// </summary>
+    public static async Task<InboxRuleSet> RulesAsync(CancellationToken cancellationToken = default) => await RulesOfAsync(LibraryService.RequireSession(), cancellationToken);
+
+    private static async Task<InboxRuleSet> RulesOfAsync(LibrarySession session, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await session.Source.ReadInboxRulesAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or HttpRequestException)
+        {
+            return InboxRuleSet.Default(false);
+        }
+    }
+
+    /// <summary>Saves the rules of the inbox of the open library (null: back to the default) – only where the library may be changed and tells its rules.</summary>
+    public static async Task SaveRulesAsync(IReadOnlyList<InboxRule>? rules, CancellationToken cancellationToken = default)
+    {
+        var session = LibraryService.RequireSession();
+        session.EnsureWritable();
+        if (!(await session.Source.ReadInboxRulesAsync(cancellationToken)).CanChange)
+        {
+            throw new BusinessException("Die Regeln dieser Bibliothek kannst du hier nicht ändern (in MatPhoto: nur wer die Bibliothek bearbeiten darf, und ab der MatPhoto-Version mit den Regeln).");
+        }
+
+        if (rules is not null)
+        {
+            foreach (var (rule, index) in rules.Select((rule, index) => (rule, index)))
+            {
+                if (!rule.HasCondition)
+                {
+                    throw new BusinessException($"Regel {index + 1} braucht mindestens eine Bedingung.", "Rules");
+                }
+
+                if (rule.From is { } from && rule.To is { } to && from > to)
+                {
+                    throw new BusinessException($"Regel {index + 1}: Der letzte Tag liegt vor dem ersten.", "Rules");
+                }
+            }
+        }
+
+        await session.Source.WriteInboxRulesAsync(rules, cancellationToken);
+    }
+
+    /// <summary>
+    /// The rules of the inbox on the files of the suggestion: the first enabled rule that fits a file names it (<see cref="ImportItem.RuleIndex"/>, the file is in
+    /// "Aufräumen?") and a rule that rejects or discards gives it that fate. As MatPhoto's <c>ImportService.ApplyRules</c>.
+    /// </summary>
+    public static IReadOnlyList<ImportGroup> ApplyRules(IReadOnlyList<ImportGroup> groups, IReadOnlyList<InboxRule> rules) =>
+        [.. groups.Select(group => group with
+        {
+            Items = [.. group.Items.Select(item => InboxRules.Match(rules, item) is { } match
+                ? item with
+                {
+                    RuleIndex = match.Index,
+                    RuleReason = InboxRules.Reason(match.Rule),
+                    RuleAction = match.Rule.Then,
+                    RuleDismissed = false,
+                    Fate = match.Rule.Then switch { InboxRuleAction.Reject => ImportFate.Reject, InboxRuleAction.Discard => ImportFate.Discard, _ => item.Fate },
+                }
+                : item)],
+        })];
 
     /// <summary>
     /// The albums for the files (MatPhoto's suggestion). A folder a person made and named is one album, whatever the dates of its photos say (cameras with a
@@ -194,8 +262,9 @@ public static class ImportService
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
-        var chosen = plan.Groups.Where(group => group.SelectedCount > 0).ToList();
-        if (chosen.Count == 0)
+        var chosen = plan.Groups.Where(group => group.Items.Any(group.Imports)).ToList();
+        var discarding = plan.Groups.SelectMany(group => group.Items.Where(group.Discards)).ToList();
+        if (chosen.Count == 0 && discarding.Count == 0)
         {
             throw new BusinessException("Es ist nichts zum Importieren ausgewählt.");
         }
@@ -213,9 +282,11 @@ public static class ImportService
             await AlbumService.EnsureImportPlaceAsync(plan.Into, cancellationToken);
         }
 
-        var total = chosen.Sum(group => group.SelectedCount);
+        var total = chosen.Sum(group => group.Items.Count(group.Imports)) + discarding.Count;
         var done = 0;
         var imported = 0;
+        var rejected = 0;
+        var discarded = 0;
         var alreadyThere = 0;
         var failed = 0;
         var errors = new List<string>();
@@ -225,6 +296,30 @@ public static class ImportService
         var cancelled = true;
         try
         {
+            // discarded: not imported; moving, the file and its sidecars go into the trash of the system (the card is emptied as with an import)
+            foreach (var item in discarding)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                progress?.Report(new WorkProgress(done, total, item.FileName));
+                try
+                {
+                    if (move)
+                    {
+                        DiscardFile(item.SourcePath);
+                        left.Add(Path.GetDirectoryName(item.SourcePath)!);
+                    }
+
+                    discarded++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    failed++;
+                    errors.Add($"{item.FileName}: {ex.Message}");
+                }
+
+                done++;
+            }
+
             foreach (var group in chosen)
             {
                 string albumPath;
@@ -242,7 +337,8 @@ public static class ImportService
                 }
 
                 var importedHere = 0;
-                foreach (var item in group.Items.Where(item => item.IsSelected))
+                var rejectHere = new List<long>();
+                foreach (var item in group.Items.Where(group.Imports))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     progress?.Report(new WorkProgress(done, total, item.FileName));
@@ -275,6 +371,11 @@ public static class ImportService
                             {
                                 photoIds.Add(photo.Id);
                             }
+
+                            if (!file.AlreadyThere && group.FateOf(item) == ImportFate.Reject)
+                            {
+                                rejectHere.Add(photo.Id);
+                            }
                         }
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or HttpRequestException)
@@ -284,6 +385,20 @@ public static class ImportService
                     }
 
                     done++;
+                }
+
+                // the fate Ablehnen: in the album with the flag "Abgelehnt" and its moment (sidecar, journal, index – MatPhoto: its marks)
+                if (rejectHere.Count > 0)
+                {
+                    try
+                    {
+                        await CatalogService.SetFlagAsync(rejectHere, PhotoFlag.Reject, cancellationToken);
+                        rejected += rejectHere.Count;
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or HttpRequestException or BusinessException)
+                    {
+                        errors.Add($"Abgelehnt werden konnten {rejectHere.Count} Dateien nicht: {ex.Message}");
+                    }
                 }
 
                 if (importedHere > 0 || group.ExistingAlbumPath.Length == 0)
@@ -312,7 +427,7 @@ public static class ImportService
                     Source = plan.SourceFolder,
                     Moved = move,
                     Imported = imported,
-                    Skipped = plan.FileCount - plan.Unreadable.Count - imported - failed,
+                    Skipped = plan.FileCount - plan.Unreadable.Count - imported - failed - discarded,
                     Failed = failed + plan.Unreadable.Count,
                     Albums = [.. albums.Distinct(StringComparer.OrdinalIgnoreCase)],
                     Cancelled = cancelled,
@@ -330,8 +445,17 @@ public static class ImportService
         }
 
         errors.AddRange(plan.Unreadable.Select(item => $"{item.FileName}: {item.Error}"));
-        return new ImportResult(imported, plan.FileCount - plan.Unreadable.Count - imported - failed, failed + plan.Unreadable.Count,
-            [.. albums.Distinct(StringComparer.OrdinalIgnoreCase)], errors, describedLater, alreadyThere);
+        return new ImportResult(imported, plan.FileCount - plan.Unreadable.Count - imported - failed - discarded, failed + plan.Unreadable.Count,
+            [.. albums.Distinct(StringComparer.OrdinalIgnoreCase)], errors, describedLater, alreadyThere) { Rejected = rejected, Discarded = discarded };
+    }
+
+    /// <summary>A file discarded by a moving import: it and its sidecars (ours and Adobe's of its name, when no other file shares it) into the trash of the system.</summary>
+    private static void DiscardFile(string path)
+    {
+        foreach (var file in new[] { path, path + ".xmp", path + ".XMP" }.Distinct(StringComparer.OrdinalIgnoreCase).Where(File.Exists))
+        {
+            Platform.FileSystemActions.Delete(file, useTrash: true);
+        }
     }
 
     /// <summary>The imports of this computer into the open library, the newest first.</summary>
@@ -434,8 +558,11 @@ public static class ImportService
             : folderDate is { } day ? (item with { TakenDate = day.ToDateTime(new TimeOnly(12, 0)) }, ImportDateSource.Folder)
             : (item, ImportDateSource.FileTime);
         var place = metadata.Latitude is { } latitude && metadata.Longitude is { } longitude ? GeoPlaces.Nearest(latitude, longitude) : null;
+        var (width, height) = metadata.Orientation is >= 5 and <= 8 ? (metadata.Height, metadata.Width) : (metadata.Width, metadata.Height);
         return item with
         {
+            Width = width,
+            Height = height,
             DateSource = dateSource,
             ContentHash = hash,
             Latitude = metadata.Latitude,

@@ -20,6 +20,7 @@ Familienfotos/                              ← die Bibliothek (Ordner oder \\na
 │   └── …
 └── .thixphoto/                             ← Daten der Bibliothek (unter Windows versteckt)
     ├── library.json                        ← Kennung, Format, Name, Frist für Abgelehnte
+    ├── inbox-rules.json                    ← Regeln des Eingangs (fehlt: Bildschirmfotos vorschlagen)
     ├── collections/<id>.json               ← Sammlungen
     ├── journal/<gerät>.jsonl               ← was jeder Computer geändert hat
     ├── cache/<xx>/<schlüssel>.jpg          ← gemeinsame Vorschaubilder (abschaltbar)
@@ -218,6 +219,32 @@ Eine Bibliothek eines neueren Formats (`formatVersion` > 1) öffnet ein älteres
 Papierkorb (wie jedes gelöschte Foto, mit seiner Zeile `Trashed` im Journal) – vorher liest er die XMP-Datei, so dass ein Foto, das ein anderer
 Computer gerade wieder angenommen hat, bleibt. Jeder Computer liest die Zahl aus dieser Datei und tut dasselbe; ein älteres ThixPhoto lässt sie
 stehen. Eine Bibliothek in MatPhoto hat die Einstellung in MatPhoto (dort räumt der Server auf); ThixPhoto zeigt sie nur.
+
+## Regeln des Eingangs: `.thixphoto/inbox-rules.json`
+
+Was der Import von selbst vorschlägt, ablehnt oder verwirft (MatPhotos `docs/INBOX-RULES.md`, Stufe 3) – **dasselbe JSON** wie MatPhotos
+`GET/PUT libraries/{id}/inbox-rules`, so entscheiden jeder Computer, MatPhoto und das iPhone gleich (Bibliothek bearbeiten → Import):
+
+```json
+{
+  "version": 1,
+  "rules": [
+    { "name": "", "enabled": true, "when": { "kinds": ["screenshots"] }, "then": "suggest" },
+    { "name": "Kassenzettel", "enabled": true, "when": { "sources": ["WhatsApp"], "aspects": ["tall"] }, "then": "discard" }
+  ]
+}
+```
+
+- `when`: jede genannte Bedingung muss passen, eine Liste schon mit einem Eintrag. `kinds` (MatPhotos Arten: `videos`, `screenshots`, `selfies`,
+  `panoramas`, `live`, `animated`, `raw`, `nodate`, `noplace` – ThixPhoto erkennt beim Import keine Selfies, Live Photos und Animationen, diese
+  Einträge passen dort nie), `sources` (Wörter des Ordners, aus dem die Datei kommt, ohne Groß/Klein), `cameras` (Wörter des Kameramodells),
+  `aspects` (`square` 0,9 … 1/0,9, `portrait`, `landscape`, `tall` 1:2 und höher, `wide` 2:1 und breiter – wie angezeigt), `from`/`to` (Tag der
+  Aufnahme, `JJJJ-MM-TT`, einschließlich; nur die Zeit der Datei zählt nicht). Mindestens eine Bedingung.
+- `then`: `suggest` (in „Aufräumen?“ der Prüfung), `reject` (Schicksal *Ablehnen*: importiert mit `reject` und `thixphoto:RejectedAt`), `discard`
+  (Schicksal *Verwerfen*: nicht importiert; beim Verschieben in den Papierkorb des Systems).
+- Der Reihe nach, die erste eingeschaltete Regel, die passt, gewinnt. Höchstens 50 Regeln, 20 Einträge je Liste, 100 Zeichen je Text; unbekannte
+  Eigenschaften bleiben stehen. Fehlt die Datei (oder ist sie gerade nicht lesbar), gilt der Standard `[{ "when": { "kinds": ["screenshots"] }, "then":
+  "suggest" }]`; `"rules": []` heißt keine Regeln. Geschrieben wird atomar (eine Datei daneben, dann umbenannt).
 
 ## Sammlungen: `.thixphoto/collections/<id>.json`
 

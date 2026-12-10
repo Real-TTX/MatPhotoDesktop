@@ -839,6 +839,40 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         WriteRejectedTrashDays(RootOrThrow, Library, days);
     }, cancellationToken);
 
+    /// <summary>The rules of the inbox: <c>.thixphoto/inbox-rules.json</c> (FORMAT.md); none or a file that cannot be read now is the default.</summary>
+    public Task<InboxRuleSet> ReadInboxRulesAsync(CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        var file = Path.Combine(LibraryLayout.DataDirectory(RootOrThrow), InboxRules.FileName);
+        try
+        {
+            return File.Exists(file) && InboxRules.Parse(File.ReadAllText(file)).Rules is { } rules
+                ? new InboxRuleSet(rules, true, CanWrite)
+                : InboxRuleSet.Default(CanWrite);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return InboxRuleSet.Default(CanWrite);
+        }
+    }, cancellationToken);
+
+    /// <summary>Writes <c>.thixphoto/inbox-rules.json</c> atomically (null: the file goes, the default again).</summary>
+    public Task WriteInboxRulesAsync(IReadOnlyList<InboxRule>? rules, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        EnsureWritable();
+        var folder = LibraryLayout.DataDirectory(RootOrThrow);
+        var file = Path.Combine(folder, InboxRules.FileName);
+        if (rules is null)
+        {
+            File.Delete(file);
+            return;
+        }
+
+        Directory.CreateDirectory(folder);
+        var temporary = file + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
+        File.WriteAllText(temporary, InboxRules.ToJson(rules) + "\n", new System.Text.UTF8Encoding(false));
+        File.Move(temporary, file, overwrite: true);
+    }, cancellationToken);
+
     /// <summary>
     /// "Abgelehnte nach … Tagen in den Papierkorb" into the manifest of the library in <paramref name="root"/> (also of one that is not open), every other entry
     /// kept; a library without a manifest gets one.

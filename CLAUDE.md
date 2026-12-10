@@ -37,7 +37,10 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     library has found under another name and twice on a card once – only the library's photos of a card's sizes hashed, the hash kept in the
     index and forgotten by the scan when the file changed –, new albums inside an album, a group into an album, a place gone told at "Into",
     sidecar and file time carried, moving emptying the card (sidecars, Adobe's too, folders left with system leftovers) and keeping what
-    was not imported, the history; into MatPhoto the sidecar in the upload (an older MatPhoto: the marks put after it), `contentHash` saving
+    was not imported, the history; the rules of the inbox (`InboxRulesTests`: MatPhoto's JSON both ways and its fields, the first rule that fits,
+    the file of a folder library, the review's reasons and fates – rejected with its moment, discarded left on the card or into the system's trash with
+    its sidecar, a group discarded whole, a file of an album switched off –, a MatPhoto library's rules through `FakeMatPhoto` and its marks, an older
+    MatPhoto); into MatPhoto the sidecar in the upload (an older MatPhoto: the marks put after it), `contentHash` saving
     every download and MatPhoto's own duplicate answer leaving the card as it is), albums inside
     albums (`AlbumNestingTests`: a move with photos, sidecars and the albums inside, back to "Oberste Ebene", what is refused (also hidden
     folders and the trash that are there on disk, a year's name at the top – in a library without year folders too –, a folder the index still
@@ -141,7 +144,8 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     every page light/dark); `PeopleWindowTests`: the people of the sidecars as cards (named first, the most photos first), a person renamed into
     the XMP files, a face ticked and "Nicht diese Person", the grid with the person filter and back to the person, a name another person has joining
     them; `ExploreWindowTests`: Entdecken above Personen in the menu, the people row, the cards with their covers, a card opening the grid of its photos
-    and back, a library without photos; `RejectedWindowTests`: Abgelehnt right below Papierkorb with the rejected photo not dimmed and "Alle in den
+    and back, a library without photos; `InboxWindowTests`: the library form's tab "Import" (a rule added and filled, saved into `.thixphoto/inbox-rules.json`), the review with
+  "Aufräumen?" folded, "Was passiert" per album, a photo rejected, "Alle verwerfen", one taken back out and the run; `RejectedWindowTests`: Abgelehnt right below Papierkorb with the rejected photo not dimmed and "Alle in den
     Papierkorb" (asked first: cancelled nothing, confirmed both into the trash), X in the grid of all photos (the photo leaves it, the moment in the XMP
     file), the album with it dimmed and "Abgelehnte ausblenden" (remembered), U and X in the photo view, the library form changing the timer of a folder
     library in its manifest and showing MatPhoto's read only; the grids of all photos count 16 of the 17 samples (P1050101 is rejected);
@@ -172,7 +176,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   version 1.0.0, computer ANNA-PC (the samples with drawn people named in their sidecars and the sample video: `SamplePhotos.Write(withPeople: true,
   withVideo: true)`): `setup-*`,
   `main-{photos,album,favorites,develop,albums,album-form,explore,people,person,collections,collection-form,import,
-  import-review,libraries,library-form,library-connection,develop-looks,develop-compare,develop-crop,viewer,video,presets,presets-export,preset-form,export-preset-form,trash,rejected,settings-<tab>,about,folded}`
+  import-review,import-cleanup,libraries,library-form,library-connection,library-import,develop-looks,develop-compare,develop-crop,viewer,video,presets,presets-export,preset-form,export-preset-form,trash,rejected,settings-<tab>,about,folded}`
   (`main-video`: the sample video paused on its first frame, drawn by the engine without a sound device – skipped without the natives, so run the
   snapshots after `scripts/video-natives.sh`),
   `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`).
@@ -195,8 +199,16 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
 - **Abgelehnt** is the mark of a throwaway photo – step 1 of MatPhoto's concept `docs/INBOX-RULES.md` (approved 9.12.2026; MatPhoto, ThixPhoto and the
   iOS app together): `thixphoto:RejectedAt` (FORMAT.md), the rejected photos out of the memories (`PhotoQuery.LeavesOutRejected` – one rule for every
   view; work on the whole index asks `PhotoScope.Everything`, never `All`), the view Abgelehnt, "Alle in den Papierkorb", `rejectedTrashDays` (folder
-  library: the manifest and this computer's watch loop; MatPhoto: its server, shown only). Change it with MatPhoto. Open (later steps of the
-  concept): "Ablehnen"/"Aufräumen?" in the import review, the rules of the inbox, the image model.
+  library: the manifest and this computer's watch loop; MatPhoto: its server, shown only). Change it with MatPhoto. **Step 3** (10.12.2026): the
+  rules of the inbox – `Files/InboxRules` (a port of MatPhoto's: the JSON both ways with MatPhoto's errors and fields, `Match`, `Reason`; change both
+  together), `.thixphoto/inbox-rules.json` of a folder library, MatPhoto's `libraries/{id}/inbox-rules` (`IPhotoSource.ReadInboxRulesAsync`/
+  `WriteInboxRulesAsync`; an older MatPhoto: the default, not changeable), `ImportService.RulesAsync`/`SaveRulesAsync`/`ApplyRules` (at the analysis:
+  `ImportItem.RuleIndex/RuleReason/RuleAction`, the fate a rule gives), the fates of the review (`ImportGroup.Fate`, `ImportItem.Fate`, `RuleDismissed`;
+  `ImportGroup.Imports/Discards`): the run discards first (moving: `FileSystemActions.Delete(useTrash)` with its sidecars, copying: left on the card –
+  also of an album switched off) and rejects through `CatalogService.SetFlagAsync` after the copy (sidecar, journal, index; MatPhoto: its marks);
+  `ImportResult.Rejected/Discarded`. UI: "Was passiert" per album, a photo's menu (right click), the folded "Aufräumen?" with "Alle verwerfen/ablehnen/
+  behalten" (`ImportPage.SetFate`, `SetCleanupFates`), the library form's tab "Import" (`Controls/InboxRulesEditor`, the open library only). Open:
+  the image model (step 4).
 - **Face models:** not in the repository and not in the installer – `FaceModels` downloads YuNet and SFace (SHA-256 checked) into
   `<data>/models` when the recognition is switched on. For the real-model test take MatPhoto's (`node ../MatPhoto/scripts/models.js`) and set
   `THIXPHOTO_FACE_MODELS`.

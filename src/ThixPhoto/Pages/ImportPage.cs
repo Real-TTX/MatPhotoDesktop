@@ -41,6 +41,9 @@ public sealed class ImportPage : UserControl
     private ImportPlan? _plan;
     private CancellationTokenSource? _running;
     private CancellationTokenSource? _pictures;
+    private readonly ContentControl _cleanupHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly Dictionary<string, List<Action>> _tileRefresh = new(StringComparer.Ordinal);
+    private List<Task>? _cleanupLoads;
 
     public ImportPage()
     {
@@ -79,6 +82,56 @@ public sealed class ImportPage : UserControl
 
     /// <summary>The fields of each album of the review, in order (the UI tests change them).</summary>
     internal List<(CheckBox Include, TextBox Title, ComboBox Album, Panel Strip)> GroupFields { get; } = [];
+
+    /// <summary>"Was passiert" of each album of the review, in order.</summary>
+    internal List<ComboBox> GroupFates { get; } = [];
+
+    /// <summary>The group "Aufräumen?" while the review shows one.</summary>
+    internal Expander? Cleanup => _cleanupHost.Content as Expander;
+
+    /// <summary>
+    /// The fate of one file (MatPhoto's docs/INBOX-RULES.md): its own (null: as its group); <paramref name="dismissed"/> true takes it out of "Aufräumen?", false
+    /// puts it back, null leaves it. Every tile of the file, the summary and "Aufräumen?" follow.
+    /// </summary>
+    internal void SetFate(string sourcePath, ImportFate? fate, bool? dismissed = null)
+    {
+        for (var index = 0; index < _groups.Count; index++)
+        {
+            var group = _groups[index];
+            if (group.Items.Any(item => item.SourcePath == sourcePath))
+            {
+                _groups[index] = group with
+                {
+                    Items = [.. group.Items.Select(item => item.SourcePath != sourcePath ? item
+                        : item with { Fate = fate, RuleDismissed = dismissed is { } taken && item.RuleIndex is not null ? taken : item.RuleDismissed })],
+                };
+            }
+        }
+
+        if (_tileRefresh.TryGetValue(sourcePath, out var refreshers))
+        {
+            refreshers.ForEach(refresh => refresh());
+        }
+
+        ShowSummary();
+        if (dismissed is not null)
+        {
+            ShowCleanup();
+        }
+    }
+
+    /// <summary>"Alle verwerfen / ablehnen / behalten" of "Aufräumen?".</summary>
+    internal void SetCleanupFates(ImportFate? fate, bool keep)
+    {
+        foreach (var item in _groups.SelectMany(group => group.Items).Where(item => item.IsCleanup).ToList())
+        {
+            SetFate(item.SourcePath, keep ? null : fate, keep ? true : null);
+        }
+
+        ShowCleanup();
+    }
+
+    private ImportItem? Current(string sourcePath) => _groups.SelectMany(group => group.Items).FirstOrDefault(item => item.SourcePath == sourcePath);
 
     /// <summary>Shows a plan made elsewhere (the snapshots: a card shown as <c>E:\DCIM</c> on every machine).</summary>
     internal void ShowPlan(ImportPlan plan)
@@ -248,16 +301,26 @@ public sealed class ImportPage : UserControl
         var loads = new List<Task>();
         _mode.SelectedIndex = (int)SettingsService.Get().ImportMode;
         var places = AlbumService.MoveTargets().ToList();
+
+        // the albums of a review before are gone: their refreshers must not run when the places are set (a second plan with fewer albums)
+        _refreshGroups = null;
         _into.ItemsSource = places;
         _into.SelectedItem = places.FirstOrDefault(place => place.Path == _plan.Into) ?? places.FirstOrDefault();
         _into.IsEnabled = LibraryService.CanWrite;
         _groupsPanel.Children.Clear();
         GroupFields.Clear();
+        GroupFates.Clear();
+        _tileRefresh.Clear();
         _refreshGroups = null;
         for (var index = 0; index < _groups.Count; index++)
         {
             _groupsPanel.Children.Add(GroupCard(index, loads));
         }
+
+        // "Aufräumen?" (folded, above the duplicates): the files the rules of the inbox name
+        _cleanupLoads = loads;
+        ShowCleanup();
+        _groupsPanel.Children.Add(Loose(_cleanupHost));
 
         if (_plan.Duplicates.Count > 0)
         {
@@ -308,13 +371,16 @@ public sealed class ImportPage : UserControl
             return;
         }
 
-        var selected = _groups.Sum(group => group.SelectedCount);
-        var bytes = _groups.Sum(group => group.Items.Where(item => item.IsSelected).Sum(item => item.Size));
-        var albums = _groups.Count(group => group.SelectedCount > 0);
+        var selected = _groups.Sum(group => group.Items.Count(group.Imports));
+        var bytes = _groups.Sum(group => group.Items.Where(group.Imports).Sum(item => item.Size));
+        var albums = _groups.Count(group => group.Items.Any(group.Imports));
+        var rejected = _groups.Sum(group => group.Items.Count(item => group.Imports(item) && group.FateOf(item) == ImportFate.Reject));
+        var discarded = _groups.Sum(group => group.Items.Count(group.Discards));
+        var fates = (rejected > 0 ? $" Davon {Formats.Count(rejected)} abgelehnt." : "") + (discarded > 0 ? $" {Formats.Files(discarded)} verworfen." : "");
         var duplicates = _plan.DuplicateCount > 0 ? $" {Formats.Count(_plan.DuplicateCount)} davon hast du schon." : "";
         _summary.Text = $"{Formats.Files(_plan.FileCount)} in {_plan.SourceFolder}.{duplicates} {_groups.Count} {(_groups.Count == 1 ? "Album" : "Alben")} vorgeschlagen – "
-            + $"prüfe die Namen, schalte aus, was du nicht willst, oder lege eine Gruppe in ein vorhandenes Album. Ausgewählt: {Formats.Count(selected)} ({Formats.Bytes(bytes)}) in {albums} {(albums == 1 ? "Album" : "Alben")}.";
-        _import.IsEnabled = selected > 0 && LibraryService.CanWrite;
+            + $"prüfe die Namen, schalte aus, was du nicht willst, oder lege eine Gruppe in ein vorhandenes Album. Ausgewählt: {Formats.Count(selected)} ({Formats.Bytes(bytes)}) in {albums} {(albums == 1 ? "Album" : "Alben")}.{fates}";
+        _import.IsEnabled = (selected > 0 || discarded > 0) && LibraryService.CanWrite;
     }
 
     private string Into => (_into.SelectedItem as AlbumPlace)?.Path ?? "";
@@ -330,6 +396,9 @@ public sealed class ImportPage : UserControl
         var date = new CalendarDatePicker { Width = 170, SelectedDate = group.Date?.ToDateTime(TimeOnly.MinValue), Watermark = "Ohne Datum" };
         var title = new TextBox { Text = group.Title, Watermark = "Name des Albums, z. B. Urlaub in Lissabon", MinWidth = 260 };
         var album = new ComboBox { MinWidth = 300, MaxDropDownHeight = 360 };
+        var fate = new ComboBox { MinWidth = 300, ItemsSource = new[] { "Importieren", "Importieren, aber ablehnen", "Verwerfen (nicht importieren)" }, SelectedIndex = (int)group.Fate };
+        AutomationProperties.SetName(fate, $"Was passiert mit Album {index + 1}");
+        ToolTip.SetTip(fate, "Abgelehnte Fotos kommen ins Album, aber nicht in die Erinnerungen. Verworfene Dateien werden nicht importiert (beim Verschieben: in den Papierkorb). Rechtsklick auf ein Foto: ein eigenes Schicksal.");
         var target = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm };
         AutomationProperties.SetName(check, $"Album {index + 1} importieren");
         AutomationProperties.SetName(date, $"Datum von Album {index + 1}");
@@ -377,8 +446,16 @@ public sealed class ImportPage : UserControl
             }
 
             target.Text = $"{Formats.Files(current.Items.Count)} · {span}{(duplicates > 0 ? $" · {duplicates} hast du schon" : "")} · {where}";
-            date.IsEnabled = title.IsEnabled = check.IsChecked == true && current.ExistingAlbumPath.Length == 0;
-            album.IsEnabled = check.IsChecked == true;
+            date.IsEnabled = title.IsEnabled = check.IsChecked == true && current.ExistingAlbumPath.Length == 0 && current.Fate != ImportFate.Discard;
+            album.IsEnabled = check.IsChecked == true && current.Fate != ImportFate.Discard;
+            fate.IsEnabled = check.IsChecked == true;
+            foreach (var item in current.Items)
+            {
+                if (_tileRefresh.TryGetValue(item.SourcePath, out var refreshers))
+                {
+                    refreshers.ForEach(refresh => refresh());
+                }
+            }
             ShowSummary();
         }
 
@@ -392,6 +469,7 @@ public sealed class ImportPage : UserControl
             Change(current => current with { Items = [.. current.Items.Select(item => item with { IsSelected = check.IsChecked == true })] });
         date.SelectedDateChanged += (_, _) => Change(current => current with { Date = date.SelectedDate is { } value ? DateOnly.FromDateTime(value) : null });
         title.TextChanged += (_, _) => Change(current => current with { Title = (title.Text ?? "").Trim() });
+        fate.SelectionChanged += (_, _) => Change(current => current with { Fate = (ImportFate)Math.Max(0, fate.SelectedIndex) });
         album.SelectionChanged += (_, _) =>
         {
             var chosen = album.SelectedItem as string is { } path && path != NewAlbum ? path : "";
@@ -442,8 +520,9 @@ public sealed class ImportPage : UserControl
             },
         };
         place.Use(TextBlock.ForegroundProperty, placeNames.Count == 0 ? "Mat.TextFaint" : "Mat.TextMuted");
-        var strip = Strip(group.Items, loads);
+        var strip = Strip(group.Items, loads, decidable: true);
         GroupFields.Add((check, title, album, strip));
+        GroupFates.Add(fate);
 
         var fields = new StackPanel
         {
@@ -460,6 +539,7 @@ public sealed class ImportPage : UserControl
                         Labeled("Datum", date),
                         Labeled("Name", title),
                         Labeled("Wohin", album),
+                        Labeled("Was passiert", fate),
                     },
                 },
                 target,
@@ -493,12 +573,12 @@ public sealed class ImportPage : UserControl
     };
 
     /// <summary>The thumbnails of files: the first <see cref="StripShown"/>, the rest behind "+n".</summary>
-    private WrapPanel Strip(IReadOnlyList<ImportItem> items, List<Task>? loads)
+    private WrapPanel Strip(IReadOnlyList<ImportItem> items, List<Task>? loads, bool decidable = false)
     {
         var strip = new WrapPanel();
         for (var index = 0; index < items.Count; index++)
         {
-            var tile = Tile(items[index], loads, index < StripShown);
+            var tile = Tile(items[index], loads, index < StripShown, decidable);
             tile.IsVisible = index < StripShown;
             strip.Children.Add(tile);
         }
@@ -528,9 +608,12 @@ public sealed class ImportPage : UserControl
     }
 
     /// <summary>One file of the review: its thumbnail (a video or a file Skia cannot read: an icon), the name, date, camera and place on the tooltip.</summary>
-    private Control Tile(ImportItem item, List<Task>? loads, bool loadNow)
+    private Control Tile(ImportItem item, List<Task>? loads, bool loadNow, bool decidable = false)
     {
         var image = new Image { Stretch = Stretch.UniformToFill };
+        var rejectMark = new MatIcon { Icon = "x", Size = 24, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var discardMark = new MatIcon { Icon = "trash", Size = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var veil = new Border { Background = new SolidColorBrush(Color.FromArgb(110, 0, 0, 0)), IsVisible = false };
         var holder = new Border
         {
             Width = 72,
@@ -544,14 +627,58 @@ public sealed class ImportPage : UserControl
                 {
                     new MatIcon { Icon = item.Kind == MediaKind.Video ? "play" : "image", Size = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
                     image,
+                    veil,
+                    rejectMark,
+                    discardMark,
                 },
             },
         };
         holder.Use(Border.BackgroundProperty, "Mat.Surface2");
-        var tip = string.Join(" · ", new[] { item.FileName, item.TakenDate.ToString("g", Formats.German), item.SourceFolder, item.CameraModel, item.Place ?? item.Country }
+        var tip = string.Join(" · ", new[] { item.FileName, item.TakenDate.ToString("g", Formats.German), item.SourceFolder, item.CameraModel, item.Place ?? item.Country, item.RuleReason }
             .Where(part => !string.IsNullOrEmpty(part)));
         ToolTip.SetTip(holder, tip);
         AutomationProperties.SetName(holder, item.FileName);
+        rejectMark.IsVisible = discardMark.IsVisible = false;
+        if (decidable)
+        {
+            // the fate of this file: what it shows, a menu to change it (right click)
+            void Refresh()
+            {
+                var current = Current(item.SourcePath) ?? item;
+                var group = _groups.FirstOrDefault(g => g.Items.Any(i => i.SourcePath == item.SourcePath));
+                var shown = group is null ? current.Fate : group.Discards(current) ? ImportFate.Discard : group.Imports(current) ? group.FateOf(current) : null;
+                rejectMark.IsVisible = shown == ImportFate.Reject;
+                discardMark.IsVisible = shown == ImportFate.Discard;
+                veil.IsVisible = shown is ImportFate.Reject or ImportFate.Discard;
+                veil.Background = new SolidColorBrush(shown == ImportFate.Discard ? Color.FromArgb(130, 170, 25, 40) : Color.FromArgb(110, 0, 0, 0));
+                AutomationProperties.SetHelpText(holder, shown switch { ImportFate.Reject => "wird abgelehnt", ImportFate.Discard => "wird verworfen", _ => "" });
+            }
+
+            MenuItem Choice(string header, string icon, Action act)
+            {
+                var entry = new MenuItem { Header = header, Icon = new MatIcon { Icon = icon, Size = 14 } };
+                entry.Click += (_, _) => act();
+                return entry;
+            }
+
+            holder.ContextMenu = new ContextMenu
+            {
+                ItemsSource = new object[]
+                {
+                    Choice("Importieren", "check", () => SetFate(item.SourcePath, (Current(item.SourcePath) ?? item).RuleIndex is null ? ImportFate.Import : null, true)),
+                    Choice("Ablehnen (importiert, nicht in den Erinnerungen)", "x", () => SetFate(item.SourcePath, ImportFate.Reject)),
+                    Choice("Verwerfen (nicht importieren)", "trash", () => SetFate(item.SourcePath, ImportFate.Discard)),
+                    Choice("Wie das Album", "undo", () => SetFate(item.SourcePath, null, false)),
+                },
+            };
+            if (!_tileRefresh.TryGetValue(item.SourcePath, out var list))
+            {
+                _tileRefresh[item.SourcePath] = list = [];
+            }
+
+            list.Add(Refresh);
+            Refresh();
+        }
 
         var token = _pictures?.Token ?? CancellationToken.None;
         async Task LoadAsync()
@@ -578,6 +705,78 @@ public sealed class ImportPage : UserControl
         }
 
         return holder;
+    }
+
+    /// <summary>
+    /// "Aufräumen?" (MatPhoto's docs/INBOX-RULES.md), folded above the duplicates: the files a rule of the inbox names, by reason, with what the rule does;
+    /// "Alle verwerfen", "Alle ablehnen", "Alle behalten". Built again when a file is taken out or put back.
+    /// </summary>
+    private void ShowCleanup()
+    {
+        var files = _groups.SelectMany(group => group.Items).Where(item => item.IsCleanup).ToList();
+        if (files.Count == 0)
+        {
+            _cleanupHost.Content = null;
+            _cleanupHost.IsVisible = false;
+            return;
+        }
+
+        var wasOpen = Cleanup?.IsExpanded == true;
+        var body = new StackPanel { Spacing = 10 };
+        body.Children.Add(new TextBlock
+        {
+            Text = "Die Regeln des Eingangs schlagen diese Dateien vor. Verwirf oder lehne sie alle ab, oder behalte einzelne (Rechtsklick auf ein Foto).",
+            TextWrapping = TextWrapping.Wrap,
+            FontSize = MatTokens.Type.FsSm,
+        }.Themed("MatText.Muted"));
+        foreach (var reason in files.GroupBy(item => (item.RuleReason, item.RuleAction)))
+        {
+            var then = reason.Key.RuleAction switch { InboxRuleAction.Reject => "von der Regel abgelehnt", InboxRuleAction.Discard => "von der Regel verworfen", _ => "vorgeschlagen" };
+            body.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children =
+                {
+                    new TextBlock { Text = reason.Key.RuleReason, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center },
+                    new StatePill(then, reason.Key.RuleAction == InboxRuleAction.Discard ? "trash" : reason.Key.RuleAction == InboxRuleAction.Reject ? "x" : "sparkles", Tone.Muted),
+                    new TextBlock { Text = Formats.Files(reason.Count()), FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center }.Themed("MatText.Muted"),
+                },
+            });
+            body.Children.Add(Strip([.. reason], _cleanupLoads, decidable: true));
+        }
+
+        var discardAll = Ui.Button("trash", "Alle verwerfen", "MatButton.Danger");
+        var rejectAll = Ui.Button("x", "Alle ablehnen");
+        var keepAll = Ui.Button("check", "Alle behalten");
+        discardAll.Click += (_, _) => SetCleanupFates(ImportFate.Discard, keep: false);
+        rejectAll.Click += (_, _) => SetCleanupFates(ImportFate.Reject, keep: false);
+        keepAll.Click += (_, _) => SetCleanupFates(null, keep: true);
+        var actions = new WrapPanel { Children = { rejectAll, keepAll, discardAll } };
+        foreach (var button in actions.Children)
+        {
+            button.Margin = new Thickness(0, 0, 8, 0);
+        }
+
+        if (Ui.MainOf(this) is not null && LibraryService.Current is { } library)
+        {
+            var rules = Ui.Button("sliders", "Regeln des Eingangs …", "MatButton.Link");
+            rules.Click += (_, _) => Ui.MainOf(this)?.ShowLibraryForm(library.Id);
+            actions.Children.Add(rules);
+        }
+
+        body.Children.Add(actions);
+        var title = $"Aufräumen? · {Formats.Files(files.Count)}";
+        var expander = new Expander
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            IsExpanded = wasOpen,
+            Header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "sparkles", Size = 16 }, new TextBlock { Text = title, FontWeight = FontWeight.SemiBold } } },
+            Content = body,
+        };
+        AutomationProperties.SetName(expander, "Aufräumen?");
+        _cleanupHost.Content = expander;
+        _cleanupHost.IsVisible = true;
     }
 
     /// <summary>Files left out of the albums (the library has them, they could not be read), folded: each with why.</summary>
@@ -647,7 +846,9 @@ public sealed class ImportPage : UserControl
         _plan = null;
         _refreshGroups = null;
         _pictures?.Cancel();
-        var text = result.Imported == 1 ? "1 Datei importiert" : $"{Formats.Count(result.Imported)} Dateien importiert";
+        var text = (result.Imported == 1 ? "1 Datei importiert" : $"{Formats.Count(result.Imported)} Dateien importiert")
+            + (result.Rejected > 0 ? $" (davon {Formats.Count(result.Rejected)} abgelehnt)" : "")
+            + (result.Discarded > 0 ? $", {Formats.Files(result.Discarded)} verworfen" : "");
         var there = result.AlreadyThere > 0 ? $" {Formats.Files(result.AlreadyThere)} hatte die Bibliothek schon." : "";
         if (result.Failed > 0)
         {

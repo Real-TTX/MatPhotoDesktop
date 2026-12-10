@@ -130,6 +130,12 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
     /// <summary>False: a MatPhoto that knows no <c>sidecar</c> in an upload (it skips it as a second file) and writes every file again (no duplicate check).</summary>
     public bool KnowsUploadExtras { get; set; } = true;
 
+    /// <summary>The rules of the inbox of the library as MatPhoto keeps them (null: none of its own – the default is answered).</summary>
+    public IReadOnlyList<InboxRule>? InboxRules { get; set; }
+
+    /// <summary>False: an older MatPhoto without <c>libraries/{id}/inbox-rules</c> (a bare 404).</summary>
+    public bool KnowsInboxRules { get; set; } = true;
+
     /// <summary>The uploads as they came: file name, album path, <c>duplicates</c>, whether a sidecar came along.</summary>
     public List<(string FileName, string AlbumPath, string Duplicates, bool Sidecar)> Uploads { get; } = [];
 
@@ -379,6 +385,41 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         if (parts is ["libraries"])
         {
             return Ok(new[] { new MatPhotoLibraryDto(LibraryId, "Familie", _media.Count, CanWrite, "yyyy.MM.dd", RejectedTrashDays) });
+        }
+
+        if (parts[2..] is ["inbox-rules"])
+        {
+            if (!KnowsInboxRules)
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound);
+            }
+
+            if (request.Method == HttpMethod.Put)
+            {
+                if (!CanWrite)
+                {
+                    return new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = JsonContent.Create(new { message = "Du darfst die Regeln dieser Bibliothek nicht ändern.", field = (string?)null }, options: Json) };
+                }
+
+                using var rulesBody = JsonDocument.Parse(await request.Content!.ReadAsStringAsync(cancellationToken));
+                if (rulesBody.RootElement.GetProperty("rules").ValueKind == JsonValueKind.Null)
+                {
+                    InboxRules = null;
+                }
+                else
+                {
+                    var (rules, error, field) = Core.Files.InboxRules.Parse(rulesBody.RootElement);
+                    if (rules is null)
+                    {
+                        return new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = JsonContent.Create(new { message = error, field }, options: Json) };
+                    }
+
+                    InboxRules = rules;
+                }
+            }
+
+            using var answer = JsonDocument.Parse(Core.Files.InboxRules.ToJson(InboxRules ?? Core.Files.InboxRules.Default));
+            return Ok(new { version = 1, rules = answer.RootElement.GetProperty("rules").Clone(), custom = InboxRules is not null, canChange = CanWrite });
         }
 
         if (parts[2..] is ["media"] && request.Method == HttpMethod.Post && request.Content is MultipartFormDataContent upload)

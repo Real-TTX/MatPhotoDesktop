@@ -4,7 +4,9 @@ using Avalonia.Headless;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using MatDesktop;
+using SkiaSharp;
 using ThixPhoto.Core.Business;
+using ThixPhoto.Core.Files;
 using ThixPhoto.Core.Infrastructure;
 using ThixPhoto.Core.Models;
 using ThixPhoto.Pages;
@@ -40,6 +42,8 @@ internal static class Snapshot
     /// <summary>The folder of the card the import shows, on every machine.</summary>
     private const string CardShownAs = @"E:\DCIM";
 
+    private const string PhoneShownAs = @"D:\Handy";
+
     private static readonly string[] Themes = ["light", "dark"];
 
     private static readonly string[] SettingsTabs = [SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.AiTab, SettingsPage.PeopleTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab];
@@ -48,7 +52,7 @@ internal static class Snapshot
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-video", "main-albums", "main-album-form", "main-explore", "main-people", "main-person", "main-collections", "main-collection-form",
-        "main-import", "main-import-review", "main-libraries", "main-library-form", "main-library-connection", "main-presets", "main-presets-export", "main-preset-form",
+        "main-import", "main-import-review", "main-import-cleanup", "main-libraries", "main-library-form", "main-library-connection", "main-library-import", "main-presets", "main-presets-export", "main-preset-form",
         "main-export-preset-form", "main-trash", "main-rejected",
         .. SettingsTabs.Select(tab => $"main-settings-{tab}"),
         "main-about", "main-folded", "toast",
@@ -305,6 +309,49 @@ internal static class Snapshot
         return card;
     }
 
+    /// <summary>A phone's folder for "Aufräumen?": photos of the samples, a screenshot, two receipts WhatsApp sent (tall).</summary>
+    private static string CreatePhone()
+    {
+        var phone = Path.Combine(AppPaths.DataDirectory, "Handy");
+        if (Directory.Exists(phone))
+        {
+            Directory.Delete(phone, recursive: true);
+        }
+
+        Directory.CreateDirectory(Path.Combine(phone, "WhatsApp Images"));
+        var library = Path.Combine(AppPaths.DataDirectory, "Familienfotos");
+        foreach (var file in CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Select(photo => Path.Combine(library, photo.Path)).Order(StringComparer.Ordinal).Take(4))
+        {
+            var bytes = File.ReadAllBytes(file);
+            File.WriteAllBytes(Path.Combine(phone, Path.GetFileName(file)), [.. bytes, .. "3"u8.ToArray()]);
+        }
+
+        Paper(Path.Combine(phone, "Screenshot_20261112-091500.png"), 590, 1278, new SKColor(245, 245, 250), SKEncodedImageFormat.Png);
+        Paper(Path.Combine(phone, "WhatsApp Images", "IMG-20261112-WA0001.jpg"), 600, 1500, new SKColor(250, 248, 240), SKEncodedImageFormat.Jpeg);
+        Paper(Path.Combine(phone, "WhatsApp Images", "IMG-20261112-WA0002.jpg"), 620, 1500, new SKColor(246, 244, 236), SKEncodedImageFormat.Jpeg);
+        return phone;
+    }
+
+    /// <summary>A drawn screenshot or receipt: lines of text as bars.</summary>
+    private static void Paper(string path, int width, int height, SKColor colour, SKEncodedImageFormat format)
+    {
+        using var bitmap = new SKBitmap(width, height);
+        using (var canvas = new SKCanvas(bitmap))
+        {
+            canvas.Clear(colour);
+            using var bar = new SKPaint { Color = new SKColor(120, 120, 120) };
+            canvas.DrawRect(60, 40, width - 120, 40, new SKPaint { Color = format == SKEncodedImageFormat.Png ? new SKColor(184, 31, 138) : new SKColor(60, 60, 60) });
+            for (var y = 120; y < height - 120; y += 46)
+            {
+                canvas.DrawRect(60, y, 200 + (y * 7 % 300), 14, bar);
+                canvas.DrawRect(width - 130, y, 70, 14, bar);
+            }
+        }
+
+        using var data = bitmap.Encode(format, 90);
+        File.WriteAllBytes(path, data.ToArray());
+    }
+
     private static void RenderMainWindow(string folder, string theme, SnapshotReport report)
     {
         var settings = SettingsService.Get();
@@ -419,6 +466,23 @@ internal static class Snapshot
         Save(window, folder, $"main-import-review-{theme}.png", report);
         window.ImportPage.ShowSources();
 
+        // the rules of the inbox: "Aufräumen?" of a phone's folder – its screenshot suggested, the receipts WhatsApp sent discarded by a rule – and a photo rejected
+        Wait(ImportService.SaveRulesAsync([new InboxRule { Kinds = ["screenshots"] }, new InboxRule { Name = "Kassenzettel", Sources = ["WhatsApp"], Aspects = ["tall"], Then = InboxRuleAction.Discard }]));
+        var phone = Wait(ImportService.AnalyzeAsync(CreatePhone()));
+        window.ImportPage.ShowPlan(phone with { SourceFolder = PhoneShownAs });
+        Wait(window.ImportPage.PicturesLoaded);
+        window.ImportPage.SetFate(phone.Groups.SelectMany(group => group.Items).First(item => !item.IsCleanup).SourcePath, ImportFate.Reject);
+        if (window.ImportPage.Cleanup is { } cleanup)
+        {
+            cleanup.IsExpanded = true;
+            Settle(window, waitLonger: true);
+            cleanup.BringIntoView();
+        }
+
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-import-cleanup-{theme}.png", report);
+        window.ImportPage.ShowSources();
+
         window.ShowLibraries();
         Settle(window);
         Save(window, folder, $"main-libraries-{theme}.png", report);
@@ -428,6 +492,11 @@ internal static class Snapshot
         window.LibraryForm.Tabs.SelectedIndex = 1;
         Settle(window);
         Save(window, folder, $"main-library-connection-{theme}.png", report);
+        window.ShowLibraryForm(LibraryService.Current!.Id);
+        Wait(window.LibraryForm.InboxRulesLoaded);
+        window.LibraryForm.Tabs.SelectedItem = window.LibraryForm.ImportTab;
+        Settle(window);
+        Save(window, folder, $"main-library-import-{theme}.png", report);
 
         window.ShowPresets(PresetsPage.DevelopTab);
         Settle(window);

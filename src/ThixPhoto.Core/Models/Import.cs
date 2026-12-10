@@ -35,6 +35,18 @@ public enum ImportReason
     NoDate = 4,
 }
 
+/// <summary>What becomes of a group or a file of the review (MatPhoto's docs/INBOX-RULES.md): imported, imported but rejected, or not imported (discarded).</summary>
+public enum ImportFate
+{
+    Import = 0,
+
+    /// <summary>Imported into its album with the flag "Abgelehnt": out of the memories, the timer of the library counts.</summary>
+    Reject = 1,
+
+    /// <summary>Not imported; when the import moves, the file goes into the trash of the system.</summary>
+    Discard = 2,
+}
+
 /// <summary>A file the import found in the source (a memory card, a folder, a phone).</summary>
 public sealed record ImportItem
 {
@@ -88,6 +100,28 @@ public sealed record ImportItem
 
     /// <summary>Chosen for the import.</summary>
     public bool IsSelected { get; init; } = true;
+
+    /// <summary>The size as shown (the EXIF turn applied), 0 when unknown: the shapes of the rules of the inbox.</summary>
+    public int Width { get; init; }
+
+    public int Height { get; init; }
+
+    /// <summary>A fate of its own (null: as its group), given in the review or by a rule of the inbox.</summary>
+    public ImportFate? Fate { get; init; }
+
+    /// <summary>The rule of the inbox that fits it (its place in <see cref="ImportPlan.Rules"/>), or null: the file is in "Aufräumen?" unless <see cref="RuleDismissed"/>.</summary>
+    public int? RuleIndex { get; init; }
+
+    /// <summary>The words of that rule's reason ("Bildschirmfotos").</summary>
+    public string RuleReason { get; init; } = "";
+
+    public Files.InboxRuleAction? RuleAction { get; init; }
+
+    /// <summary>Taken back out of "Aufräumen?": imported as its group says.</summary>
+    public bool RuleDismissed { get; init; }
+
+    /// <summary>In "Aufräumen?".</summary>
+    public bool IsCleanup => RuleIndex is not null && !RuleDismissed;
 }
 
 /// <summary>One album the import suggests: files close in time and place, a folder a person named, the screenshots of a month or the files without a date.</summary>
@@ -110,6 +144,18 @@ public sealed record ImportGroup
     public string ExistingAlbumPath { get; init; } = "";
 
     public IReadOnlyList<ImportItem> Items { get; init; } = [];
+
+    /// <summary>What becomes of its files (a file may have a fate of its own); switched off: none of its files is selected.</summary>
+    public ImportFate Fate { get; init; }
+
+    /// <summary>What becomes of a file of this group: its own fate, else the group's.</summary>
+    public ImportFate FateOf(ImportItem item) => item.Fate ?? Fate;
+
+    /// <summary>A file discarded: one of its own, or a file chosen of a group discarded.</summary>
+    public bool Discards(ImportItem item) => item.Fate == ImportFate.Discard || (item.IsSelected && item.Fate is null && Fate == ImportFate.Discard);
+
+    /// <summary>A file that comes into the library (with the fate import or reject).</summary>
+    public bool Imports(ImportItem item) => item.IsSelected && FateOf(item) != ImportFate.Discard;
 
     public int SelectedCount => Items.Count(item => item.IsSelected);
 
@@ -146,6 +192,12 @@ public sealed record ImportPlan
     public int DuplicateCount => Duplicates.Count + Groups.Sum(group => group.Items.Count(item => item.IsDuplicate || item.TwinOf.Length > 0));
 
     public long SelectedBytes => Groups.Sum(group => group.Items.Where(item => item.IsSelected).Sum(item => item.Size));
+
+    /// <summary>The rules of the inbox the analysis applied (the library's, or the default).</summary>
+    public IReadOnlyList<Files.InboxRule> Rules { get; init; } = [];
+
+    /// <summary>The files of "Aufräumen?": a rule fits them and the person did not take them back out.</summary>
+    public IReadOnlyList<ImportItem> Cleanup => [.. Groups.SelectMany(group => group.Items).Where(item => item.IsCleanup)];
 }
 
 /// <summary>How far an import or an export is.</summary>
@@ -158,7 +210,14 @@ public sealed record WorkProgress(int Done, int Total, string Current)
 /// What an import did (<see cref="DescribedLater"/>: photos the AI describes now in the background; <see cref="AlreadyThere"/>: files the library turned out
 /// to have already while they were imported – MatPhoto keeps one copy of a file).
 /// </summary>
-public sealed record ImportResult(int Imported, int Skipped, int Failed, IReadOnlyList<string> Albums, IReadOnlyList<string> Errors, int DescribedLater = 0, int AlreadyThere = 0);
+public sealed record ImportResult(int Imported, int Skipped, int Failed, IReadOnlyList<string> Albums, IReadOnlyList<string> Errors, int DescribedLater = 0, int AlreadyThere = 0)
+{
+    /// <summary>Of <see cref="Imported"/>, the files imported rejected (the fate Ablehnen).</summary>
+    public int Rejected { get; init; }
+
+    /// <summary>Files not imported because they were discarded (moved: into the trash of the system).</summary>
+    public int Discarded { get; init; }
+}
 
 /// <summary>
 /// One import of this computer into a library (the history of the import page, kept in this computer's database): when, from where, what came in and where to.

@@ -585,6 +585,29 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     public Task WriteRejectedTrashDaysAsync(int days, CancellationToken cancellationToken) =>
         throw new BusinessException("Das stellst du in MatPhoto ein (Verwaltung › Speicher › die Bibliothek).", "RejectedTrashDays");
 
+    /// <summary>MatPhoto's rules of the library (<c>GET libraries/{id}/inbox-rules</c>); an older MatPhoto without them: the default, not changeable here.</summary>
+    public async Task<InboxRuleSet> ReadInboxRulesAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            var answer = await _client.GetInboxRulesAsync(RemoteId, cancellationToken);
+            var rules = InboxRules.Parse(answer).Rules ?? InboxRules.Default;
+            var custom = answer.TryGetProperty("custom", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.True;
+            var canChange = answer.TryGetProperty("canChange", out var w) && w.ValueKind == System.Text.Json.JsonValueKind.True;
+            return new InboxRuleSet(rules, custom, canChange && CanWrite);
+        }
+        catch (StorageException ex) when (ex.IsNotFound && !ex.IsAnswered)
+        {
+            return InboxRuleSet.Default(false);
+        }
+    }
+
+    public async Task WriteInboxRulesAsync(IReadOnlyList<InboxRule>? rules, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        await _client.PutInboxRulesAsync(RemoteId, InboxRules.ToBody(rules), cancellationToken);
+    }
+
     public async Task TrashAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken)
     {
         EnsureWritable();

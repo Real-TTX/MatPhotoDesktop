@@ -154,6 +154,15 @@ internal interface IPhotoSource : IDisposable
     /// <summary>Changes it (a folder library: in its manifest, every other entry kept); MatPhoto refuses (<see cref="BusinessException"/>: it is set there).</summary>
     Task WriteRejectedTrashDaysAsync(int days, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The rules of the inbox of the library (MatPhoto's docs/INBOX-RULES.md): a folder library's <c>.thixphoto/inbox-rules.json</c> (none, or one that cannot be read:
+    /// the default), MatPhoto's <c>GET libraries/{id}/inbox-rules</c> (an older MatPhoto without it: the default, not changeable).
+    /// </summary>
+    Task<InboxRuleSet> ReadInboxRulesAsync(CancellationToken cancellationToken);
+
+    /// <summary>Saves them (null: back to the default). A rule MatPhoto refuses is a <see cref="BusinessException"/> on its field.</summary>
+    Task WriteInboxRulesAsync(IReadOnlyList<InboxRule>? rules, CancellationToken cancellationToken);
+
     /// <summary>Moves an album with everything in it into the trash.</summary>
     Task TrashAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken);
 

@@ -29,6 +29,7 @@
     <!-- the fake AI service and the fake MatPhoto of the core tests -->
     <Compile Include="..\ThixPhoto.Tests\FakeAi.cs" Link="FakeAi.cs" />
     <Compile Include="..\ThixPhoto.Tests\FakeMatPhoto.cs" Link="FakeMatPhoto.cs" />
+    <Compile Include="..\ThixPhoto.Tests\InboxCard.cs" Link="InboxCard.cs" />
   </ItemGroup>
 
   <ItemGroup>

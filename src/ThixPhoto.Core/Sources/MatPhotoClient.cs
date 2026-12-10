@@ -553,6 +553,17 @@ internal sealed class MatPhotoClient : IDisposable
 
     // ---- Plumbing --------------------------------------------------------------------------------------------------
 
+    /// <summary>The rules of the inbox of a library: <c>{ "version", "rules", "custom", "canChange" }</c> (MatPhoto's docs/APP-API.md).</summary>
+    public Task<JsonElement> GetInboxRulesAsync(string library, CancellationToken cancellationToken) =>
+        SendAsync<JsonElement>(HttpMethod.Get, $"libraries/{Esc(library)}/inbox-rules", null, cancellationToken);
+
+    /// <summary>Saves them: <paramref name="body"/> is <c>{ "rules": [...] | null }</c>; a refusal is a <see cref="BusinessException"/> on its field.</summary>
+    public Task<JsonElement> PutInboxRulesAsync(string library, string body, CancellationToken cancellationToken)
+    {
+        using var document = JsonDocument.Parse(body);
+        return SendAsync<JsonElement>(HttpMethod.Put, $"libraries/{Esc(library)}/inbox-rules", document.RootElement.Clone(), cancellationToken);
+    }
+
     private async Task<T> SendAsync<T>(HttpMethod method, string path, object? body, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(method, path);
