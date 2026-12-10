@@ -4,7 +4,9 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 using MatDesktop;
+using ThixPhoto.Core.Business;
 using ThixPhoto.Core.Files;
+using ThixPhoto.Core.Models;
 
 namespace ThixPhoto.Controls;
 
@@ -18,6 +20,9 @@ public sealed class InboxRulesEditor : UserControl
     private readonly TextBlock _note = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _add = Ui.Button("plus", "Regel hinzufügen");
     private readonly Button _reset = Ui.Button("undo", "Zurück zum Standard");
+    private readonly ToggleSwitch _model = new() { OnContent = "", OffContent = "" };
+    private readonly TextBlock _modelText = new() { TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm };
+    private bool _loadingModel;
     private readonly List<RuleFields> _rules = [];
     private string _loaded = "";
     private bool _custom;
@@ -40,12 +45,31 @@ public sealed class InboxRulesEditor : UserControl
             _toDefault = true;
             Rebuild();
         };
+        AutomationProperties.SetName(_model, "Bildmodell auf diesem Computer");
+        _modelText.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+        _model.IsCheckedChanged += async (_, _) => await SwitchModelAsync();
+        ShowModel();
+        var model = Ui.Card(new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 10,
+                    Children = { _model, new TextBlock { Text = "Bildmodell auf diesem Computer", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center } },
+                },
+                _modelText,
+            },
+        }, new Thickness(16, 12));
         Content = new StackPanel
         {
             Spacing = 12,
             Children =
             {
                 _note,
+                model,
                 _cards,
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _add, _reset } },
             },
@@ -78,6 +102,48 @@ public sealed class InboxRulesEditor : UserControl
 
     /// <summary>Something was changed that the library does not have yet.</summary>
     public bool IsChanged => _canChange && (_toDefault ? _custom : InboxRules.ToJson(Rules!) != _loaded);
+
+    internal ToggleSwitch ModelSwitch => _model;
+
+    /// <summary>The switch of the image model (step 4): on this computer, downloaded at the first switch.</summary>
+    private void ShowModel()
+    {
+        _loadingModel = true;
+        _model.IsChecked = ImageModelService.IsEnabled;
+        _model.IsEnabled = !AccessPolicy.IsAiDisabled;
+        _modelText.Text = AccessPolicy.IsAiDisabled
+            ? "Die KI wurde von einem Administrator deaktiviert (Richtlinie DisableAi)."
+            : "Nur damit wirken „Ähnlich wie abgelehnte Fotos“ und „Inhalt“: Ein kleines Modell sieht sich die Fotos eines Imports an, kein Foto verlässt den Computer."
+              + (ImageModelService.ModelsThere ? "" : $" Beim ersten Einschalten lädt ThixPhoto es ({ThixPhoto.Core.Imaging.ImageModels.DownloadMegabytes} MB).");
+        _loadingModel = false;
+    }
+
+    private async Task SwitchModelAsync()
+    {
+        if (_loadingModel)
+        {
+            return;
+        }
+
+        var on = _model.IsChecked == true;
+        _model.IsEnabled = false;
+        var progress = new Progress<WorkProgress>(step => _modelText.Text = $"Lädt das Bildmodell … {step.Done / 1024} von {step.Total / 1024} MB");
+        try
+        {
+            await ImageModelService.SetEnabledAsync(on, progress);
+        }
+        catch (BusinessException exception)
+        {
+            _modelText.Text = exception.Message;
+            _loadingModel = true;
+            _model.IsChecked = false;
+            _loadingModel = false;
+            _model.IsEnabled = true;
+            return;
+        }
+
+        ShowModel();
+    }
 
     /// <summary>The cards of the rules (the UI tests fill them).</summary>
     internal IReadOnlyList<RuleFields> RuleCards => _rules;
@@ -133,6 +199,8 @@ public sealed class InboxRulesEditor : UserControl
         private readonly Dictionary<string, CheckBox> _aspects = InboxRules.Aspects.ToDictionary(aspect => aspect, aspect => new CheckBox { Content = InboxRules.AspectName(aspect), Margin = new Thickness(0, 0, 14, 4) });
         private readonly CalendarDatePicker _from = new() { Width = 170, Watermark = "Aufgenommen ab" };
         private readonly CalendarDatePicker _to = new() { Width = 170, Watermark = "Aufgenommen bis" };
+        private readonly ComboBox _similar = new() { MinWidth = 260, ItemsSource = new[] { "Nein", "Locker (ungefähr ähnlich)", "Normal", "Streng (fast gleich)" } };
+        private readonly TextBox _contents = new() { Watermark = "Zähler, Heizung, Typenschild", MinWidth = 260 };
         private readonly ComboBox _then = new() { MinWidth = 320, ItemsSource = new[] { InboxRuleAction.Suggest, InboxRuleAction.Reject, InboxRuleAction.Discard }.Select(InboxRules.ActionText).ToList() };
         private readonly CheckBox _enabled = new() { Content = "Regel an" };
 
@@ -155,6 +223,8 @@ public sealed class InboxRulesEditor : UserControl
             _from.SelectedDate = rule.From?.ToDateTime(TimeOnly.MinValue);
             _to.SelectedDate = rule.To?.ToDateTime(TimeOnly.MinValue);
             _then.SelectedIndex = (int)rule.Then;
+            _similar.SelectedIndex = rule.Similar is { } similar ? Array.IndexOf(InboxRules.SimilarKinds, similar) + 1 : 0;
+            _contents.Text = string.Join(", ", rule.Contents);
             _enabled.IsChecked = rule.Enabled;
         }
 
@@ -168,6 +238,10 @@ public sealed class InboxRulesEditor : UserControl
 
         public ComboBox Then => _then;
 
+        public ComboBox Similar => _similar;
+
+        public TextBox Contents => _contents;
+
         public InboxRule Read() => new()
         {
             Name = (_name.Text ?? "").Trim(),
@@ -179,6 +253,8 @@ public sealed class InboxRulesEditor : UserControl
             From = _from.SelectedDate is { } from ? DateOnly.FromDateTime(from) : null,
             To = _to.SelectedDate is { } to ? DateOnly.FromDateTime(to) : null,
             Then = (InboxRuleAction)Math.Max(0, _then.SelectedIndex),
+            Similar = _similar.SelectedIndex > 0 ? InboxRules.SimilarKinds[_similar.SelectedIndex - 1] : null,
+            Contents = Words(_contents.Text),
         };
 
         private static IReadOnlyList<string> Words(string? text) =>
@@ -186,7 +262,7 @@ public sealed class InboxRulesEditor : UserControl
 
         public Control Card(int index)
         {
-            Loose(_name, _sources, _cameras, _from, _to, _then, _enabled);
+            Loose(_name, _sources, _cameras, _from, _to, _then, _enabled, _similar, _contents);
             foreach (var box in _kinds.Values.Concat(_aspects.Values))
             {
                 Loose(box);
@@ -198,7 +274,9 @@ public sealed class InboxRulesEditor : UserControl
             AutomationProperties.SetName(_cameras, $"Kamera von Regel {number}");
             AutomationProperties.SetName(_then, $"Dann bei Regel {number}");
             var editable = _owner._canChange;
-            foreach (var control in new Control[] { _name, _sources, _cameras, _from, _to, _then, _enabled }.Concat(_kinds.Values).Concat(_aspects.Values))
+            AutomationProperties.SetName(_similar, $"Ähnlich wie abgelehnte Fotos bei Regel {number}");
+            AutomationProperties.SetName(_contents, $"Inhalt von Regel {number}");
+            foreach (var control in new Control[] { _name, _sources, _cameras, _from, _to, _then, _enabled, _similar, _contents }.Concat(_kinds.Values).Concat(_aspects.Values))
             {
                 control.IsEnabled = editable;
             }
@@ -256,6 +334,14 @@ public sealed class InboxRulesEditor : UserControl
                     },
                     Labeled("Seitenverhältnis", aspects),
                     new WrapPanel { Children = { Labeled("Aufgenommen ab", _from), Labeled("Aufgenommen bis", _to) } },
+                    new WrapPanel
+                    {
+                        Children =
+                        {
+                            Labeled("Ähnlich wie abgelehnte Fotos (Bildmodell)", _similar),
+                            Labeled("Inhalt (Bildmodell, Wörter mit Kommas)", _contents),
+                        },
+                    },
                     Part("DANN"),
                     _then,
                     _enabled,

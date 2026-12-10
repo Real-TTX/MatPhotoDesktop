@@ -1,3 +1,4 @@
+using SkiaSharp;
 using ThixPhoto.Core.Business;
 using ThixPhoto.Core.Files;
 using ThixPhoto.Core.Models;
@@ -24,6 +25,8 @@ public sealed class InboxRulesTests : IDisposable
 
     public void Dispose()
     {
+        ImageModelService.EmbedForTests = null;
+        ImageModelService.WordsForTests = null;
         FileSystemActions.ForTests = null;
         _data.Dispose();
     }
@@ -234,5 +237,97 @@ public sealed class InboxRulesTests : IDisposable
         });
         await LibraryService.OpenAsync(library.Id);
         await LibraryService.ScanAsync();
+    }
+
+    /// <summary>A stand-in for the image model: the mean colour of the picture around grey as its direction (a receipt and linen alike, blue and green not).</summary>
+    private static float[] Colour(byte[] picture)
+    {
+        using var bitmap = SKBitmap.Decode(picture);
+        double r = 0, g = 0, b = 0;
+        foreach (var pixel in bitmap.Pixels)
+        {
+            r += pixel.Red;
+            g += pixel.Green;
+            b += pixel.Blue;
+        }
+
+        var n = bitmap.Pixels.Length;
+        return Direction((float)(r / n - 128), (float)(g / n - 128), (float)(b / n - 128));
+    }
+
+    private static float[] Direction(float x, float y, float z)
+    {
+        var v = new float[512];
+        (v[0], v[1], v[2]) = (x, y, z);
+        var norm = MathF.Sqrt(x * x + y * y + z * z);
+        return [.. v.Select(value => value / norm)];
+    }
+
+    [Fact]
+    public void The_json_of_step_4_is_matphotos()
+    {
+        var rule = Assert.Single(InboxRules.Parse("""[{"when":{"similar":"strict","contents":["Zähler"]},"then":"discard"}]""").Rules!);
+        Assert.Equal(("strict", "Zähler", true), (rule.Similar, rule.Contents[0], rule.NeedsImageModel));
+        Assert.Contains("\"similar\": \"strict\"", InboxRules.ToJson([rule]));
+        Assert.Equal("rules[0].when.similar", InboxRules.Parse("""[{"when":{"similar":"often"},"then":"discard"}]""").Field);
+        Assert.Equal("fast wie abgelehnte Fotos · Zähler", InboxRules.Reason(rule));
+    }
+
+    [Fact]
+    public async Task The_image_model_discards_what_looks_like_a_rejected_photo_and_finds_words()
+    {
+        var library = Path.Combine(_data.Folder, "Bibliothek");
+        await TestData.OpenFolderAsync(library, "Familie");
+        ImageModelService.EmbedForTests = Colour;
+        ImageModelService.WordsForTests = word => word == "Kassenzettel" ? Direction(117, 117, 92) : Direction(-50, 0, 50);
+        SettingsService.Update(settings => settings with { ImageModelEnabled = true });
+
+        // a receipt imported and rejected: the example
+        var first = Path.Combine(_data.Folder, "Erster");
+        Directory.CreateDirectory(first);
+        File.Copy(Path.Combine(InboxCard.Write(Path.Combine(_data.Folder, "Vorlage")), "WhatsApp Images", "IMG-20250503-WA0001.jpg"), Path.Combine(first, "IMG-20250503-WA0001.jpg"));
+        await ImportService.RunAsync(await ImportService.AnalyzeAsync(first), move: false);
+        var receipt = TestData.Photo("IMG-20250503-WA0001.jpg");
+        await CatalogService.SetFlagAsync([receipt.Id], PhotoFlag.Reject);
+
+        // the rules: like the rejected photos → discard; the word "Kassenzettel" → reject
+        await ImportService.SaveRulesAsync([new InboxRule { Similar = "normal", Then = InboxRuleAction.Discard }]);
+        var plan = await ImportService.AnalyzeAsync(Card("Handy"));
+        var files = plan.Groups.SelectMany(group => group.Items).ToDictionary(item => item.FileName);
+        Assert.NotNull(files["IMG-20250503-WA0002.jpg"].Embedding);
+        Assert.Equal((ImportFate.Discard, "ähnlich wie abgelehnte Fotos"), (files["IMG-20250503-WA0002.jpg"].Fate, files["IMG-20250503-WA0002.jpg"].RuleReason));
+        Assert.Null(files["IMG_20250503_120000.jpg"].RuleIndex);
+
+        await ImportService.SaveRulesAsync([new InboxRule { Contents = ["Kassenzettel"], Then = InboxRuleAction.Reject }]);
+        files = (await ImportService.AnalyzeAsync(Card("Handy2"))).Groups.SelectMany(group => group.Items).ToDictionary(item => item.FileName);
+        Assert.Equal(ImportFate.Reject, files["IMG-20250503-WA0002.jpg"].Fate);
+        Assert.Null(files["IMG_20250503_121500.jpg"].RuleIndex);
+
+        // off on this computer: the rules of the image model fit nothing, the files are not looked at
+        SettingsService.Update(settings => settings with { ImageModelEnabled = false });
+        files = (await ImportService.AnalyzeAsync(Card("Handy3"))).Groups.SelectMany(group => group.Items).ToDictionary(item => item.FileName);
+        Assert.All(files.Values, item => Assert.Null(item.RuleIndex));
+        Assert.All(files.Values, item => Assert.Null(item.Embedding));
+    }
+
+    /// <summary>The real model (<c>THIXPHOTO_IMAGE_MODEL</c>=<folder with its four files>, MatPhoto's <c>src/MatPhoto/models</c>): two receipts alike, a German word.</summary>
+    [Fact]
+    public void The_real_model_sees_two_receipts_alike()
+    {
+        if (Environment.GetEnvironmentVariable("THIXPHOTO_IMAGE_MODEL") is not { Length: > 0 } folder)
+        {
+            return;
+        }
+
+        using var model = new ThixPhoto.Core.Imaging.ImageModel(folder);
+        Assert.True(model.IsAvailable);
+        var card = InboxCard.Write(Path.Combine(_data.Folder, "Echt"));
+        var one = model.Embed(File.ReadAllBytes(Path.Combine(card, "WhatsApp Images", "IMG-20250503-WA0001.jpg")));
+        var two = model.Embed(File.ReadAllBytes(Path.Combine(card, "WhatsApp Images", "IMG-20250503-WA0002.jpg")));
+        var blue = model.Embed(File.ReadAllBytes(Path.Combine(card, "IMG_20250503_120000.jpg")));
+        Assert.True(ThixPhoto.Core.Imaging.ImageModel.Cosine(one, two) > 0.93f);
+        Assert.True(ThixPhoto.Core.Imaging.ImageModel.Cosine(one, blue) < ThixPhoto.Core.Imaging.ImageModel.Cosine(one, two));
+        var word = model.EmbedText("Kassenzettel");
+        Assert.Equal(512, word.Length);
     }
 }

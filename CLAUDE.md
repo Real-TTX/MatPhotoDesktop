@@ -40,7 +40,8 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     was not imported, the history; the rules of the inbox (`InboxRulesTests`: MatPhoto's JSON both ways and its fields, the first rule that fits,
     the file of a folder library, the review's reasons and fates – rejected with its moment, discarded left on the card or into the system's trash with
     its sidecar, a group discarded whole, a file of an album switched off –, a MatPhoto library's rules through `FakeMatPhoto` and its marks, an older
-    MatPhoto); into MatPhoto the sidecar in the upload (an older MatPhoto: the marks put after it), `contentHash` saving
+    MatPhoto; step 4 with a stand-in model – the mean colour as the embedding –: a receipt rejected, the next one discarded by "ähnlich", a word, off on
+    this computer nothing; with `THIXPHOTO_IMAGE_MODEL` the real model); into MatPhoto the sidecar in the upload (an older MatPhoto: the marks put after it), `contentHash` saving
     every download and MatPhoto's own duplicate answer leaving the card as it is), albums inside
     albums (`AlbumNestingTests`: a move with photos, sidecars and the albums inside, back to "Oberste Ebene", what is refused (also hidden
     folders and the trash that are there on disk, a year's name at the top – in a library without year folders too –, a folder the index still
@@ -207,8 +208,13 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   `ImportGroup.Imports/Discards`): the run discards first (moving: `FileSystemActions.Delete(useTrash)` with its sidecars, copying: left on the card –
   also of an album switched off) and rejects through `CatalogService.SetFlagAsync` after the copy (sidecar, journal, index; MatPhoto: its marks);
   `ImportResult.Rejected/Discarded`. UI: "Was passiert" per album, a photo's menu (right click), the folded "Aufräumen?" with "Alle verwerfen/ablehnen/
-  behalten" (`ImportPage.SetFate`, `SetCleanupFates`), the library form's tab "Import" (`Controls/InboxRulesEditor`, the open library only). Open:
-  the image model (step 4).
+  behalten" (`ImportPage.SetFate`, `SetCleanupFates`), the library form's tab "Import" (`Controls/InboxRulesEditor`, the open library only). **Step 4** (10.12.2026): the image model –
+  `Imaging/ImageModel` (a port of MatPhoto's `Services/Images/ImageModel`: CLIP ViT-B/32 int8 + the multilingual text encoder; Skia for the picture;
+  change both together) and `ImageModels` (four files pinned to MatPhoto's commits, SHA-256, downloaded into `<data>/models` at the first switch;
+  `THIXPHOTO_IMAGE_MODEL` names another folder), `ImageModelService` (AppSettings.ImageModelEnabled – the switch above the rules in the library form,
+  tab Import –, `DisableAi`, embeddings kept per file and its time, `ContextFor`: the rejected photos of a folder library as examples, none of a
+  MatPhoto library), `InboxRule.Similar/Contents` and `InboxContext` (MatPhoto's thresholds and captions); the analysis embeds the photos of an import
+  when a rule asks for it (`ImportItem.Embedding`).
 - **Face models:** not in the repository and not in the installer – `FaceModels` downloads YuNet and SFace (SHA-256 checked) into
   `<data>/models` when the recognition is switched on. For the real-model test take MatPhoto's (`node ../MatPhoto/scripts/models.js`) and set
   `THIXPHOTO_FACE_MODELS`.

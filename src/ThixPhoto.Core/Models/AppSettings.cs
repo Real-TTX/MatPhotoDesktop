@@ -103,6 +103,9 @@ public sealed record AppSettings
     /// anyway).
     /// </summary>
     public bool FacesEnabled { get; init; }
+
+    /// <summary>The image model of the rules of the inbox (step 4 of MatPhoto's INBOX-RULES.md) works on this computer; off by default (its files: about 215 MB).</summary>
+    public bool ImageModelEnabled { get; init; }
 }
 
 /// <summary>The connection to MatCloud. The device token is stored protected (DPAPI / Keychain), not in here.</summary>

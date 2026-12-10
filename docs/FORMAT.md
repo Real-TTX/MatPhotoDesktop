@@ -240,6 +240,8 @@ Was der Import von selbst vorschlägt, ablehnt oder verwirft (MatPhotos `docs/IN
   Einträge passen dort nie), `sources` (Wörter des Ordners, aus dem die Datei kommt, ohne Groß/Klein), `cameras` (Wörter des Kameramodells),
   `aspects` (`square` 0,9 … 1/0,9, `portrait`, `landscape`, `tall` 1:2 und höher, `wide` 2:1 und breiter – wie angezeigt), `from`/`to` (Tag der
   Aufnahme, `JJJJ-MM-TT`, einschließlich; nur die Zeit der Datei zählt nicht). Mindestens eine Bedingung.
+- Step 4, the image model: `similar` (`loose`, `normal`, `strict`: alike the rejected photos) and `contents` (words of what the picture shows). They
+  fit only where the image model works (ThixPhoto: switched on on this computer; MatPhoto: switched on for the library) – else never.
 - `then`: `suggest` (in „Aufräumen?“ der Prüfung), `reject` (Schicksal *Ablehnen*: importiert mit `reject` und `thixphoto:RejectedAt`), `discard`
   (Schicksal *Verwerfen*: nicht importiert; beim Verschieben in den Papierkorb des Systems).
 - Der Reihe nach, die erste eingeschaltete Regel, die passt, gewinnt. Höchstens 50 Regeln, 20 Einträge je Liste, 100 Zeichen je Text; unbekannte

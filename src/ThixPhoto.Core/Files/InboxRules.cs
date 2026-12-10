@@ -46,7 +46,56 @@ public sealed record InboxRule
 
     public InboxRuleAction Then { get; init; }
 
-    public bool HasCondition => Kinds.Count > 0 || Sources.Count > 0 || Cameras.Count > 0 || Aspects.Count > 0 || From is not null || To is not null;
+    /// <summary>Step 4: alike the rejected photos (<c>loose</c>, <c>normal</c>, <c>strict</c>), or null.</summary>
+    public string? Similar { get; init; }
+
+    /// <summary>Step 4: words of what the picture shows ("Zähler", "Kassenzettel").</summary>
+    public IReadOnlyList<string> Contents { get; init; } = [];
+
+    /// <summary>The rule asks the image model (a file without an embedding fits none of it).</summary>
+    public bool NeedsImageModel => Similar is not null || Contents.Count > 0;
+
+    public bool HasCondition => Kinds.Count > 0 || Sources.Count > 0 || Cameras.Count > 0 || Aspects.Count > 0 || From is not null || To is not null || NeedsImageModel;
+}
+
+/// <summary>
+/// What the image model needs to decide a rule of step 4 – a port of MatPhoto's (the same thresholds and captions): the examples (rejected photos), the
+/// counter-examples and the words.
+/// </summary>
+public sealed class InboxContext(IReadOnlyList<float[]> examples, IReadOnlyList<float[]> counters, Func<string, float[]>? words)
+{
+    public static float Threshold(string strictness) => strictness switch { "strict" => 0.93f, "loose" => 0.86f, _ => 0.90f };
+
+    public static readonly string[] Neutral = ["ein Foto", "ein Foto von Menschen", "ein Foto einer Landschaft", "ein Foto eines Tieres", "ein Foto eines Gebäudes", "ein Foto von Essen"];
+
+    public IReadOnlyList<float[]> Examples { get; } = examples;
+
+    public bool IsSimilar(float[] embedding, string strictness)
+    {
+        if (Examples.Count == 0)
+        {
+            return false;
+        }
+
+        var best = Examples.Max(e => Imaging.ImageModel.Cosine(embedding, e));
+        var counter = counters.Count == 0 ? -1f : counters.Max(c => Imaging.ImageModel.Cosine(embedding, c));
+        return best >= Threshold(strictness) && best > counter;
+    }
+
+    public bool Shows(float[] embedding, IReadOnlyList<string> contents)
+    {
+        if (words is null)
+        {
+            return false;
+        }
+
+        var neutral = Neutral.Sum(n => Math.Exp(100 * Imaging.ImageModel.Cosine(embedding, words(n))));
+        return contents.Any(word =>
+        {
+            var score = Math.Exp(100 * Imaging.ImageModel.Cosine(embedding, words(word)));
+            return score / (score + neutral) >= 0.5;
+        });
+    }
 }
 
 /// <summary>The rules of a library as the open library tells them: its own (<see cref="Custom"/>) or the default, and whether this computer may change them.</summary>
@@ -74,6 +123,15 @@ public static class InboxRules
     public static readonly string[] Kinds = ["videos", "screenshots", "selfies", "panoramas", "live", "animated", "raw", "nodate", "noplace"];
 
     public static readonly string[] Aspects = ["square", "portrait", "landscape", "tall", "wide"];
+
+    public static readonly string[] SimilarKinds = ["loose", "normal", "strict"];
+
+    public static string SimilarName(string similar) => similar switch
+    {
+        "loose" => "ungefähr wie abgelehnte Fotos",
+        "strict" => "fast wie abgelehnte Fotos",
+        _ => "ähnlich wie abgelehnte Fotos",
+    };
 
     /// <summary>A library without rules of its own: screenshots into "Aufräumen?".</summary>
     public static IReadOnlyList<InboxRule> Default { get; } = [new InboxRule { Kinds = ["screenshots"], Then = InboxRuleAction.Suggest }];
@@ -125,11 +183,11 @@ public static class InboxRules
     };
 
     /// <summary>The first enabled rule that fits the file, with its place in the list, or null.</summary>
-    public static (int Index, InboxRule Rule)? Match(IReadOnlyList<InboxRule> rules, ImportItem item)
+    public static (int Index, InboxRule Rule)? Match(IReadOnlyList<InboxRule> rules, ImportItem item, InboxContext? context = null)
     {
         for (var i = 0; i < rules.Count; i++)
         {
-            if (rules[i].Enabled && rules[i].HasCondition && Fits(rules[i], item))
+            if (rules[i].Enabled && rules[i].HasCondition && Fits(rules[i], item, context))
             {
                 return (i, rules[i]);
             }
@@ -138,8 +196,23 @@ public static class InboxRules
         return null;
     }
 
-    public static bool Fits(InboxRule rule, ImportItem item)
+    public static bool Fits(InboxRule rule, ImportItem item, InboxContext? context = null)
     {
+        if (rule.NeedsImageModel && (context is null || item.Embedding is null))
+        {
+            return false;
+        }
+
+        if (rule.Similar is { } strictness && !context!.IsSimilar(item.Embedding!, strictness))
+        {
+            return false;
+        }
+
+        if (rule.Contents.Count > 0 && !context!.Shows(item.Embedding!, rule.Contents))
+        {
+            return false;
+        }
+
         if (rule.Kinds.Count > 0 && !rule.Kinds.Any(kind => IsKind(kind, item)))
         {
             return false;
@@ -238,6 +311,16 @@ public static class InboxRules
             parts.Add(string.Join(" / ", rule.Aspects.Select(AspectName)));
         }
 
+        if (rule.Similar is { } similar)
+        {
+            parts.Add(SimilarName(similar));
+        }
+
+        if (rule.Contents.Count > 0)
+        {
+            parts.Add(string.Join(" / ", rule.Contents));
+        }
+
         var german = CultureInfo.GetCultureInfo("de-DE");
         if (rule.From is { } from && rule.To is { } to)
         {
@@ -310,6 +393,12 @@ public static class InboxRules
             Strings(writer, "sources", rule.Sources);
             Strings(writer, "cameras", rule.Cameras);
             Strings(writer, "aspects", rule.Aspects);
+            Strings(writer, "contents", rule.Contents);
+            if (rule.Similar is { } similar)
+            {
+                writer.WriteString("similar", similar);
+            }
+
             if (rule.From is { } from)
             {
                 writer.WriteString("from", from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
@@ -413,7 +502,7 @@ public static class InboxRules
             var rule = new InboxRule { Name = name, Enabled = enabled, Then = then };
             if (element.TryGetProperty("when", out var when) && when.ValueKind == JsonValueKind.Object)
             {
-                foreach (var (key, allowed) in new (string, string[]?)[] { ("kinds", Kinds), ("sources", null), ("cameras", null), ("aspects", Aspects) })
+                foreach (var (key, allowed) in new (string, string[]?)[] { ("kinds", Kinds), ("sources", null), ("cameras", null), ("aspects", Aspects), ("contents", null) })
                 {
                     var (values, error) = ReadStrings(when, key, allowed);
                     if (error is not null)
@@ -426,8 +515,19 @@ public static class InboxRules
                         "kinds" => rule with { Kinds = values },
                         "sources" => rule with { Sources = values },
                         "cameras" => rule with { Cameras = values },
-                        _ => rule with { Aspects = values },
+                        "aspects" => rule with { Aspects = values },
+                        _ => rule with { Contents = values },
                     };
+                }
+
+                if (when.TryGetProperty("similar", out var similar) && similar.ValueKind != JsonValueKind.Null)
+                {
+                    if (similar.ValueKind != JsonValueKind.String || !SimilarKinds.Contains(similar.GetString()))
+                    {
+                        return (null, "Ähnlich: locker, normal oder streng.", field + ".when.similar");
+                    }
+
+                    rule = rule with { Similar = similar.GetString() };
                 }
 
                 foreach (var key in new[] { "from", "to" })

@@ -81,10 +81,26 @@ public static class ImportService
             // twice on the card comes in once, always; what the library has stays out unless the settings say to import it again
             var leftOut = readable.Where(item => item.TwinOf.Length > 0 || (skipDuplicates && item.IsDuplicate)).Select(item => item with { IsSelected = false }).ToList();
             var grouped = readable.Where(item => !(item.TwinOf.Length > 0 || (skipDuplicates && item.IsDuplicate))).ToList();
+            // step 4: the image model looks at the photos of the import when a rule asks for it (and it works on this computer)
+            InboxContext? context = null;
+            if (rules.Any(rule => rule.Enabled && rule.NeedsImageModel) && ImageModelService.IsEnabled && ImageModelService.ModelsThere)
+            {
+                context = ImageModelService.ContextFor(session);
+                for (var index = 0; index < grouped.Count; index++)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (grouped[index].Kind == MediaKind.Photo)
+                    {
+                        progress?.Report(new WorkProgress(index, grouped.Count, $"Bildmodell: {grouped[index].FileName}"));
+                        grouped[index] = grouped[index] with { Embedding = ImageModelService.EmbedFile(grouped[index].SourcePath) };
+                    }
+                }
+            }
+
             return new ImportPlan
             {
                 SourceFolder = sourceFolder,
-                Groups = ApplyRules(Suggest(grouped, AlbumService.List()), rules),
+                Groups = ApplyRules(Suggest(grouped, AlbumService.List()), rules, context),
                 Duplicates = leftOut,
                 Unreadable = unreadable,
                 Rules = rules,
@@ -143,10 +159,10 @@ public static class ImportService
     /// The rules of the inbox on the files of the suggestion: the first enabled rule that fits a file names it (<see cref="ImportItem.RuleIndex"/>, the file is in
     /// "Aufräumen?") and a rule that rejects or discards gives it that fate. As MatPhoto's <c>ImportService.ApplyRules</c>.
     /// </summary>
-    public static IReadOnlyList<ImportGroup> ApplyRules(IReadOnlyList<ImportGroup> groups, IReadOnlyList<InboxRule> rules) =>
+    public static IReadOnlyList<ImportGroup> ApplyRules(IReadOnlyList<ImportGroup> groups, IReadOnlyList<InboxRule> rules, InboxContext? context = null) =>
         [.. groups.Select(group => group with
         {
-            Items = [.. group.Items.Select(item => InboxRules.Match(rules, item) is { } match
+            Items = [.. group.Items.Select(item => InboxRules.Match(rules, item, context) is { } match
                 ? item with
                 {
                     RuleIndex = match.Index,

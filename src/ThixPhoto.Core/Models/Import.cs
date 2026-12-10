@@ -122,6 +122,9 @@ public sealed record ImportItem
 
     /// <summary>In "Aufräumen?".</summary>
     public bool IsCleanup => RuleIndex is not null && !RuleDismissed;
+
+    /// <summary>What the image model sees in the file (step 4), when a rule asks for it and the model works on this computer.</summary>
+    public float[]? Embedding { get; init; }
 }
 
 /// <summary>One album the import suggests: files close in time and place, a folder a person named, the screenshots of a month or the files without a date.</summary>

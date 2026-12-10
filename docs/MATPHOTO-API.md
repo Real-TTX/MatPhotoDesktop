@@ -276,6 +276,10 @@ Step 3 of MatPhoto's `docs/INBOX-RULES.md`: the rules of a library are the JSON 
 | `GET libraries/{lib}/inbox-rules` | `{ "version": 1, "rules": [...], "custom": false, "canChange": true }` – `custom` false: none of its own, the default answered; `canChange`: the account is Editor of the library or an administrator. An older MatPhoto: a bare 404. |
 | `PUT libraries/{lib}/inbox-rules` `{ "rules": [...] \| null }` | as `GET`; 400 with the field of the first error (`rules[2].when.kinds`), 403 for a Viewer |
 
+Step 4: a rule may have `similar` and `contents` (the image model); `GET` answers `imageModel { enabled, available, done, total }` of MatPhoto's server.
+ThixPhoto decides `contents` of a MatPhoto library with its own model (when switched on here); `similar` needs MatPhoto's examples and fits nothing in
+ThixPhoto's import of a MatPhoto library.
+
 **What ThixPhoto does:** its import (cards, folders) reads the rules of the open library – a MatPhoto library's through this API, an older MatPhoto
 or one offline: the default – and applies them itself; *Ablehnen* uploads the file and sets `flag: "reject"` through `PUT …/marks` (MatPhoto
 stamps `rejectedAt`), *Verwerfen* uploads nothing. The rules are edited in the library form (tab Import) and saved with `PUT`. MatPhoto's own
