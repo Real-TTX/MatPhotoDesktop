@@ -47,7 +47,14 @@ for rid in "$@"; do
   unpacked=$download/$rid
   rm -rf "$unpacked" "$pkg/runtimes/$rid"
   mkdir -p "$unpacked" "$pkg/runtimes/$rid/native" "$pkg/LICENSES"
-  unzip -q "$download/$zip" -d "$unpacked"
+  # unzip is not on every runner (GitHub's Windows image lost it in December 2026): 7-Zip, else PowerShell's Expand-Archive
+  if command -v unzip >/dev/null 2>&1; then
+    unzip -q "$download/$zip" -d "$unpacked"
+  elif command -v 7z >/dev/null 2>&1; then
+    7z x -y -bd "-o$unpacked" "$download/$zip" >/dev/null
+  else
+    powershell.exe -NoProfile -Command "Expand-Archive -Force -LiteralPath '$(cygpath -w "$download/$zip")' -DestinationPath '$(cygpath -w "$unpacked")'"
+  fi
   # NuGet drops symbolic links: every library goes in as a file under its soname.
   for lib in "$unpacked"/*.dll "$unpacked"/*.dylib; do
     [ -e "$lib" ] || continue

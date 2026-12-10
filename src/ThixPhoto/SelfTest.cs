@@ -242,7 +242,7 @@ internal static class SelfTest
             window.ShowFromTray();
             window.ShowPhotos(PhotoScope.All);
             await Settle(30);
-            Ensure(window.PhotosPage.Grid.Photos.Count == 18, $"the grid shows {window.PhotosPage.Grid.Photos.Count} photos and videos instead of 18");
+            Ensure(window.PhotosPage.Grid.Photos.Count == 17, $"the grid shows {window.PhotosPage.Grid.Photos.Count} photos and videos instead of 17 (18 without the rejected one)");
             var firstPhoto = window.PhotosPage.Grid.Photos.First(item => item.Kind == MediaKind.Photo);
             window.PhotosPage.Grid.Select(firstPhoto.Id);
             await Settle();

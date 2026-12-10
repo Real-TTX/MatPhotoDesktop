@@ -101,7 +101,7 @@ public sealed class RejectedTests : IDisposable
         Assert.Equal((PhotoFlag.Reject, (DateTimeOffset?)null), (TestData.Photo("P1050101.JPG").Marks.Flag, TestData.Photo("P1050101.JPG").Marks.RejectedAt));
     }
 
-    [Fact]
+    [MagickFact]
     public async Task Rejected_photos_leave_the_memories_and_stay_in_their_album_and_collection()
     {
         var folder = Path.Combine(_data.Folder, "Bibliothek");
