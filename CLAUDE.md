@@ -209,11 +209,12 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   also of an album switched off) and rejects through `CatalogService.SetFlagAsync` after the copy (sidecar, journal, index; MatPhoto: its marks);
   `ImportResult.Rejected/Discarded`. UI: "Was passiert" per album, a photo's menu (right click), the folded "Aufräumen?" with "Alle verwerfen/ablehnen/
   behalten" (`ImportPage.SetFate`, `SetCleanupFates`), the library form's tab "Import" (`Controls/InboxRulesEditor`, the open library only). **Step 4** (10.12.2026): the image model –
-  `Imaging/ImageModel` (a port of MatPhoto's `Services/Images/ImageModel`: CLIP ViT-B/32 int8 + the multilingual text encoder; Skia for the picture;
-  change both together) and `ImageModels` (four files pinned to MatPhoto's commits, SHA-256, downloaded into `<data>/models` at the first switch;
+  `Imaging/ImageModel` (a port of MatPhoto's `Services/Images/ImageModel`: Google's SigLIP 2 base patch16-224 – picture fp16, text q4f16, Gemma's
+  SentencePiece through Microsoft.ML.Tokenizers, 768 numbers, "Inhalt" by its own sigmoid ≥ 0.1 –; Skia for the picture; change both together) and
+  `ImageModels` (three files, 603 MB, pinned to MatPhoto's revision, SHA-256, downloaded into `<data>/models` at the first switch;
   `THIXPHOTO_IMAGE_MODEL` names another folder), `ImageModelService` (AppSettings.ImageModelEnabled – the switch above the rules in the library form,
   tab Import –, `DisableAi`, embeddings kept per file and its time, `ContextFor`: the rejected photos of a folder library as examples, none of a
-  MatPhoto library), `InboxRule.Similar/Contents` and `InboxContext` (MatPhoto's thresholds and captions); the analysis embeds the photos of an import
+  MatPhoto library), `InboxRule.Similar/Contents` and `InboxContext` (MatPhoto's thresholds 0.78/0.82/0.86 and its sigmoid); the analysis embeds the photos of an import
   when a rule asks for it (`ImportItem.Embedding`).
 - **Face models:** not in the repository and not in the installer – `FaceModels` downloads YuNet and SFace (SHA-256 checked) into
   `<data>/models` when the recognition is switched on. For the real-model test take MatPhoto's (`node ../MatPhoto/scripts/models.js`) and set

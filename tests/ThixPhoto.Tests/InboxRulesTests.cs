@@ -325,9 +325,10 @@ public sealed class InboxRulesTests : IDisposable
         var one = model.Embed(File.ReadAllBytes(Path.Combine(card, "WhatsApp Images", "IMG-20250503-WA0001.jpg")));
         var two = model.Embed(File.ReadAllBytes(Path.Combine(card, "WhatsApp Images", "IMG-20250503-WA0002.jpg")));
         var blue = model.Embed(File.ReadAllBytes(Path.Combine(card, "IMG_20250503_120000.jpg")));
-        Assert.True(ThixPhoto.Core.Imaging.ImageModel.Cosine(one, two) > 0.93f);
+        Assert.True(ThixPhoto.Core.Imaging.ImageModel.Cosine(one, two) > InboxContext.Threshold("strict"));
         Assert.True(ThixPhoto.Core.Imaging.ImageModel.Cosine(one, blue) < ThixPhoto.Core.Imaging.ImageModel.Cosine(one, two));
         var word = model.EmbedText("Kassenzettel");
-        Assert.Equal(512, word.Length);
+        Assert.Equal(ThixPhoto.Core.Imaging.ImageModel.Size, word.Length);
+        Assert.InRange(ThixPhoto.Core.Imaging.ImageModel.Probability(0.129f), 0.09, 0.11);
     }
 }

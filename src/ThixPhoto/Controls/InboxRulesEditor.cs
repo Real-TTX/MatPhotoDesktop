@@ -113,7 +113,7 @@ public sealed class InboxRulesEditor : UserControl
         _model.IsEnabled = !AccessPolicy.IsAiDisabled;
         _modelText.Text = AccessPolicy.IsAiDisabled
             ? "Die KI wurde von einem Administrator deaktiviert (Richtlinie DisableAi)."
-            : "Nur damit wirken „Ähnlich wie abgelehnte Fotos“ und „Inhalt“: Ein kleines Modell sieht sich die Fotos eines Imports an, kein Foto verlässt den Computer."
+            : "Nur damit wirken „Ähnlich wie abgelehnte Fotos“ und „Inhalt“: Ein Bildmodell (SigLIP 2 von Google) sieht sich die Fotos eines Imports an, kein Foto verlässt den Computer."
               + (ImageModelService.ModelsThere ? "" : $" Beim ersten Einschalten lädt ThixPhoto es ({ThixPhoto.Core.Imaging.ImageModels.DownloadMegabytes} MB).");
         _loadingModel = false;
     }

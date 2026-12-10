@@ -64,9 +64,11 @@ public sealed record InboxRule
 /// </summary>
 public sealed class InboxContext(IReadOnlyList<float[]> examples, IReadOnlyList<float[]> counters, Func<string, float[]>? words)
 {
-    public static float Threshold(string strictness) => strictness switch { "strict" => 0.93f, "loose" => 0.86f, _ => 0.90f };
+    /// <summary>SigLIP 2's thresholds of MatPhoto's docs/INBOX-MODEL-TEST.md: <c>strict</c> 0.86, <c>normal</c> 0.82, <c>loose</c> 0.78.</summary>
+    public static float Threshold(string strictness) => strictness switch { "strict" => 0.86f, "loose" => 0.78f, _ => 0.82f };
 
-    public static readonly string[] Neutral = ["ein Foto", "ein Foto von Menschen", "ein Foto einer Landschaft", "ein Foto eines Tieres", "ein Foto eines Gebäudes", "ein Foto von Essen"];
+    /// <summary>How likely SigLIP must find that a picture shows a word (its own sigmoid).</summary>
+    public const double MinProbability = 0.1;
 
     public IReadOnlyList<float[]> Examples { get; } = examples;
 
@@ -89,12 +91,7 @@ public sealed class InboxContext(IReadOnlyList<float[]> examples, IReadOnlyList<
             return false;
         }
 
-        var neutral = Neutral.Sum(n => Math.Exp(100 * Imaging.ImageModel.Cosine(embedding, words(n))));
-        return contents.Any(word =>
-        {
-            var score = Math.Exp(100 * Imaging.ImageModel.Cosine(embedding, words(word)));
-            return score / (score + neutral) >= 0.5;
-        });
+        return contents.Any(word => Imaging.ImageModel.Probability(Imaging.ImageModel.Cosine(embedding, words(word))) >= MinProbability);
     }
 }
 

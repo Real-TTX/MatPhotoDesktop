@@ -71,6 +71,8 @@
   <ItemGroup>
     <!-- FFmpeg.AutoGen binds the FFmpeg functions by reflection over its delegates: kept whole when the program is trimmed -->
     <TrimmerRootAssembly Include="FFmpeg.AutoGen" />
+    <!-- the tokenizer of the image model (Gemma's SentencePiece, read from its file): kept whole when the program is trimmed -->
+    <TrimmerRootAssembly Include="Microsoft.ML.Tokenizers" />
   </ItemGroup>
 
   <ItemGroup>

@@ -1,40 +1,55 @@
 using System.Collections.Concurrent;
-using System.Globalization;
-using System.Text;
-using System.Text.Json;
-using SkiaSharp;
 using Microsoft.ML.OnnxRuntime;
 using Microsoft.ML.OnnxRuntime.Tensors;
+using Microsoft.ML.Tokenizers;
+
+using SkiaSharp;
 
 namespace ThixPhoto.Core.Imaging;
 
 /// <summary>
-/// The image model of the inbox (MatPhoto's docs/INBOX-RULES.md, step 4) – a port of MatPhoto's <c>Services/Images/ImageModel</c> (change both together): CLIP
-/// ViT-B/32 int8 (OpenAI, MIT; ONNX of Xenova) for pictures, the multilingual text encoder of sentence-transformers clip-ViT-B-32-multilingual-v1
-/// (Apache-2.0) for words, in the same space of 512. CPU only, loaded at the first use; the files come with <see cref="ImageModels.DownloadAsync"/>.
+/// A PORT of MatPhoto's <c>Services/Images/ImageModel</c> (change both together; Skia instead of Magick for the picture). The image model of the inbox
+/// (MatPhoto's docs/INBOX-RULES.md, step 4: "ähnlich wie abgelehnte Fotos" and "Inhalt"): Google's SigLIP 2 base (patch 16, 224 px,
+/// Apache-2.0, the ONNX of onnx-community/siglip2-base-patch16-224-ONNX) makes 768 numbers of length 1 of a picture and of German or English words in the
+/// same space, and says itself how likely a picture shows a word (its sigmoid, <see cref="Probability"/>). Chosen by the test of docs/INBOX-MODEL-TEST.md
+/// (10.12.2026) over the first pair (CLIP ViT-B/32 + a multilingual text model), whose "Inhalt" fitted large parts of a library that held none of the word:
+/// the picture model in fp16 (the same embeddings as fp32, 0.3 s a photo on ve-docker-2), the text model in q4f16 (cosine 0.996 to fp32), Gemma's
+/// SentencePiece. CPU only (ONNX Runtime), loaded at the first use; without its files (<see cref="Files"/>) it is not available and nothing asks it. The text
+/// model (about 0.9 GB while it runs) is let go a minute after the last word; the words stay known.
 /// </summary>
 public sealed class ImageModel : IDisposable
 {
-    public const string VisionFile = "clip_vit_b32_vision_int8.onnx";
-    public const string TextFile = "clip_multilingual_text_quint8.onnx";
-    public const string DenseFile = "clip_multilingual_dense.safetensors";
-    public const string VocabFile = "clip_multilingual_vocab.txt";
+    /// <summary>The model and revision of an embedding (MatPhoto keeps it per photo).</summary>
+    public const string Name = "siglip2-b16-224@dedd1e35";
+
+    public const string VisionFile = "siglip2_b16_224_vision_fp16.onnx";
+    public const string TextFile = "siglip2_b16_224_text_q4f16.onnx";
+    public const string TokenizerFile = "siglip2_tokenizer.model";
 
     /// <summary>The files the model needs, in <see cref="Folder"/>.</summary>
-    public static readonly string[] Files = [VisionFile, TextFile, DenseFile, VocabFile];
+    public static readonly string[] Files = [VisionFile, TextFile, TokenizerFile];
 
     /// <summary>The length of an embedding.</summary>
-    public const int Size = 512;
+    public const int Size = 768;
 
-    private static readonly float[] Mean = [0.48145466f, 0.4578275f, 0.40821073f];
-    private static readonly float[] Std = [0.26862954f, 0.26130258f, 0.27577711f];
+    /// <summary>The side of the picture the model sees (squashed, not cut).</summary>
+    public const int Side = 224;
+
+    /// <summary>The tokens of the text model: SigLIP pools the last position, so every text is padded to this length.</summary>
+    public const int TextLength = 64;
+
+    /// <summary><c>exp(logit_scale)</c> and <c>logit_bias</c> of google/siglip2-base-patch16-224: the probability that a picture shows a word.</summary>
+    public const double LogitScale = 112.68;
+    public const double LogitBias = -16.772;
+
+    private static readonly TimeSpan TextIdle = TimeSpan.FromMinutes(1);
 
     private readonly Lock _gate = new();
     private readonly ConcurrentDictionary<string, float[]> _words = new(StringComparer.Ordinal);
     private InferenceSession? _vision;
     private InferenceSession? _text;
-    private float[]? _dense;
-    private WordPiece? _tokenizer;
+    private Tokenizer? _tokenizer;
+    private Timer? _letGo;
 
     public ImageModel(string folder)
     {
@@ -48,78 +63,115 @@ public sealed class ImageModel : IDisposable
     /// <summary>Every file of the model is there.</summary>
     public bool IsAvailable { get; }
 
-    /// <summary>The embedding of a picture (a JPEG, upright): its shortest side 224, the middle 224 × 224, CLIP's mean and deviation.</summary>
+    /// <summary>How likely a picture shows a word, from the cosine of their embeddings (SigLIP's sigmoid).</summary>
+    public static double Probability(float cosine) => 1 / (1 + Math.Exp(-(LogitScale * cosine + LogitBias)));
+
+    /// <summary>The embedding of a picture (a JPEG, upright: ThixPhoto's rendering of the photo): squashed to 224 × 224 (bilinear), values −1 … 1.</summary>
     public float[] Embed(byte[] picture)
     {
         using var decoded = SKBitmap.Decode(picture) ?? throw new ArgumentException("The picture cannot be decoded.", nameof(picture));
-        var scale = 224.0 / Math.Min(decoded.Width, decoded.Height);
-        var width = Math.Max(224, (int)Math.Round(decoded.Width * scale));
-        var height = Math.Max(224, (int)Math.Round(decoded.Height * scale));
-        using var resized = decoded.Resize(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul), SKFilterQuality.High)
-            ?? throw new ArgumentException("The picture cannot be scaled.", nameof(picture));
-        var left = (width - 224) / 2;
-        var top = (height - 224) / 2;
-        var tensor = new DenseTensor<float>([1, 3, 224, 224]);
-        for (var row = 0; row < 224; row++)
+        using var resized = decoded.Resize(new SKImageInfo(Side, Side, SKColorType.Rgba8888, SKAlphaType.Premul), SKFilterQuality.Medium)
+            ?? throw new ArgumentException("The picture cannot be resized.", nameof(picture));
+        var values = new float[3 * Side * Side];
+        for (var y = 0; y < Side; y++)
         {
-            for (var col = 0; col < 224; col++)
+            for (var x = 0; x < Side; x++)
             {
-                var pixel = resized.GetPixel(left + col, top + row);
-                tensor[0, 0, row, col] = (pixel.Red / 255f - Mean[0]) / Std[0];
-                tensor[0, 1, row, col] = (pixel.Green / 255f - Mean[1]) / Std[1];
-                tensor[0, 2, row, col] = (pixel.Blue / 255f - Mean[2]) / Std[2];
+                var pixel = resized.GetPixel(x, y);
+                var i = y * Side + x;
+                values[i] = (pixel.Red / 255f - 0.5f) / 0.5f;
+                values[Side * Side + i] = (pixel.Green / 255f - 0.5f) / 0.5f;
+                values[2 * Side * Side + i] = (pixel.Blue / 255f - 0.5f) / 0.5f;
             }
         }
 
-        var vision = Vision();
-        using var results = vision.Run([NamedOnnxValue.CreateFromTensor(vision.InputMetadata.Keys.First(), tensor)]);
-        var output = results.FirstOrDefault(r => r.Name == "image_embeds") ?? results.First();
-        return Normalize([.. output.AsEnumerable<float>()]);
+        return EmbedPixels(Vision(), values);
     }
 
-    /// <summary>The embedding of words (kept: a rule asks for the same words again and again).</summary>
-    public float[] EmbedText(string text) => _words.GetOrAdd(text.Trim(), EmbedTextNow);
+    /// <summary>Runs the picture model on CHW values (float32 or, as the fp16 file may want, float16).</summary>
+    public static float[] EmbedPixels(InferenceSession vision, float[] values)
+    {
+        var (name, meta) = vision.InputMetadata.First();
+        var shape = new[] { 1, 3, Side, Side };
+        NamedOnnxValue input = meta.ElementType == typeof(Float16)
+            ? NamedOnnxValue.CreateFromTensor(name, new DenseTensor<Float16>(values.Select(v => (Float16)v).ToArray(), shape))
+            : NamedOnnxValue.CreateFromTensor(name, new DenseTensor<float>(values, shape));
+        using var results = vision.Run([input]);
+        return Normalize(Pooled(results));
+    }
+
+    /// <summary>The embedding of words (kept: a rule asks for the same words again and again). Lower-cased, as the test asked them.</summary>
+    public float[] EmbedText(string text) => _words.GetOrAdd(text.Trim().ToLowerInvariant(), EmbedTextNow);
 
     private float[] EmbedTextNow(string text)
     {
-        var (session, dense, tokenizer) = Text();
-        var ids = tokenizer.Encode(text, 128);
-        var length = ids.Length;
-        var inputs = new List<NamedOnnxValue>
+        lock (_gate)
         {
-            NamedOnnxValue.CreateFromTensor("input_ids", new DenseTensor<long>(ids.Select(i => (long)i).ToArray(), [1, length])),
-            NamedOnnxValue.CreateFromTensor("attention_mask", new DenseTensor<long>(Enumerable.Repeat(1L, length).ToArray(), [1, length])),
-        };
-        using var results = session.Run(inputs);
-        var hidden = results.First().AsTensor<float>();
-        var pooled = new float[768];
-        for (var t = 0; t < length; t++)
+            _text ??= new InferenceSession(Path.Combine(Folder, TextFile), Options());
+            _tokenizer ??= Tokenizer(Path.Combine(Folder, TokenizerFile));
+            var ids = Ids(_tokenizer, text);
+            var (name, meta) = _text.InputMetadata.First(input => input.Key == "input_ids");
+            NamedOnnxValue input = meta.ElementType == typeof(int)
+                ? NamedOnnxValue.CreateFromTensor(name, new DenseTensor<int>(ids, [1, TextLength]))
+                : NamedOnnxValue.CreateFromTensor(name, new DenseTensor<long>(ids.Select(i => (long)i).ToArray(), [1, TextLength]));
+            using var results = _text.Run([input]);
+            var embedding = Normalize(Pooled(results));
+
+            // the text model is large: let go a minute after the last word
+            _letGo?.Dispose();
+            _letGo = new Timer(_ => LetGoOfText(), null, TextIdle, Timeout.InfiniteTimeSpan);
+            return embedding;
+        }
+    }
+
+    /// <summary>Gemma's SentencePiece, an end token, no start token.</summary>
+    public static Tokenizer Tokenizer(string file)
+    {
+        using var stream = File.OpenRead(file);
+        return LlamaTokenizer.Create(stream, addBeginOfSentence: false, addEndOfSentence: true);
+    }
+
+    /// <summary>The ids of a text, cut or padded with 0 to <see cref="TextLength"/> (a cut text keeps its end token).</summary>
+    public static int[] Ids(Tokenizer tokenizer, string text)
+    {
+        var ids = tokenizer.EncodeToIds(text).ToList();
+        if (ids.Count > TextLength)
         {
-            for (var d = 0; d < 768; d++)
-            {
-                pooled[d] += hidden[0, t, d] / length;
-            }
+            ids = [.. ids.Take(TextLength - 1), ids[^1]];
         }
 
-        var projected = new float[Size];
-        for (var o = 0; o < Size; o++)
+        var padded = new int[TextLength];
+        ids.CopyTo(padded);
+        return padded;
+    }
+
+    private void LetGoOfText()
+    {
+        lock (_gate)
         {
-            float sum = 0;
-            for (var d = 0; d < 768; d++)
-            {
-                sum += dense[o * 768 + d] * pooled[d];
-            }
-
-            projected[o] = sum;
+            _text?.Dispose();
+            _text = null;
+            _letGo?.Dispose();
+            _letGo = null;
         }
+    }
 
-        return Normalize(projected);
+    /// <summary><c>pooler_output</c> (or the first output), float32 or float16.</summary>
+    private static float[] Pooled(IDisposableReadOnlyCollection<DisposableNamedOnnxValue> results)
+    {
+        var output = results.FirstOrDefault(r => r.Name == "pooler_output") ?? results.First();
+        return output.Value is DenseTensor<Float16> half ? [.. half.Select(v => (float)v)] : [.. output.AsEnumerable<float>()];
     }
 
     public static float Cosine(float[] a, float[] b)
     {
+        if (a.Length != b.Length)
+        {
+            return 0;
+        }
+
         float sum = 0;
-        for (var i = 0; i < a.Length && i < b.Length; i++)
+        for (var i = 0; i < a.Length; i++)
         {
             sum += a[i] * b[i];
         }
@@ -135,18 +187,7 @@ public sealed class ImageModel : IDisposable
         }
     }
 
-    private (InferenceSession, float[], WordPiece) Text()
-    {
-        lock (_gate)
-        {
-            _text ??= new InferenceSession(Path.Combine(Folder, TextFile), Options());
-            _dense ??= ReadSafetensor(Path.Combine(Folder, DenseFile));
-            _tokenizer ??= new WordPiece(File.ReadAllLines(Path.Combine(Folder, VocabFile)));
-            return (_text, _dense, _tokenizer);
-        }
-    }
-
-    private static Microsoft.ML.OnnxRuntime.SessionOptions Options() => new()
+    public static Microsoft.ML.OnnxRuntime.SessionOptions Options() => new()
     {
         LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_ERROR,
         GraphOptimizationLevel = GraphOptimizationLevel.ORT_ENABLE_ALL,
@@ -159,24 +200,14 @@ public sealed class ImageModel : IDisposable
         return norm == 0 ? v : [.. v.Select(x => x / norm)];
     }
 
-    /// <summary>The one tensor of a safetensors file (float32): the length of the JSON header, the header, then the data.</summary>
-    public static float[] ReadSafetensor(string file)
-    {
-        var bytes = File.ReadAllBytes(file);
-        var headerLength = (int)BitConverter.ToUInt64(bytes, 0);
-        using var header = JsonDocument.Parse(Encoding.UTF8.GetString(bytes, 8, headerLength));
-        var tensor = header.RootElement.EnumerateObject().First(p => p.Name != "__metadata__").Value;
-        var offsets = tensor.GetProperty("data_offsets").EnumerateArray().Select(e => e.GetInt64()).ToArray();
-        var count = (int)(offsets[1] - offsets[0]) / 4;
-        var values = new float[count];
-        Buffer.BlockCopy(bytes, 8 + headerLength + (int)offsets[0], values, 0, count * 4);
-        return values;
-    }
-
     public void Dispose()
     {
-        _vision?.Dispose();
-        _text?.Dispose();
+        lock (_gate)
+        {
+            _letGo?.Dispose();
+            _vision?.Dispose();
+            _text?.Dispose();
+        }
     }
 }
 
@@ -186,15 +217,13 @@ public sealed class ImageModel : IDisposable
 /// </summary>
 public static class ImageModels
 {
-    private const string Vision = "https://huggingface.co/Xenova/clip-vit-base-patch32/resolve/6b7c523703ae26e39be4b03774966f8571c7f523";
-    private const string Text = "https://huggingface.co/sentence-transformers/clip-ViT-B-32-multilingual-v1/resolve/58edf8cada9e398793dca955574a48cbb7f18be2";
+    private const string Repository = "https://huggingface.co/onnx-community/siglip2-base-patch16-224-ONNX/resolve/dedd1e35000301332db9d8d769b3c0f9d5af72ad";
 
     internal static readonly (string File, string Url, string Sha256, long Size)[] Files =
     [
-        (ImageModel.VisionFile, Vision + "/onnx/vision_model_int8.onnx", "0ab0c1b3ace708e539633af1744d5a95247fe4e14d3e08ff197ef82a6cb9bd93", 88_648_877),
-        (ImageModel.TextFile, Text + "/onnx/model_quint8_avx2.onnx", "fbc8fbeaa5237d96bd1bf430057c70d34de8334a463e933a5faa305f6caeed9c", 135_377_779),
-        (ImageModel.DenseFile, Text + "/2_Dense/model.safetensors", "d12568dc7300970a4d3dbb49068ad16cd89b99840b74b026f8e48071e9414f74", 1_572_984),
-        (ImageModel.VocabFile, Text + "/vocab.txt", "fe0fda7c425b48c516fc8f160d594c8022a0808447475c1a7c6d6479763f310c", 995_526),
+        (ImageModel.VisionFile, Repository + "/onnx/vision_model_fp16.onnx", "a1959f7bd3993a607e48839f6d01e25b876fe76afda301b028b78eef68aabd95", 186_039_516),
+        (ImageModel.TextFile, Repository + "/onnx/text_model_q4f16.onnx", "596e67924c3d4b15d30f7532d892da13cfe26fbc229b4442a911bfce16498154", 442_779_433),
+        (ImageModel.TokenizerFile, Repository + "/tokenizer.model", "61a7b147390c64585d6c3543dd6fc636906c9af3865a5548f27f31aee1d4c8e2", 4_241_003),
     ];
 
     /// <summary>Where the downloads come from in the tests (no internet there).</summary>
@@ -273,113 +302,4 @@ public static class ImageModels
             }
         }
     }
-}
-
-/// <summary>BERT's tokenizer (cased, multilingual): split on spaces and punctuation (CJK apart), then WordPiece with <c>##</c>, between [CLS] and [SEP].</summary>
-public sealed class WordPiece
-{
-    private readonly Dictionary<string, int> _vocab = new(StringComparer.Ordinal);
-
-    public WordPiece(string[] lines)
-    {
-        for (var i = 0; i < lines.Length; i++)
-        {
-            _vocab.TryAdd(lines[i], i);
-        }
-    }
-
-    public int[] Encode(string text, int max)
-    {
-        var ids = new List<int> { _vocab["[CLS]"] };
-        foreach (var word in Basic(text))
-        {
-            ids.AddRange(Pieces(word));
-        }
-
-        if (ids.Count > max - 1)
-        {
-            ids = ids[..(max - 1)];
-        }
-
-        ids.Add(_vocab["[SEP]"]);
-        return [.. ids];
-    }
-
-    private IEnumerable<int> Pieces(string word)
-    {
-        if (word.Length > 100)
-        {
-            return [_vocab["[UNK]"]];
-        }
-
-        var pieces = new List<int>();
-        var start = 0;
-        while (start < word.Length)
-        {
-            var end = word.Length;
-            int? found = null;
-            while (start < end)
-            {
-                if (_vocab.TryGetValue((start > 0 ? "##" : string.Empty) + word[start..end], out var id))
-                {
-                    found = id;
-                    break;
-                }
-
-                end--;
-            }
-
-            if (found is null)
-            {
-                return [_vocab["[UNK]"]];
-            }
-
-            pieces.Add(found.Value);
-            start = end;
-        }
-
-        return pieces;
-    }
-
-    private static IEnumerable<string> Basic(string text)
-    {
-        var word = new StringBuilder();
-        foreach (var c in text.Normalize(NormalizationForm.FormC))
-        {
-            if (c == 0 || c == 0xFFFD || (char.IsControl(c) && c is not ('\t' or '\n' or '\r')))
-            {
-                continue;
-            }
-
-            if (char.IsWhiteSpace(c) || IsPunctuation(c) || IsCjk(c))
-            {
-                if (word.Length > 0)
-                {
-                    yield return word.ToString();
-                    word.Clear();
-                }
-
-                if (!char.IsWhiteSpace(c))
-                {
-                    yield return c.ToString();
-                }
-            }
-            else
-            {
-                word.Append(c);
-            }
-        }
-
-        if (word.Length > 0)
-        {
-            yield return word.ToString();
-        }
-    }
-
-    private static bool IsPunctuation(char c) =>
-        c is (>= '!' and <= '/') or (>= ':' and <= '@') or (>= '[' and <= '`') or (>= '{' and <= '~') || char.GetUnicodeCategory(c) is UnicodeCategory.ConnectorPunctuation
-            or UnicodeCategory.DashPunctuation or UnicodeCategory.OpenPunctuation or UnicodeCategory.ClosePunctuation or UnicodeCategory.InitialQuotePunctuation
-            or UnicodeCategory.FinalQuotePunctuation or UnicodeCategory.OtherPunctuation;
-
-    private static bool IsCjk(char c) => c is (>= '一' and <= '鿿') or (>= '㐀' and <= '䶿') or (>= '豈' and <= '﫿');
 }

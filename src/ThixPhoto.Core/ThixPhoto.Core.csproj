@@ -55,6 +55,7 @@
     <PackageReference Include="MetadataExtractor" Version="2.9.3" />
     <!-- The recognition of faces (Faces/FaceEngine): ONNX Runtime (MIT) runs YuNet and SFace on the CPU; it has no library for Intel Macs (FaceEngine.IsAvailable). -->
     <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" Version="2.0.1" />
   </ItemGroup>
 
   <ItemGroup>

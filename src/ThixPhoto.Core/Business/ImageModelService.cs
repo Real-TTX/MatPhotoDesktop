@@ -16,8 +16,8 @@ public static class ImageModelService
     /// <summary>The most rejected photos a decision compares with (the newest).</summary>
     public const int MaxExamples = 200;
 
-    /// <summary>The long edge of the picture the model is given (it takes the middle 224 × 224 of its shortest side).</summary>
-    private const int Edge = 336;
+    /// <summary>The long edge of the picture the model is given (it squashes it to 224 × 224).</summary>
+    private const int Edge = 448;
 
     private static readonly Lock Gate = new();
     private static readonly ConcurrentDictionary<string, float[]> Seen = new(StringComparer.Ordinal);
@@ -59,7 +59,7 @@ public static class ImageModelService
         try
         {
             var file = new FileInfo(path);
-            var key = $"{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}";
+            var key = $"{ImageModel.Name}|{file.FullName}|{file.Length}|{file.LastWriteTimeUtc.Ticks}";
             if (Seen.TryGetValue(key, out var known))
             {
                 return known;
