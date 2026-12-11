@@ -46,6 +46,12 @@ public partial class App : Application
         MatText.Language = "de";
         // the icon of every window (MatWindow.DefaultIcon): the main window, the dialogs, the setup
         MatTheme.Install(this, new MatThemeOptions(Accent) { Icon = Ui.AppIcon });
+        // the menu of the program on macOS: Info and Einstellungen of the main window (shown again when it was hidden); ⌘Q ends MatPhoto as
+        // "Beenden" of the menu bar icon does (the window only hides on closing)
+        MatAppMenu.Install(this, "MatPhoto",
+            about: () => ShowMainWindow(window => window.ShowAbout()),
+            settings: () => ShowMainWindow(window => window.ShowSettings()),
+            quit: ExitApplication);
     }
 
     public override void OnFrameworkInitializationCompleted()

@@ -37,7 +37,9 @@ internal static class Program
         AppBuilder.Configure<App>()
             .UsePlatformDetect()
             // A window app with a menu bar icon: in the Dock while it runs (a click on it shows the window again).
-            .With(new MacOSPlatformOptions { ShowInDock = true })
+            // The menu of the program with its own items instead of Avalonia's (MatAppMenu reads DisableDefaultApplicationMenuItems; not
+            // UseMatAppMenu: Avalonia keeps only the last MacOSPlatformOptions).
+            .With(new MacOSPlatformOptions { ShowInDock = true, DisableDefaultApplicationMenuItems = true })
             .With(new Win32PlatformOptions { OverlayPopups = true })
             .LogToTrace();
 }
