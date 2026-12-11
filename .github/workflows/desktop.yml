@@ -1,24 +1,24 @@
 name: desktop
 
-# Builds, tests and packages the ThixPhoto desktop app for Windows and macOS on every branch, versioned by branch:
+# Builds, tests and packages the MatPhoto desktop app for Windows and macOS on every branch, versioned by branch:
 #   main  -> release : <major>.<minor>.<run number>-<date>   e.g. 0.1.42-20261115
 #   dev   -> nightly : nightly-<run number>-<date>          e.g. nightly-43-20261115
 #   other -> local   : local-<date>                          (feature branches, pull requests: built and tested, never published)
 # Video natives (FFmpeg + OpenAL Soft, our own LGPL build): scripts/video-natives.sh fetches the release natives/video-natives.json names before the
-# restore; the tests require the engine (THIXPHOTO_REQUIRE_VIDEO), the self test of every published program checks it, the macOS apps are checked for
+# restore; the tests require the engine (MATPHOTO_REQUIRE_VIDEO), the self test of every published program checks it, the macOS apps are checked for
 # exactly the shipped libraries and a valid signature; a release needs natives of our own build ("origin": "own") at most 90 days old.
 # The arm64 app is tested on an Apple-Silicon runner (job macos-arm64) for a release, or when a manual run asks for it (input arm64).
 # The run number grows with every build of this workflow and is the build number the update check compares.
 #
 # Packages:
-#   Windows : ThixPhotoSetup.exe (the program is its own setup: install, update, uninstall)
-#   macOS   : ThixPhoto-macOS-<arm64|x64>.dmg (first installation) and .zip (update of installed versions)
-#   every build      : workflow artifact "ThixPhoto-<version>" (all packages + update manifest)
+#   Windows : MatPhotoSetup.exe (the program is its own setup: install, update, uninstall)
+#   macOS   : MatPhoto-macOS-<arm64|x64>.dmg (first installation) and .zip (update of installed versions)
+#   every build      : workflow artifact "MatPhoto-<version>" (all packages + update manifest)
 #   main (push or manual run) : rolling release "release-channel" (OTA feed of release builds) + versioned release "v<version>"
 #   dev  (push or manual run) : rolling pre-release "nightly-channel" (OTA feed of nightly builds)
-# The update manifest thixphoto-update.json (UpdateService, ThixLauncher: catalog entry "thixphoto") names ThixPhotoSetup.exe for
-# win-x64 and ThixPhoto-macOS-<arch>.zip for osx-<arch>, plus the install options ("installer", src/ThixPhoto.Core/installer.json).
-# The cloud is ThixCloud (MatCloud, its own repository); src/ThixPhoto.Core/MatCloud is the copy of its contract.
+# The update manifest matphoto-update.json (UpdateService, ThixLauncher: catalog entry "matphoto") names MatPhotoSetup.exe for
+# win-x64 and MatPhoto-macOS-<arch>.zip for osx-<arch>, plus the install options ("installer", src/MatPhoto.Core/installer.json).
+# The cloud is ThixCloud (MatCloud, its own repository); src/MatPhoto.Core/MatCloud is the copy of its contract.
 
 on:
   push:
@@ -29,7 +29,7 @@ on:
       - 'branding/**'
       - 'scripts/**'
       - 'natives/**'
-      - 'ThixPhoto.slnx'
+      - 'MatPhoto.slnx'
       - 'Directory.Build.props'
       - 'global.json'
       - '.github/workflows/desktop.yml'
@@ -41,7 +41,7 @@ on:
       - 'branding/**'
       - 'scripts/**'
       - 'natives/**'
-      - 'ThixPhoto.slnx'
+      - 'MatPhoto.slnx'
       - 'Directory.Build.props'
       - 'global.json'
       - '.github/workflows/desktop.yml'
@@ -65,7 +65,7 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   # the video tests run (skipped only without the natives, which CI always has); OpenAL plays through its null driver in the tests
-  THIXPHOTO_REQUIRE_VIDEO: '1'
+  MATPHOTO_REQUIRE_VIDEO: '1'
 
 jobs:
   version:
@@ -92,8 +92,8 @@ jobs:
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then channel=local; fi
           date=$(date -u +%Y%m%d)
           build=${GITHUB_RUN_NUMBER}
-          major=$(sed -n 's:.*<ThixPhotoMajor>\(.*\)</ThixPhotoMajor>.*:\1:p' Directory.Build.props)
-          minor=$(sed -n 's:.*<ThixPhotoMinor>\(.*\)</ThixPhotoMinor>.*:\1:p' Directory.Build.props)
+          major=$(sed -n 's:.*<MatPhotoMajor>\(.*\)</MatPhotoMajor>.*:\1:p' Directory.Build.props)
+          minor=$(sed -n 's:.*<MatPhotoMinor>\(.*\)</MatPhotoMinor>.*:\1:p' Directory.Build.props)
           case "$channel" in
             release) version="${major}.${minor}.${build}-${date}" ;;
             nightly) version="nightly-${build}-${date}" ;;
@@ -106,7 +106,7 @@ jobs:
             echo "version=$version"
             echo "props=-p:Channel=$channel -p:BuildNumber=$build -p:BuildDate=$date"
           } >> "$GITHUB_OUTPUT"
-          printf '### ThixPhoto (Desktop)\n\n- version: `%s`\n- channel: `%s`\n' "$version" "$channel" >> "$GITHUB_STEP_SUMMARY"
+          printf '### MatPhoto (Desktop)\n\n- version: `%s`\n- channel: `%s`\n' "$version" "$channel" >> "$GITHUB_STEP_SUMMARY"
 
       # A release ships only video natives of our own build (never a third-party one) that are at most 90 days old: FFmpeg fixes decoder CVEs in
       # its point releases, so the natives are built again (video-natives.yml) before a release when they are older. Other channels only warn.
@@ -143,19 +143,19 @@ jobs:
         run: scripts/video-natives.sh win-x64
 
       - name: Restore
-        run: dotnet restore ThixPhoto.slnx
+        run: dotnet restore MatPhoto.slnx
 
       - name: Build
-        run: dotnet build ThixPhoto.slnx -c Release --no-restore ${{ needs.version.outputs.props }}
+        run: dotnet build MatPhoto.slnx -c Release --no-restore ${{ needs.version.outputs.props }}
 
-      # Every test project of the solution (ThixPhoto.Tests: library format, libraries of two computers, develop, import, export,
-      # MatPhoto, cloud, setup; ThixPhoto.UiTests: the UI rendered headless). A test that hangs is stopped after 10 minutes with a
+      # Every test project of the solution (MatPhoto.Tests: library format, libraries of two computers, develop, import, export,
+      # MatPhoto, cloud, setup; MatPhoto.UiTests: the UI rendered headless). A test that hangs is stopped after 10 minutes with a
       # dump of the test host (the step after it prints the stacks of every thread), the whole step after 30.
       - name: Test
         timeout-minutes: 30
         env:
           ALSOFT_DRIVERS: 'null'
-        run: dotnet test ThixPhoto.slnx -c Release --no-build --logger GitHubActions --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type full --results-directory TestResults
+        run: dotnet test MatPhoto.slnx -c Release --no-build --logger GitHubActions --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type full --results-directory TestResults
 
       - name: Stacks of a hanging test
         if: failure()
@@ -173,7 +173,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Publish (win-x64, self-contained single file)
-        run: dotnet publish src/ThixPhoto/ThixPhoto.csproj -c Release -r win-x64 -o publish ${{ needs.version.outputs.props }}
+        run: dotnet publish src/MatPhoto/MatPhoto.csproj -c Release -r win-x64 -o publish ${{ needs.version.outputs.props }}
 
       # The published program is trimmed: it checks itself (SelfTest.cs) – JSON, SQLite, Skia, ImageMagick, EXIF, XMP, a develop and an
       # export, the token store, shortcuts (COM), the video engine (FFmpeg, OpenAL Soft, the video view) and every window – before anybody downloads it.
@@ -181,17 +181,17 @@ jobs:
         shell: pwsh
         timeout-minutes: 8
         run: |
-          $process = Start-Process -FilePath publish\ThixPhoto.exe -ArgumentList '--self-test', "$PWD\self-test.txt" -Wait -PassThru
+          $process = Start-Process -FilePath publish\MatPhoto.exe -ArgumentList '--self-test', "$PWD\self-test.txt" -Wait -PassThru
           if (Test-Path self-test.txt) { Get-Content self-test.txt } else { Write-Host 'no report written' }
           if ($process.ExitCode -ne 0) { throw "self test failed (exit code $($process.ExitCode))" }
 
-      # ThixPhoto.exe is its own setup (InstallService): started from the download it installs itself per user, "--update" is the
+      # MatPhoto.exe is its own setup (InstallService): started from the download it installs itself per user, "--update" is the
       # silent update, "--uninstall" the uninstaller. No installer tool needed.
       - name: Package setup
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force artifacts | Out-Null
-          Copy-Item publish\ThixPhoto.exe artifacts\ThixPhotoSetup.exe
+          Copy-Item publish\MatPhoto.exe artifacts\MatPhotoSetup.exe
           Get-ChildItem artifacts | Select-Object Name, Length
 
       - uses: actions/upload-artifact@v4
@@ -218,17 +218,17 @@ jobs:
         run: scripts/video-natives.sh osx-x64 osx-arm64
 
       - name: Restore
-        run: dotnet restore ThixPhoto.slnx
+        run: dotnet restore MatPhoto.slnx
 
       - name: Build
-        run: dotnet build ThixPhoto.slnx -c Release --no-restore ${{ needs.version.outputs.props }}
+        run: dotnet build MatPhoto.slnx -c Release --no-restore ${{ needs.version.outputs.props }}
 
       # The same tests as on Windows, here with the macOS defaults (Keychain, LaunchAgent, Finder); a hang is stopped and shown the same way.
       - name: Test
         timeout-minutes: 30
         env:
           ALSOFT_DRIVERS: 'null'
-        run: dotnet test ThixPhoto.slnx -c Release --no-build --logger GitHubActions --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type full --results-directory TestResults
+        run: dotnet test MatPhoto.slnx -c Release --no-build --logger GitHubActions --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type full --results-directory TestResults
 
       - name: Stacks of a hanging test
         if: failure()
@@ -245,14 +245,14 @@ jobs:
           retention-days: 7
           if-no-files-found: ignore
 
-      # Per architecture: the app, ThixPhoto.app with dmg and zip (scripts/package-macos.sh).
+      # Per architecture: the app, MatPhoto.app with dmg and zip (scripts/package-macos.sh).
       - name: Publish and package (arm64 and x64)
         shell: bash
         run: |
           set -euo pipefail
           chmod +x scripts/package-macos.sh
           for rid in osx-arm64 osx-x64; do
-            dotnet publish src/ThixPhoto/ThixPhoto.csproj -c Release -r "$rid" -o "publish/$rid" ${{ needs.version.outputs.props }}
+            dotnet publish src/MatPhoto/MatPhoto.csproj -c Release -r "$rid" -o "publish/$rid" ${{ needs.version.outputs.props }}
             scripts/package-macos.sh "publish/$rid" "$rid" "${{ needs.version.outputs.version }}" "${{ needs.version.outputs.build }}" artifacts
           done
 
@@ -264,9 +264,9 @@ jobs:
           set -euo pipefail
           for arch in x64 arm64; do
             rm -rf "check/$arch" && mkdir -p "check/$arch"
-            ditto -x -k "artifacts/ThixPhoto-macOS-$arch.zip" "check/$arch"
-            bash scripts/check-video-natives.sh "osx-$arch" "check/$arch/ThixPhoto.app/Contents/MacOS" --others-allowed
-            codesign --verify --deep --strict --verbose=2 "check/$arch/ThixPhoto.app"
+            ditto -x -k "artifacts/MatPhoto-macOS-$arch.zip" "check/$arch"
+            bash scripts/check-video-natives.sh "osx-$arch" "check/$arch/MatPhoto.app/Contents/MacOS" --others-allowed
+            codesign --verify --deep --strict --verbose=2 "check/$arch/MatPhoto.app"
           done
 
       # The x64 app checks itself on this Intel runner (in the runner's GUI session: it opens its windows), as the Windows program does.
@@ -275,7 +275,7 @@ jobs:
         timeout-minutes: 10
         run: |
           set +e
-          check/x64/ThixPhoto.app/Contents/MacOS/ThixPhoto --self-test "$PWD/self-test-x64.txt"
+          check/x64/MatPhoto.app/Contents/MacOS/MatPhoto --self-test "$PWD/self-test-x64.txt"
           code=$?
           if [ -f self-test-x64.txt ]; then cat self-test-x64.txt; else echo "no report written"; fi
           exit $code
@@ -305,15 +305,15 @@ jobs:
           set -euo pipefail
           uname -m
           mkdir -p check
-          ditto -x -k artifacts/ThixPhoto-macOS-arm64.zip check
-          codesign --verify --deep --strict --verbose=2 check/ThixPhoto.app
+          ditto -x -k artifacts/MatPhoto-macOS-arm64.zip check
+          codesign --verify --deep --strict --verbose=2 check/MatPhoto.app
 
       - name: Self test of the arm64 app
         shell: bash
         timeout-minutes: 8
         run: |
           set +e
-          check/ThixPhoto.app/Contents/MacOS/ThixPhoto --self-test "$PWD/self-test-arm64.txt"
+          check/MatPhoto.app/Contents/MacOS/MatPhoto --self-test "$PWD/self-test-arm64.txt"
           code=$?
           if [ -f self-test-arm64.txt ]; then cat self-test-arm64.txt; else echo "no report written"; fi
           exit $code
@@ -328,7 +328,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: source
-          sparse-checkout: src/ThixPhoto.Core/installer.json
+          sparse-checkout: src/MatPhoto.Core/installer.json
           sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@v4
@@ -349,28 +349,28 @@ jobs:
           set -euo pipefail
           cd artifacts
           sha() { sha256sum "$1" | cut -d' ' -f1; }
-          cat > thixphoto-update.json <<JSON
+          cat > matphoto-update.json <<JSON
           {
             "version": "${{ needs.version.outputs.version }}",
             "channel": "${{ needs.version.outputs.channel }}",
             "buildNumber": ${{ needs.version.outputs.build }},
-            "setup": "ThixPhotoSetup.exe",
-            "sha256": "$(sha ThixPhotoSetup.exe)",
+            "setup": "MatPhotoSetup.exe",
+            "sha256": "$(sha MatPhotoSetup.exe)",
             "publishedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
-            "installer": $(cat ../source/src/ThixPhoto.Core/installer.json),
+            "installer": $(cat ../source/src/MatPhoto.Core/installer.json),
             "packages": {
-              "win-x64": { "file": "ThixPhotoSetup.exe", "sha256": "$(sha ThixPhotoSetup.exe)" },
-              "osx-arm64": { "file": "ThixPhoto-macOS-arm64.zip", "sha256": "$(sha ThixPhoto-macOS-arm64.zip)" },
-              "osx-x64": { "file": "ThixPhoto-macOS-x64.zip", "sha256": "$(sha ThixPhoto-macOS-x64.zip)" }
+              "win-x64": { "file": "MatPhotoSetup.exe", "sha256": "$(sha MatPhotoSetup.exe)" },
+              "osx-arm64": { "file": "MatPhoto-macOS-arm64.zip", "sha256": "$(sha MatPhoto-macOS-arm64.zip)" },
+              "osx-x64": { "file": "MatPhoto-macOS-x64.zip", "sha256": "$(sha MatPhoto-macOS-x64.zip)" }
             }
           }
           JSON
-          python3 -m json.tool thixphoto-update.json
+          python3 -m json.tool matphoto-update.json
           ls -l
 
       - uses: actions/upload-artifact@v4
         with:
-          name: ThixPhoto-${{ needs.version.outputs.version }}
+          name: MatPhoto-${{ needs.version.outputs.version }}
           path: artifacts/
           retention-days: 30
 
@@ -387,13 +387,13 @@ jobs:
           channel="${{ needs.version.outputs.channel }}"
           version="${{ needs.version.outputs.version }}"
           tag="${channel}-channel"
-          if [ "$channel" = "release" ]; then prerelease=""; title="ThixPhoto (Release-Kanal)"; else prerelease="--prerelease"; title="ThixPhoto (Nightly-Kanal)"; fi
+          if [ "$channel" = "release" ]; then prerelease=""; title="MatPhoto (Release-Kanal)"; else prerelease="--prerelease"; title="MatPhoto (Nightly-Kanal)"; fi
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --target "$GITHUB_SHA" --title "$title" $prerelease \
-              --notes "Neuester Build des Kanals ${channel}. Windows: ThixPhotoSetup.exe installiert oder aktualisiert MatPhoto. macOS: ThixPhoto-macOS-arm64.dmg (Apple Silicon) bzw. -x64.dmg (Intel) öffnen und MatPhoto in „Programme“ ziehen. Installierte Versionen aktualisieren sich von hier aus selbst."
+              --notes "Neuester Build des Kanals ${channel}. Windows: MatPhotoSetup.exe installiert oder aktualisiert MatPhoto. macOS: MatPhoto-macOS-arm64.dmg (Apple Silicon) bzw. -x64.dmg (Intel) öffnen und MatPhoto in „Programme“ ziehen. Installierte Versionen aktualisieren sich von hier aus selbst."
           fi
-          gh release upload "$tag" artifacts/ThixPhotoSetup.exe artifacts/ThixPhoto-macOS-*.zip artifacts/ThixPhoto-macOS-*.dmg --clobber
-          gh release upload "$tag" artifacts/thixphoto-update.json --clobber
+          gh release upload "$tag" artifacts/MatPhotoSetup.exe artifacts/MatPhoto-macOS-*.zip artifacts/MatPhoto-macOS-*.dmg --clobber
+          gh release upload "$tag" artifacts/matphoto-update.json --clobber
           gh release edit "$tag" --title "$title – $version"
           echo "Published $version to $tag"
 
@@ -407,9 +407,9 @@ jobs:
           set -euo pipefail
           version="${{ needs.version.outputs.version }}"
           cd artifacts
-          cp ThixPhotoSetup.exe "ThixPhotoSetup-${version}.exe"
+          cp MatPhotoSetup.exe "MatPhotoSetup-${version}.exe"
           for arch in arm64 x64; do
-            cp "ThixPhoto-macOS-${arch}.dmg" "ThixPhoto-${version}-macOS-${arch}.dmg"
+            cp "MatPhoto-macOS-${arch}.dmg" "MatPhoto-${version}-macOS-${arch}.dmg"
           done
-          gh release create "v${version}" --target "$GITHUB_SHA" --title "ThixPhoto ${version}" --generate-notes \
-            "ThixPhotoSetup-${version}.exe" "ThixPhoto-${version}-macOS-arm64.dmg" "ThixPhoto-${version}-macOS-x64.dmg"
+          gh release create "v${version}" --target "$GITHUB_SHA" --title "MatPhoto ${version}" --generate-notes \
+            "MatPhotoSetup-${version}.exe" "MatPhoto-${version}-macOS-arm64.dmg" "MatPhoto-${version}-macOS-x64.dmg"

@@ -1,10 +1,10 @@
-# MatPhoto: the API for apps (what ThixPhoto needs)
+# MatPhoto: the API for apps (what MatPhoto needs)
 
-ThixPhoto opens a library of **MatPhoto** like a folder on the NAS: it lists the photos with their marks, shows the server's
+MatPhoto opens a library of **MatPhoto** like a folder on the NAS: it lists the photos with their marks, shows the server's
 thumbnails, writes ratings, flags, colour labels, keywords and the development back, moves photos between albums, uses the trash and
-the collections, uploads imported photos and follows the changes other devices make. This document is the contract ThixPhoto codes
-against (`src/ThixPhoto.Core/Sources/MatPhotoClient.cs`, `MatPhotoSource.cs`, tested against `tests/ThixPhoto.Tests/FakeMatPhoto.cs`).
-MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "nicht erreichbar".
+the collections, uploads imported photos and follows the changes other devices make. This document is the contract MatPhoto codes
+against (`src/MatPhoto.Core/Sources/MatPhotoClient.cs`, `MatPhotoSource.cs`, tested against `tests/MatPhoto.Tests/FakeMatPhoto.cs`).
+MatPhoto implements it; until it does, a MatPhoto library in MatPhoto shows "nicht erreichbar".
 
 ## What MatPhoto lacks today (to be built in MatPhoto)
 
@@ -15,7 +15,7 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
    XMP sidecars (`xmp:Rating`, `xmp:Label`, `thixphoto:Flag`, see [FORMAT.md](FORMAT.md)), shown and filterable in the web UI.
 3. **Editable metadata**: keywords (hierarchical, `Familie|Julius`), title, caption, creator, copyright – in the sidecar.
 4. **Non-destructive development** stored per photo (the settings of FORMAT.md in the sidecar) and **applied by the server** when it
-   renders thumbnails, previews and downloads (same pipeline as ThixPhoto: geometry, white balance/exposure, tone curve, colour,
+   renders thumbnails, previews and downloads (same pipeline as MatPhoto: geometry, white balance/exposure, tone curve, colour,
    vignette, clarity, sharpening).
 5. **Collections** (manual and smart) per library.
 6. **A change feed** with a revision number, so devices learn what changed without listing everything again.
@@ -35,11 +35,11 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
 
 | Request | Response |
 |---|---|
-| `POST device/start` `{ "client": "thixphoto", "deviceName": "ThixPhoto auf ANNA-PC" }` | `{ "deviceCode", "userCode": "WXYZ-1234", "verificationUrl", "interval": 5, "expiresIn": 600 }` |
+| `POST device/start` `{ "client": "matphoto", "deviceName": "MatPhoto auf ANNA-PC" }` | `{ "deviceCode", "userCode": "WXYZ-1234", "verificationUrl", "interval": 5, "expiresIn": 600 }` |
 | `POST device/poll` `{ "deviceCode" }` | waiting: **428** (or 202); confirmed: **200** `{ "token", "accountName" }`; denied/expired: 400 |
 
 `verificationUrl` opens MatPhoto in the browser (after its own sign-in, also through MatIdentity), shows the code and asks
-"ThixPhoto auf ANNA-PC darf auf deine Fotos zugreifen?".
+"MatPhoto auf ANNA-PC darf auf deine Fotos zugreifen?".
 
 ## Libraries and media
 
@@ -52,7 +52,7 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
 | `GET libraries/{lib}/albums` | `[{ "path", "photoCount" }]` (also empty albums) |
 | `GET libraries/{lib}/media/{id}/thumb` | JPEG, long edge ≥ 480, **developed** (see below for a picture the server cannot develop now) |
 | `GET libraries/{lib}/media/{id}/preview` | JPEG, long edge ≥ 2048, **developed** |
-| `GET libraries/{lib}/media/{id}/original` | the original file, with a single `Range` and `HEAD` (ThixPhoto reads a video above 64 MB through ranges, see "Videos") |
+| `GET libraries/{lib}/media/{id}/original` | the original file, with a single `Range` and `HEAD` (MatPhoto reads a video above 64 MB through ranges, see "Videos") |
 
 **Media**:
 
@@ -87,49 +87,49 @@ MatPhoto implements it; until it does, a MatPhoto library in ThixPhoto shows "ni
 `kind`: `photo` | `video`. `flag`: `none` | `pick` | `reject`. `label`: `none` | `red` | `yellow` | `green` | `blue` | `purple`.
 `marks.rejectedAt` (string or `null`; an older MatPhoto sends none): the moment of the rejection, ISO 8601 UTC (`2026-12-09T10:15:00Z`) –
 `thixphoto:RejectedAt` of the sidecar (FORMAT.md "Abgelehnt"). **MatPhoto sets it** in the write that turns `flag` to `reject` (also through a
-sidecar it reads), keeps it while the flag stays `reject` and removes it when the flag leaves it; ThixPhoto never sends it in `PUT …/marks`
+sidecar it reads), keeps it while the flag stays `reject` and removes it when the flag leaves it; MatPhoto never sends it in `PUT …/marks`
 (it reads it only while `flag` is `reject`). A reject without it (Lightroom's −1, one of before) is rejected all the same but never trashed
 by the timer.
 `marks.faces` (MatPhoto from December 2026 on; missing or `null` from an older one): the face regions the photo's sidecar names (FORMAT.md,
 "Gesichter und Personen") – `x`/`y` the **top left** of the box, `width`/`height`, all 0 … 1 of the photo upright and undeveloped,
 `name` (empty: only `notNames`). **Read only**: `PUT …/marks` keeps the faces the sidecar has (an app sends none), and `version` and the
-change feed follow a change of them. People of a MatPhoto library are named in MatPhoto (its recognition runs on the server); ThixPhoto shows
+change feed follow a change of them. People of a MatPhoto library are named in MatPhoto (its recognition runs on the server); MatPhoto shows
 them on its page Personen and filters by them, and runs no recognition of its own on a MatPhoto library. There are no people endpoints: the names
-live in the sidecars, which MatPhoto and ThixPhoto (on the same NAS folder) both read and write.
+live in the sidecars, which MatPhoto and MatPhoto (on the same NAS folder) both read and write.
 The development has the fields (and ranges) of FORMAT.md; in `PUT …/develop` a field a client leaves out keeps the value the sidecar has (a
 photo without a development starts from 0 and the crop 0, 0, 1, 1), so older clients keep working and erase nothing. `develop` is `null` for a
 development that develops nothing (MatPhoto keeps such values only in the sidecar). MatPhoto develops the thumbnails and previews with the same
-pipeline as ThixPhoto (Verstärken, Himmel, Farbstimmung, Korn … included; `colorNoiseReduction` works only above 25, Lightroom's value for RAWs).
+pipeline as MatPhoto (Verstärken, Himmel, Farbstimmung, Korn … included; `colorNoiseReduction` works only above 25, Lightroom's value for RAWs).
 `takenDate` is local time without offset (as the camera wrote it). `version` changes whenever marks, development or the file change,
 and whenever MatPhoto renders the thumbnails and previews of a photo anew (its engine changed) – such a photo appears in `changes.items`
 too. `pictureVersion` changes only when the thumbnails and previews change (the development, the engine, the file) – never with a mark:
-ThixPhoto keeps the server's thumbnails and previews per `pictureVersion` (a MatPhoto without it: per ThixPhoto's own stamp of the
+MatPhoto keeps the server's thumbnails and previews per `pictureVersion` (a MatPhoto without it: per MatPhoto's own stamp of the
 development, so a mark never fetches them again). Every change raises the library's `revision`; a
-moved photo keeps its `id` and appears in `changes.items` with its new `albumPath`. ThixPhoto keeps a local id per photo (the grid and the
+moved photo keeps its `id` and appears in `changes.items` with its new `albumPath`. MatPhoto keeps a local id per photo (the grid and the
 photo view hold it): it moves the photos of one feed by `id` in two steps (every moving photo first to a place of its own, then to its
 path), so photos that swap their paths, or one that takes the path another one leaves, keep their ids and leave no second entry behind.
 `changes.albums` names the albums that are new, renamed, moved or counted again – never the path an album left, never an album put into
-the trash: when it names an album ThixPhoto does not know (one made, renamed or moved into another album elsewhere), when `deleted` names
+the trash: when it names an album MatPhoto does not know (one made, renamed or moved into another album elsewhere), when `deleted` names
 photos (an album put into the trash takes its photos along) or when the revision changed and the feed names nothing (an empty album put
-into the trash), ThixPhoto takes `GET albums` again, so the folder an album left shows nowhere as an empty album. A year folder a move or a
-delete (`albums/trash`) left empty is no album of MatPhoto (it lists folders with photos and the albums apps made); ThixPhoto's index forgets
+into the trash), MatPhoto takes `GET albums` again, so the folder an album left shows nowhere as an empty album. A year folder a move or a
+delete (`albums/trash`) left empty is no album of MatPhoto (it lists folders with photos and the albums apps made); MatPhoto's index forgets
 it.
 
-Before an album goes into a folder (`albums/rename` into another folder, `POST albums` inside one), ThixPhoto asks `GET albums` whether
+Before an album goes into a folder (`albums/rename` into another folder, `POST albums` inside one), MatPhoto asks `GET albums` whether
 the folder is still an album or lies above one – `albums/rename` and `POST albums` make the folders above a new path, so an album another
-device just put into the trash would come back as a plain folder. ThixPhoto sends only paths MatPhoto's `CleanPath` takes: every part a
+device just put into the trash would come back as a plain folder. MatPhoto sends only paths MatPhoto's `CleanPath` takes: every part a
 name MatPhoto would give (no two spaces in a row, no dot or space at the end – of any length: a date and a title of 110 characters make 121),
 the whole path at most 1000 characters; an album its scan found with another name is neither renamed nor moved, and nothing goes into it.
 
 `developRead` is `false` when MatPhoto could not read the photo's development: `develop` is then a reading of an older MatPhoto it could
-not refresh (the sidecar is locked, the storage fails, …) or the sidecar cannot be read at all (no permission). ThixPhoto copies nothing
+not refresh (the sidecar is locked, the storage fails, …) or the sidecar cannot be read at all (no permission). MatPhoto copies nothing
 from such a photo ("Entwicklung kopieren" says why) – its Lightroom values may be missing, and a paste would write 0 over them on other
 photos; the photo view opens it with what MatPhoto has, says it may be incomplete and makes no preset of it until a later read is
 confirmed. A MatPhoto without the field counts as `true`.
 
 **A picture the server cannot develop now** (the original cannot be read at the moment): `thumb` and `preview` may answer the undeveloped
 picture in its place with the header `X-MatPhoto-Picture: undeveloped` and `Cache-Control: no-store`. It is not the picture
-`pictureVersion` names: ThixPhoto shows it, keeps it nowhere (neither on disk nor in memory) and asks for it again the next time.
+`pictureVersion` names: MatPhoto shows it, keeps it nowhere (neither on disk nor in memory) and asks for it again the next time.
 
 ## Changes
 
@@ -148,38 +148,38 @@ picture in its place with the header `X-MatPhoto-Picture: undeveloped` and `Cach
 | `POST libraries/{lib}/media` multipart: `albumPath`, `modified` (ISO), `duplicates` (`skip` or `keep`), `file`, then optionally `sidecar` | the new Media (the import); a file the library has: the Media that has it with `X-MatPhoto-Duplicate: true` |
 
 A change of marks sends only `marks` (the development stays as MatPhoto has it). A change of the development first sends `marks` too:
-the answer has the development of the sidecar, which may hold more than ThixPhoto's index knows (Lightroom's texture or split toning
-before MatPhoto read the sidecar again). ThixPhoto puts its change on that one and sends `develop` only when that makes a difference,
+the answer has the development of the sidecar, which may hold more than MatPhoto's index knows (Lightroom's texture or split toning
+before MatPhoto read the sidecar again). MatPhoto puts its change on that one and sends `develop` only when that makes a difference,
 with the fields the change made and every other field of the result that is not at its default – nothing else, so a MatPhoto that
 merges keeps the rest and an older one that takes the body as the whole development loses nothing. When the answer has no development
 (`null`: the sidecar holds at most values that develop nothing – a split toning hue without its saturation, a balance, a straightening
-of a thousandth of a degree), ThixPhoto sends every field as its view shows it (also such a value the view set before), so none of those
+of a thousandth of a degree), MatPhoto sends every field as its view shows it (also such a value the view set before), so none of those
 comes back with the change and none the view shows is lost – but
-`colorNoiseReduction` only when the change made it (Lightroom's 25 of a RAW stays). ThixPhoto keeps what the answers say. When MatPhoto did not keep what was changed (a version that does not know a tool yet), ThixPhoto says "Bitte MatPhoto
+`colorNoiseReduction` only when the change made it (Lightroom's 25 of a RAW stays). MatPhoto keeps what the answers say. When MatPhoto did not keep what was changed (a version that does not know a tool yet), MatPhoto says "Bitte MatPhoto
 aktualisieren" – compared as MatPhoto keeps it (a development that develops nothing comes back as `null`); the crop and the
 straightening are sent rounded to five decimals, as MatPhoto keeps them.
 
 "Entwicklung kopieren" and the photo view ask for the photo first (`GET …/media/{id}`) and keep the answer in the index, so a copy never
 starts from a reading MatPhoto has replaced since (after its update read the sidecars again). The index takes the answer only onto the
-photo's entry while that is still where it was when ThixPhoto asked – a photo moved or trashed while the answer was under way never comes
+photo's entry while that is still where it was when MatPhoto asked – a photo moved or trashed while the answer was under way never comes
 back –, and a photo MatPhoto had moved before the change feed told it moves with its entry. A copy needs MatPhoto's confirmation: while
 MatPhoto cannot be reached, or when it answers `developRead: false`, nothing is copied; the photo view then opens the photo from the
 index with a note and no preset of it. A MatPhoto without that call (404, or 401 from the sign-in of its pages) leaves them to the index.
 
-**The import.** `contentHash` is the SHA-256 of the file as lowercase hex, by MatPhoto's rule (`MediaIndexer`; ThixPhoto's
+**The import.** `contentHash` is the SHA-256 of the file as lowercase hex, by MatPhoto's rule (`MediaIndexer`; MatPhoto's
 `ContentHash` is the same): a photo whole; a video up to 64 MB whole, a larger one over its size (8 bytes, little endian), its first and
-its last 4 MB. Empty or missing: unknown (an older MatPhoto). ThixPhoto keeps it in its index and compares the files of an import with
+its last 4 MB. Empty or missing: unknown (an older MatPhoto). MatPhoto keeps it in its index and compares the files of an import with
 the photos of the same size by it, so a photo the library has is found under any name without fetching its original (an older MatPhoto:
-ThixPhoto fetches the original of a photo of the same size and hashes it).
+MatPhoto fetches the original of a photo of the same size and hashes it).
 
 An upload (`POST …/media`) sends `file` before `sidecar` (an older MatPhoto takes the first file part and skips a second one):
 - `sidecar`: the XMP sidecar of the file on the card (`IMG_1.JPG.xmp`, else Adobe's `IMG_1.xmp`). MatPhoto writes it beside the new
   file under its sidecar name before it reads the file, so the answered Media has its marks and development and the sidecar keeps what
-  only Lightroom knows. When the answer lacks the sidecar's marks or development (an older MatPhoto), ThixPhoto sends them with
+  only Lightroom knows. When the answer lacks the sidecar's marks or development (an older MatPhoto), MatPhoto sends them with
   `PUT …/marks` / `PUT …/develop`.
-- `duplicates`: `skip` (what ThixPhoto sends for a file it did not find in the library) – a file whose content the library has
+- `duplicates`: `skip` (what MatPhoto sends for a file it did not find in the library) – a file whose content the library has
   (`contentHash` and `size`, not in the trash) is not written again; the answer is the Media that has it with the header
-  `X-MatPhoto-Duplicate: true` (ThixPhoto counts it as "hatte die Bibliothek schon" and, when it moves, leaves it on the card).
+  `X-MatPhoto-Duplicate: true` (MatPhoto counts it as "hatte die Bibliothek schon" and, when it moves, leaves it on the card).
   `keep`: the person chose a file the library has (Einstellungen › Doppelte Fotos überspringen off) – it is written as before, beside a
   file of the same name as `IMG_1 (2).jpg`.
 
@@ -207,12 +207,12 @@ same NAS folder and a MatPhoto library see the same edit. Times are integer mill
 - `audioCodec: null` means no sound. `width` and `height` are upright: the sample aspect ratio applied, then the file's own rotation –
   before the person's turn.
 - **Any field of `video` may be `null`**: a video MatPhoto has not read yet, one with sound alone, a MatPhoto without ffmpeg send
-  `null` for what they do not know (`frameRate`, `durationMs`, `width`, `height`, the codecs). ThixPhoto reads `null` as "not known"
+  `null` for what they do not know (`frameRate`, `durationMs`, `width`, `height`, the codecs). MatPhoto reads `null` as "not known"
   (0, no codec) – never as an error; a video without a length and without codecs has no facts yet.
 - `trimEndMs: null` = to the end, `posterTimeMs: null` = automatic (FORMAT.md's poster rule). A range shorter than 100 ms counts as
   none; values beyond the duration are kept and applied when read (FORMAT.md's reading rules).
 - For a video `develop` is `null`: its turn and mirror live in `video` (`rotation` 0–3 quarter turns clockwise, `flipHorizontal`).
-  ThixPhoto takes them from there in every answer (pages, the change feed, the answers to `PUT …/marks` and `PUT …/video`, one photo) –
+  MatPhoto takes them from there in every answer (pages, the change feed, the answers to `PUT …/marks` and `PUT …/video`, one photo) –
   a star given to a video never loses its turn.
 - `version` changes with a video edit; `pictureVersion` only when the tile changes (turn, mirror, range, poster – never the sound).
 
@@ -225,10 +225,10 @@ same NAS folder and a MatPhoto library see the same edit. Times are integer mill
 | `GET\|HEAD …/media/{id}/play` | **200**: the file, with a single `Range` and `HEAD` – the original with its MIME type when browsers play it (`direct`, `browser`), else MatPhoto's rendition (`video/mp4`). **202** `{ "state": "pending", "phase": "queued"\|"copy"\|"convert", "progress": 0–100, "queue": n }` with `Retry-After: 2` while MatPhoto prepares it (the request queues it). **503** `{ "state": "unavailable", "retryAfter": n }` with `Retry-After` while its storage cannot be reached. **422** `{ message, field: "play" }` when it failed. **404** `{ message }`. The header **`X-MatPhoto-Play: original|rendition`** says what came. Viewer and up, shared links too. |
 | `GET\|HEAD …/media/{id}/render` | the frame-exact edited MP4 of the **current** edit: **200** (ranges, `Content-Disposition: attachment; filename="CLIP0001 (bearbeitet).mp4"`), **202** and **503** as above, **422** failed (also a MatPhoto without an H.264 encoder), **404** `{ message }` for a photo or a video gone, a **bare 404** for a video with no picture whose sound is removed (nothing to render). Without an edit "Als MP4" of the whole video. Viewer and up (a download). |
 
-**What ThixPhoto does with them** (`MatPhotoSource`, `MatPhotoClient`, `HttpRangeStream`):
+**What MatPhoto does with them** (`MatPhotoSource`, `MatPhotoClient`, `HttpRangeStream`):
 
 - **It decodes `original` itself**, at full quality and without waiting: an original up to **64 MB** is downloaded once into this
-  computer's temporary folder (`%TEMP%/ThixPhoto/<library>`; streamed to disk through a `.part` file of its own and renamed at its end,
+  computer's temporary folder (`%TEMP%/MatPhoto/<library>`; streamed to disk through a `.part` file of its own and renamed at its end,
   one download per file at a time – the tile, the player and an export share it; the folder is kept under 2 GB, the files read longest ago
   go first, half downloads of an earlier run are removed). A larger one is read where it is through **HTTP ranges**: `HEAD` for its
   length, then ONE open response of `bytes=N-` for the reads one after the other – a seek forward of up to 256 KB reads on in it, any
@@ -238,14 +238,14 @@ same NAS folder and a MatPhoto library see the same edit. Times are integer mill
 - **`play`** only: as a fallback when its engine cannot decode the original, and for "Mit dem Player des Systems öffnen" (a 3GP becomes
   an H.264 MP4 every system player knows). `X-MatPhoto-Play` names the file: a rendition is `.mp4`, the original keeps its extension.
 - **`render`** for the export "Als MP4 (von MatPhoto)", kept per edit.
-- While MatPhoto answers 202 or 503, ThixPhoto asks again after `Retry-After` and shows the progress; it gives up after 2 minutes in
+- While MatPhoto answers 202 or 503, MatPhoto asks again after `Retry-After` and shows the progress; it gives up after 2 minutes in
   which neither `progress`, `phase`, `queue` nor `state` changed. 422: MatPhoto's message is shown.
 - A 404 **in MatPhoto's words** (`{ message }`) means the video is gone: "Dieses Video gibt es nicht mehr." – editing stays on for the
   other videos. A **bare** 404 of `PUT …/video` or `play` is a route an older MatPhoto does not have (see below); one of `render` for a
   video without a picture says MatPhoto makes no MP4 of it.
 - A change sends **only the fields the view changed** (another device's change of the other fields stays); the answer goes into the index
   as for marks (onto the row still where it was asked).
-- **A MatPhoto without the video API** answers `video` missing and `PUT …/video`, `play`, `render` 404: ThixPhoto plays the original and
+- **A MatPhoto without the video API** answers `video` missing and `PUT …/video`, `play`, `render` 404: MatPhoto plays the original and
   locks the panel "Bearbeiten" with "Zum Bearbeiten von Videos braucht MatPhoto ein Update."; "Als MP4" says MatPhoto needs an update.
 
 ## Abgelehnt (throwaway photos)
@@ -261,7 +261,7 @@ dimmed ("Abgelehnte ausblenden"); a view "Abgelehnt" shows them all.
 | `GET explore/media?scope=rejected` | the rejected photos of every library the account sees, newest first |
 | `POST libraries/{lib}/media/trash` `{ "ids": [] }` | "Alle in den Papierkorb" of an app: the usual trash with the ids of the rejected photos |
 
-`media` and `changes` keep answering every photo, the rejected ones too (an app's index needs them). **What ThixPhoto does:** it reads
+`media` and `changes` keep answering every photo, the rejected ones too (an app's index needs them). **What MatPhoto does:** it reads
 `marks.rejectedAt` into its index, shows `rejectedTrashDays` read only in the library form ("In MatPhoto eingestellt") and **never trashes by
 the timer itself** in a MatPhoto library (the server does). It does not call `explore`: it leaves the rejected photos out of its own index's
 views by the same rules (`PhotoQuery.LeavesOutRejected`). "Alle in den Papierkorb" sends `media/trash` with the ids of every rejected photo of
@@ -277,13 +277,13 @@ Step 3 of MatPhoto's `docs/INBOX-RULES.md`: the rules of a library are the JSON 
 | `PUT libraries/{lib}/inbox-rules` `{ "rules": [...] \| null }` | as `GET`; 400 with the field of the first error (`rules[2].when.kinds`), 403 for a Viewer |
 
 Step 4: a rule may have `similar` and `contents` (the image model); `GET` answers `imageModel { enabled, available, done, total }` of MatPhoto's server.
-ThixPhoto decides `contents` of a MatPhoto library with its own model (when switched on here); `similar` needs MatPhoto's examples and fits nothing in
-ThixPhoto's import of a MatPhoto library.
+MatPhoto decides `contents` of a MatPhoto library with its own model (when switched on here); `similar` needs MatPhoto's examples and fits nothing in
+MatPhoto's import of a MatPhoto library.
 
-**What ThixPhoto does:** its import (cards, folders) reads the rules of the open library – a MatPhoto library's through this API, an older MatPhoto
+**What MatPhoto does:** its import (cards, folders) reads the rules of the open library – a MatPhoto library's through this API, an older MatPhoto
 or one offline: the default – and applies them itself; *Ablehnen* uploads the file and sets `flag: "reject"` through `PUT …/marks` (MatPhoto
 stamps `rejectedAt`), *Verwerfen* uploads nothing. The rules are edited in the library form (tab Import) and saved with `PUT`. MatPhoto's own
-import review (`import/{token}`) has the same fates for the phone's backups; ThixPhoto does not use it.
+import review (`import/{token}`) has the same fates for the phone's backups; MatPhoto does not use it.
 
 ## Collections
 
@@ -294,7 +294,7 @@ import review (`import/{token}`) has the same fates for the phone's backups; Thi
 | `DELETE libraries/{lib}/collections/{id}` | 200 |
 
 **Filter** (smart collection): `{ "search": "", "minRating": 0, "flag": null, "label": null, "keyword": "", "camera": "",
-"takenFrom": "2025-01-01", "takenTo": null }` – the server evaluates it like ThixPhoto (search in file name, album, keywords,
+"takenFrom": "2025-01-01", "takenTo": null }` – the server evaluates it like MatPhoto (search in file name, album, keywords,
 title, caption, camera).
 
 ## Web pages ("In MatPhoto öffnen")
@@ -314,4 +314,4 @@ MatPhoto has no page of its own per photo and the API names albums by their fold
 2. Device sign-in + tokens + "Verbundene Apps".
 3. Read endpoints (`libraries`, `media`, `albums`, `thumb/preview/original`), revision + `changes`.
 4. Write endpoints (marks, develop with server rendering, albums, move, trash, upload), collections.
-5. Contract tests against this document (ThixPhoto's `FakeMatPhoto` shows the expected behaviour).
+5. Contract tests against this document (MatPhoto's `FakeMatPhoto` shows the expected behaviour).

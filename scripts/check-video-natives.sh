@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks ThixPhoto's video natives of one RID in a folder (a stage of .github/workflows/video-natives.yml, later also
-# ThixPhoto.app/Contents/MacOS): exactly the FFmpeg libraries plus OpenAL Soft, nothing else, and
+# Checks MatPhoto's video natives of one RID in a folder (a stage of .github/workflows/video-natives.yml, later also
+# MatPhoto.app/Contents/MacOS): exactly the FFmpeg libraries plus OpenAL Soft, nothing else, and
 #   win-x64   : every DLL imports only system DLLs of the allow-list or its siblings (x86_64-w64-mingw32-objdump);
 #   osx-<arch>: one architecture, install name @rpath/<file>, links only @rpath siblings, /usr/lib and /System/Library,
 #               LC_RPATH @loader_path, minos <= MACOS_MIN (13.0), a valid signature.

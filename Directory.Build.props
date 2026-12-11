@@ -15,7 +15,7 @@
   </PropertyGroup>
 
   <!--
-    The desktop projects (ThixPhoto.Core, ThixPhoto and the tests) use the Windows target framework when they are built on
+    The desktop projects (MatPhoto.Core, MatPhoto and the tests) use the Windows target framework when they are built on
     Windows: it brings the Windows APIs (shell, network connections). On macOS they are plain net10.0.
     The contract of MatCloud stays net10.0-compatible code.
   -->
@@ -26,7 +26,7 @@
 
   <!--
     The video natives (FFmpeg + OpenAL Soft, our own LGPL build): scripts/video-natives.sh packs them into Thix.VideoNatives in natives/feed. Without that
-    package everything builds and runs, only without video (VideoSupport.IsAvailable false, [VideoFact] tests skip); THIXPHOTO_VIDEO_LIBS=<folder> points a
+    package everything builds and runs, only without video (VideoSupport.IsAvailable false, [VideoFact] tests skip); MATPHOTO_VIDEO_LIBS=<folder> points a
     local run or test at libraries of its own instead.
   -->
   <PropertyGroup>
@@ -46,21 +46,21 @@
     The build number is the GitHub run number and increases with every build; the update check compares it.
   -->
   <PropertyGroup>
-    <ThixPhotoMajor>0</ThixPhotoMajor>
-    <ThixPhotoMinor>1</ThixPhotoMinor>
+    <MatPhotoMajor>0</MatPhotoMajor>
+    <MatPhotoMinor>1</MatPhotoMinor>
 
     <BuildNumber Condition="'$(BuildNumber)' == ''">0</BuildNumber>
     <Channel Condition="'$(Channel)' == ''">local</Channel>
     <BuildDate Condition="'$(BuildDate)' == ''">$([System.DateTime]::UtcNow.ToString('yyyyMMdd'))</BuildDate>
 
-    <Version>$(ThixPhotoMajor).$(ThixPhotoMinor).$(BuildNumber)</Version>
-    <AssemblyVersion>$(ThixPhotoMajor).$(ThixPhotoMinor).0.0</AssemblyVersion>
-    <FileVersion>$(ThixPhotoMajor).$(ThixPhotoMinor).$(BuildNumber).0</FileVersion>
+    <Version>$(MatPhotoMajor).$(MatPhotoMinor).$(BuildNumber)</Version>
+    <AssemblyVersion>$(MatPhotoMajor).$(MatPhotoMinor).0.0</AssemblyVersion>
+    <FileVersion>$(MatPhotoMajor).$(MatPhotoMinor).$(BuildNumber).0</FileVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(Channel)' == 'release'">
-    <InformationalVersion>$(ThixPhotoMajor).$(ThixPhotoMinor).$(BuildNumber)-$(BuildDate)</InformationalVersion>
+    <InformationalVersion>$(MatPhotoMajor).$(MatPhotoMinor).$(BuildNumber)-$(BuildDate)</InformationalVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Channel)' == 'nightly'">
     <InformationalVersion>nightly-$(BuildNumber)-$(BuildDate)</InformationalVersion>
@@ -71,9 +71,9 @@
 
   <!-- The running program needs channel and build number (update check, about page). -->
   <ItemGroup>
-    <AssemblyMetadata Include="ThixPhotoChannel" Value="$(Channel)" />
-    <AssemblyMetadata Include="ThixPhotoBuildNumber" Value="$(BuildNumber)" />
-    <AssemblyMetadata Include="ThixPhotoRepository" Value="Real-TTX/MatPhotoDesktop" />
+    <AssemblyMetadata Include="MatPhotoChannel" Value="$(Channel)" />
+    <AssemblyMetadata Include="MatPhotoBuildNumber" Value="$(BuildNumber)" />
+    <AssemblyMetadata Include="MatPhotoRepository" Value="Real-TTX/MatPhotoDesktop" />
   </ItemGroup>
 
 </Project>

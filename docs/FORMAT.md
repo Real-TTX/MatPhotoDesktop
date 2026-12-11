@@ -1,7 +1,7 @@
-# Das Format einer ThixPhoto-Bibliothek
+# Das Format einer MatPhoto-Bibliothek
 
 Eine Bibliothek ist **ein Ordner mit Fotos, den Menschen und andere Programme lesen können** – auf diesem Computer, auf einer
-Freigabe der NAS oder in MatPhoto. ThixPhoto hat keinen Katalog, den nur ein Computer versteht: **die Dateien sind die Wahrheit.**
+Freigabe der NAS oder in MatPhoto. MatPhoto hat keinen Katalog, den nur ein Computer versteht: **die Dateien sind die Wahrheit.**
 Jeder Computer hält sich ein Verzeichnis (Index) als schnellen Zwischenspeicher, das er jederzeit aus den Dateien neu bauen kann.
 
 Deshalb können **mehrere Computer zugleich** dieselbe Bibliothek auf der NAS öffnen: Keiner schreibt eine Datenbank auf die
@@ -12,7 +12,7 @@ geschrieben haben.
 Familienfotos/                              ← die Bibliothek (Ordner oder \\nas\fotos)
 ├── 2024/                                   ← Jahresordner (abschaltbar)
 │   ├── 2024.07.14 Sommer am See/           ← ein Album: Datum + Titel
-│   │   ├── IMG_2041.JPG                    ← das Original – ThixPhoto verändert es nie
+│   │   ├── IMG_2041.JPG                    ← das Original – MatPhoto verändert es nie
 │   │   ├── IMG_2041.JPG.xmp                ← Bewertung, Markierung, Stichwörter, Entwicklung
 │   │   └── IMG_2052.JPG
 │   └── 2024.12.24 Weihnachten/
@@ -30,7 +30,7 @@ Familienfotos/                              ← die Bibliothek (Ordner oder \\na
 ## Alben
 
 Ein Album ist ein Ordner. Sein Name ist **Datum und Titel**: `2024.07.14 Sommer am See`. Das Datumsformat stellt man je
-Bibliothek ein (`yyyy.MM.dd`, `yyyy-MM-dd`, `yyyyMMdd`, `dd.MM.yyyy`); ThixPhoto liest alle diese Formen und auch Ordner ohne
+Bibliothek ein (`yyyy.MM.dd`, `yyyy-MM-dd`, `yyyyMMdd`, `dd.MM.yyyy`); MatPhoto liest alle diese Formen und auch Ordner ohne
 Datum (`Urlaub`). Mit **Jahresordnern** (Standard) liegen neue Alben in `<Jahr>/`. Unterordner sind erlaubt – die Seitenleiste
 zeigt sie als Baum. Ordner, die Kameras, Telefone, Messenger oder NAS-Systeme anlegen (`@eaDir`, `#recycle`, `#snapshot`,
 `.thumbnails`, `.Trashes` …), werden nicht gelesen; Ordner, deren Name mit einem Punkt beginnt, ebenso.
@@ -82,9 +82,9 @@ Erkannt werden JPEG, PNG, WebP, AVIF, HEIC/HEIF, TIFF, JPEG XL, GIF, BMP, die RA
 SR2, SRF, RAF, ORF, RW2, RWL, PEF, SRW, 3FR, IIQ, ERF, MRW, KDC, DCR, MEF, MOS, X3F, RAW) und Videos (MP4, M4V, MOV, WebM, MKV,
 AVI, MTS, M2TS, 3GP, WMV). Das Original wird **nie** verändert.
 
-Alles, was ThixPhoto über ein Foto weiß und was sich ändern lässt, steht in einer **XMP-Datei daneben**: `<Datei>.xmp`
+Alles, was MatPhoto über ein Foto weiß und was sich ändern lässt, steht in einer **XMP-Datei daneben**: `<Datei>.xmp`
 (`IMG_2041.JPG.xmp`). Eine XMP-Datei, wie Lightroom sie anlegt (`IMG_2041.xmp`), wird ebenfalls gelesen. Was andere Programme in
-die Datei geschrieben haben, bleibt erhalten; ThixPhoto ändert nur die Eigenschaften, die es selbst kennt. Geschrieben wird
+die Datei geschrieben haben, bleibt erhalten; MatPhoto ändert nur die Eigenschaften, die es selbst kennt. Geschrieben wird
 atomar (temporäre Datei, dann umbenennen), damit ein anderer Computer nie eine halbe Datei liest.
 
 | Eigenschaft | XMP | Bedeutung |
@@ -113,7 +113,7 @@ atomar (temporäre Datei, dann umbenennen), damit ein anderer Computer nie eine 
 | Ausrichten | `thixphoto:Angle` | −45° … +45° |
 | Zuschnitt | `thixphoto:CropLeft`, `CropTop`, `CropRight`, `CropBottom` | Anteile 0…1 des gedrehten Fotos |
 
-Namensraum `thixphoto`: `https://thixphoto.de/ns/1.0/`. Die Entwicklung nutzt die Namen von Adobe Camera Raw, damit Lightroom die
+Namensraum `matphoto`: `https://matphoto.de/ns/1.0/`. Die Entwicklung nutzt die Namen von Adobe Camera Raw, damit Lightroom die
 Grundwerte versteht; die Bildberechnung ist ThixPhotos eigene (die Ergebnisse sehen ähnlich aus, nicht gleich).
 
 ### Abgelehnt: `thixphoto:RejectedAt`
@@ -159,14 +159,14 @@ ihn schreiben und lesen, und so, wie MatPhoto ihn schreibt und liest (dieselbe N
   jedes Gesicht, von dem jemand gesagt hat, dass es eine benannte Person **nicht** ist (`thixphoto:NotNames`, ThixPhotos eigene
   Erweiterung; kein Computer ordnet es dieser Person wieder zu). Gesichter ohne Namen und Personen ohne Namen bleiben im Index des Computers.
 - Eine Person ist ihr **Name** (ohne Groß-/Kleinschreibung): zwei Gruppen mit demselben Namen sind auf jedem Computer eine Person.
-- Nur Bereiche vom Typ `Face` gehören ThixPhoto; andere (`Pet`, `Focus` …) und Eigenschaften anderer Programme bleiben stehen. Das
+- Nur Bereiche vom Typ `Face` gehören MatPhoto; andere (`Pet`, `Focus` …) und Eigenschaften anderer Programme bleiben stehen. Das
   Element wird nur neu geschrieben, wenn sich die Gesichter geändert haben – ein Stern lässt Lightroms Bereiche, wie sie sind.
 - Ein Bereich und ein gefundenes Gesicht sind dasselbe Gesicht, wenn sie sich zu mindestens 30 % überlappen (Schnitt durch Vereinigung).
 
 ## Videos
 
 Videos werden wie Fotos nie verändert. Was man an einem Video einstellt – Anfang und Ende, Drehen und Spiegeln, Ton aus, Titelbild –,
-steht in der XMP-Datei daneben (`CLIP0001.3GP.xmp`); ThixPhoto und MatPhoto lesen und schreiben sie gleich, ein Video zeigt in beiden
+steht in der XMP-Datei daneben (`CLIP0001.3GP.xmp`); MatPhoto und MatPhoto lesen und schreiben sie gleich, ein Video zeigt in beiden
 denselben Ausschnitt, dasselbe Titelbild und dieselbe Drehung.
 
 | Eigenschaft | XMP | Bedeutung | fehlt |
@@ -178,7 +178,7 @@ denselben Ausschnitt, dasselbe Titelbild und dieselbe Drehung.
 | Drehen, Spiegeln | `thixphoto:Rotation`, `thixphoto:FlipHorizontal` | Vierteldrehungen im Uhrzeigersinn **zusätzlich** zur Drehung, die die Datei selbst mitbringt; gespiegelt wird nach dem Drehen | nicht gedreht |
 
 - Sekunde 0 ist das erste Bild, das ein Player zeigt (die Startzeit des Containers zählt nicht mit, wie bei `ffmpeg -ss` und im Browser).
-  Gezeigt wird ab dem ersten Bild, dessen Zeit mindestens der Wert minus eine Millisekunde ist; ThixPhoto und MatPhoto schreiben immer
+  Gezeigt wird ab dem ersten Bild, dessen Zeit mindestens der Wert minus eine Millisekunde ist; MatPhoto und MatPhoto schreiben immer
   die Zeit eines Bildes.
 - Ein Ende hinter dem Schluss gilt als Schluss (der Wert bleibt stehen). Ist der Ausschnitt kürzer als 0,1 s, gelten Anfang und Ende nicht.
 - Das Titelbild gilt nur innerhalb des Ausschnitts; sonst – und ohne Titelbild – ist es das Bild 1 s nach dem Anfang, bei einem
@@ -207,18 +207,18 @@ denselben Ausschnitt, dasselbe Titelbild und dieselbe Drehung.
   "name": "Familienfotos",
   "formatVersion": 1,
   "createDate": "2026-12-02T10:00:00+01:00",
-  "createdBy": "ThixPhoto 0.1.42-20261202",
+  "createdBy": "MatPhoto 0.1.42-20261202",
   "rejectedTrashDays": 30
 }
 ```
 
-Eine Bibliothek eines neueren Formats (`formatVersion` > 1) öffnet ein älteres ThixPhoto nur lesend.
+Eine Bibliothek eines neueren Formats (`formatVersion` > 1) öffnet ein älteres MatPhoto nur lesend.
 
 `rejectedTrashDays` – „Abgelehnte nach … Tagen in den Papierkorb“ (Bibliothek bearbeiten → Allgemein): `0` (aus, auch wenn es fehlt), `7`,
 `30` oder `90`. Der Computer, der die Bibliothek geöffnet hat, legt jedes Foto, dessen `thixphoto:RejectedAt` länger her ist, in den
 Papierkorb (wie jedes gelöschte Foto, mit seiner Zeile `Trashed` im Journal) – vorher liest er die XMP-Datei, so dass ein Foto, das ein anderer
-Computer gerade wieder angenommen hat, bleibt. Jeder Computer liest die Zahl aus dieser Datei und tut dasselbe; ein älteres ThixPhoto lässt sie
-stehen. Eine Bibliothek in MatPhoto hat die Einstellung in MatPhoto (dort räumt der Server auf); ThixPhoto zeigt sie nur.
+Computer gerade wieder angenommen hat, bleibt. Jeder Computer liest die Zahl aus dieser Datei und tut dasselbe; ein älteres MatPhoto lässt sie
+stehen. Eine Bibliothek in MatPhoto hat die Einstellung in MatPhoto (dort räumt der Server auf); MatPhoto zeigt sie nur.
 
 ## Regeln des Eingangs: `.thixphoto/inbox-rules.json`
 
@@ -236,12 +236,12 @@ Was der Import von selbst vorschlägt, ablehnt oder verwirft (MatPhotos `docs/IN
 ```
 
 - `when`: jede genannte Bedingung muss passen, eine Liste schon mit einem Eintrag. `kinds` (MatPhotos Arten: `videos`, `screenshots`, `selfies`,
-  `panoramas`, `live`, `animated`, `raw`, `nodate`, `noplace` – ThixPhoto erkennt beim Import keine Selfies, Live Photos und Animationen, diese
+  `panoramas`, `live`, `animated`, `raw`, `nodate`, `noplace` – MatPhoto erkennt beim Import keine Selfies, Live Photos und Animationen, diese
   Einträge passen dort nie), `sources` (Wörter des Ordners, aus dem die Datei kommt, ohne Groß/Klein), `cameras` (Wörter des Kameramodells),
   `aspects` (`square` 0,9 … 1/0,9, `portrait`, `landscape`, `tall` 1:2 und höher, `wide` 2:1 und breiter – wie angezeigt), `from`/`to` (Tag der
   Aufnahme, `JJJJ-MM-TT`, einschließlich; nur die Zeit der Datei zählt nicht). Mindestens eine Bedingung.
 - Step 4, the image model: `similar` (`loose`, `normal`, `strict`: alike the rejected photos) and `contents` (words of what the picture shows). They
-  fit only where the image model works (ThixPhoto: switched on on this computer; MatPhoto: switched on for the library) – else never.
+  fit only where the image model works (MatPhoto: switched on on this computer; MatPhoto: switched on for the library) – else never.
 - `then`: `suggest` (in „Aufräumen?“ der Prüfung), `reject` (Schicksal *Ablehnen*: importiert mit `reject` und `thixphoto:RejectedAt`), `discard`
   (Schicksal *Verwerfen*: nicht importiert; beim Verschieben in den Papierkorb des Systems).
 - Der Reihe nach, die erste eingeschaltete Regel, die passt, gewinnt. Höchstens 50 Regeln, 20 Einträge je Liste, 100 Zeichen je Text; unbekannte
@@ -262,7 +262,7 @@ Was der Import von selbst vorschlägt, ablehnt oder verwirft (MatPhotos `docs/IN
 }
 ```
 
-`items` sind Pfade relativ zur Bibliothek (immer mit `/`). Verschiebt ThixPhoto ein Foto, ändert es den Pfad in jeder Sammlung mit.
+`items` sind Pfade relativ zur Bibliothek (immer mit `/`). Verschiebt MatPhoto ein Foto, ändert es den Pfad in jeder Sammlung mit.
 Eine **intelligente Sammlung** hat statt der Liste einen `smartFilter` (`search`, `minRating`, `flag`, `label`, `keyword`, `camera`,
 `takenFrom`, `takenTo`) und zeigt jedes Foto, das ihm entspricht.
 
@@ -305,17 +305,17 @@ Sekunde gelöscht), kommt das Album nach `trash/<Zeitpunkt> (2)/…`.
 
 ## Auf jedem Computer (nicht in der Bibliothek)
 
-Im Datenordner (`%LocalAppData%\ThixPhoto`, macOS `~/Library/Application Support/ThixPhoto`): die Liste der Bibliotheken und
-Vorgaben (`thixphoto.db`), Passwörter und Anmeldungen (geschützt mit DPAPI bzw. Schlüsselbund), die Einstellungen und je
+Im Datenordner (`%LocalAppData%\MatPhoto`, macOS `~/Library/Application Support/MatPhoto`): die Liste der Bibliotheken und
+Vorgaben (`matphoto.db`), Passwörter und Anmeldungen (geschützt mit DPAPI bzw. Schlüsselbund), die Einstellungen und je
 Bibliothek ihr Index (`libraries/<id>/index.db`) und die großen Vorschauen. Mit der ThixCloud sind Bibliotheken (ohne Passwörter)
 und Vorgaben auf allen Computern gleich.
 
 Die **Vektoren der Suche nach Bedeutung** (KI) stehen im Index (Tabelle `Embedding`: Foto, Modell, Prüfsumme des Textes, Vektor) – sie
-sind ein Zwischenspeicher wie der Rest des Index: ThixPhoto macht sie aus Titel, Beschreibung, Stichwörtern und Album neu, sobald sich
+sind ein Zwischenspeicher wie der Rest des Index: MatPhoto macht sie aus Titel, Beschreibung, Stichwörtern und Album neu, sobald sich
 der Text eines Fotos ändert oder ein anderes Textmodell gewählt ist. In die Bibliothek kommt nur, was die KI schreibt (XMP, s. o.).
 
 Die **Gesichter** (Tabellen `Face`, `Person`, `FaceRejection`, `FaceLook`) stehen ebenfalls nur im Index: wo ein Gesicht ist, seine
 **Merkmale** (128 Zahlen des Modells SFace – biometrische Daten, die den Computer nie verlassen), seine Person und wer es nicht ist. Die
-Erkennung ist aus, bis jemand sie in den Einstellungen (Tab Personen) einschaltet; dann lädt ThixPhoto einmal die beiden Modelle
+Erkennung ist aus, bis jemand sie in den Einstellungen (Tab Personen) einschaltet; dann lädt MatPhoto einmal die beiden Modelle
 (YuNet und SFace aus dem OpenCV Model Zoo, zusammen etwa 37 MB, mit SHA-256 geprüft) nach `models/` im Datenordner. Die Namen aus
-den XMP-Dateien (s. o.) zeigt ThixPhoto auch ohne Erkennung.
+den XMP-Dateien (s. o.) zeigt MatPhoto auch ohne Erkennung.

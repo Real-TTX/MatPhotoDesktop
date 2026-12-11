@@ -1,6 +1,6 @@
-<p align="center"><img src="branding/png/thixphoto-full.png" alt="ThixPhoto" width="420"></p>
+<p align="center"><img src="branding/png/matphoto-full.png" alt="MatPhoto" width="420"></p>
 
-# ThixPhoto
+# MatPhoto
 
 **Fotos verwalten und entwickeln – für Windows und macOS.** Eine Alternative zu Adobe Lightroom ohne Katalog, den nur ein Computer
 lesen kann: Deine Fotos liegen in lesbaren Album-Ordnern (`2024/2024.07.14 Sommer am See`), Bewertungen, Markierungen, Stichwörter
@@ -9,7 +9,7 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 
 ![Alle Fotos](docs/images/main-photos-light.png)
 
-## Was ThixPhoto kann
+## Was MatPhoto kann
 
 - **Bibliotheken** auf diesem Computer, auf einer SMB-Freigabe (NAS) oder in MatPhoto; mehrere Bibliotheken, eine ist geöffnet
   (Wechsel in der Titelleiste). **In MatPhoto öffnen** zeigt eine MatPhoto-Bibliothek im Browser (ihre Alben in MatPhoto) – in der
@@ -44,11 +44,11 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   die lokale KI stellt die Regler, die sie ändern will; was du inzwischen änderst, bleibt.
 - **Wo wird gespeichert?** Sofort und automatisch in der XMP-Datei neben dem Foto (in MatPhoto auf dem Server); die Anzeige
   „Gespeichert · Original unverändert“ oben und die Zeile über den Werkzeugen sagen es. Das **Original bleibt immer unverändert**;
-  MatPhoto und ThixPhoto auf den anderen Computern sehen die Entwicklung. Ein entwickeltes Bild machen **Exportieren** oder
+  MatPhoto und MatPhoto auf den anderen Computern sehen die Entwicklung. Ein entwickeltes Bild machen **Exportieren** oder
   **Kopie speichern** (ein JPEG „… (bearbeitet).jpg“ neben dem Original im Album) – beide unten im Panel „Bearbeiten“.
-- **RAW** (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 …), HEIC, AVIF, TIFF, JPEG XL, Videos. Auf Macs mit Intel-Prozessor liest ThixPhoto
+- **RAW** (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 …), HEIC, AVIF, TIFF, JPEG XL, Videos. Auf Macs mit Intel-Prozessor liest MatPhoto
   JPEG, PNG, WebP, GIF und BMP; RAW, HEIC und TIFF brauchen dort ImageMagick, das es für Intel-Macs nicht mehr gibt.
-- **Importieren** von Speicherkarte, Telefon oder Ordner wie in MatPhoto: ThixPhoto schlägt die Alben vor – Fotos, die zeitlich und
+- **Importieren** von Speicherkarte, Telefon oder Ordner wie in MatPhoto: MatPhoto schlägt die Alben vor – Fotos, die zeitlich und
   örtlich nah sind, zusammen, benannt nach dem Ort (offline, Orte von GeoNames), ein benannter Ordner als ein Album, Bildschirmfotos
   je Monat – mit Vorschaubildern; jede Gruppe in ein neues oder ein vorhandenes Album, neue Alben auch in einem anderen Album. Was die
   Bibliothek schon hat, erkennt es am Inhalt, auch unter anderem Namen. Kopiert oder verschiebt (die Karte wird leer) mit XMP-Dateien
@@ -61,17 +61,17 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   (lesbar für Lightroom, IMatch und jedes andere Programm); was du selbst geschrieben hast, bleibt. Auf Wunsch gleich beim Import,
   im Hintergrund. Die **Suche nach Bedeutung** findet Fotos auch mit anderen Wörtern: „baden“ findet den Badesee und das Meer.
   Mit Ollama oder LM Studio verlassen die Fotos den Computer nicht.
-- **Entdecken** (wie in MatPhoto): Alben, die ThixPhoto selbst bildet – **Orte** (Städte und Länder aus den GPS-Positionen, offline),
+- **Entdecken** (wie in MatPhoto): Alben, die MatPhoto selbst bildet – **Orte** (Städte und Länder aus den GPS-Positionen, offline),
   **Arten** (Videos, Bildschirmfotos, Selfies, Panoramen, Live Photos, Animationen, RAW-Fotos, ohne Datum, ohne Ort), **Jahre** und
   **Kameras**, jedes als Karte mit dem neuesten Foto und der Anzahl; oben die Personen mit den meisten Fotos. Eine Karte öffnet ihre
   Fotos im Raster. Für jede Bibliothek – Ordner, NAS und MatPhoto – aus dem Index auf diesem Computer. In einer MatPhoto-Bibliothek
-  kennt ThixPhoto Bildschirmfotos nur am Namen; „Animationen“ und „Ohne Datum“ fehlen dort, weil MatPhoto sie den Apps nicht sagt.
-- **Personen** (wie MatPhoto, ohne Cloud): ThixPhoto findet die Gesichter auf den Fotos – auf diesem Computer, im Hintergrund nach
+  kennt MatPhoto Bildschirmfotos nur am Namen; „Animationen“ und „Ohne Datum“ fehlen dort, weil MatPhoto sie den Apps nicht sagt.
+- **Personen** (wie MatPhoto, ohne Cloud): MatPhoto findet die Gesichter auf den Fotos – auf diesem Computer, im Hintergrund nach
   Import und Scan – und fasst sie zu Personen zusammen; ein neues Gesicht kommt zur Person des ähnlichsten Gesichts, so werden Kind und
   Erwachsener eine Person. Auf der Seite **Personen** benennen, „**Dieselbe Person wie …**“, Gesichter **verschieben**, „**Nicht diese
   Person**“, **vergessen**; im Raster nach einer Person filtern, im Infobereich die Gesichter eines Fotos benennen. Ein Name kommt als
   Gesichtsbereich (MWG) in die XMP-Datei: andere Computer, **MatPhoto**, **Lightroom** und **digiKam** sehen ihn. Aus, bis du sie unter
-  Einstellungen › Personen einschaltest (dann lädt ThixPhoto einmal zwei Modelle, etwa 37 MB).
+  Einstellungen › Personen einschaltest (dann lädt MatPhoto einmal zwei Modelle, etwa 37 MB).
 - **Mehrere Computer, eine Bibliothek**: Jeder Computer schreibt sein eigenes Änderungsprotokoll in die Bibliothek; was am PC
   bewertet wird, steht Sekunden später auf dem Laptop – ohne Datenbank auf der NAS. Das Format ist offen:
   [docs/FORMAT.md](docs/FORMAT.md).
@@ -97,20 +97,20 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 
 ## Installieren
 
-Die neueste Version steht unter [Releases](https://github.com/Real-TTX/ThixPhoto/releases):
+Die neueste Version steht unter [Releases](https://github.com/Real-TTX/MatPhotoDesktop/releases):
 
-- **Windows**: `ThixPhotoSetup.exe` herunterladen und starten – installiert für dein Benutzerkonto, ohne Administratorrechte.
-- **macOS**: `ThixPhoto-macOS-arm64.dmg` (Apple Silicon) bzw. `-x64.dmg` (Intel) öffnen und ThixPhoto in „Programme“ ziehen. Ohne
+- **Windows**: `MatPhotoSetup.exe` herunterladen und starten – installiert für dein Benutzerkonto, ohne Administratorrechte.
+- **macOS**: `MatPhoto-macOS-arm64.dmg` (Apple Silicon) bzw. `-x64.dmg` (Intel) öffnen und MatPhoto in „Programme“ ziehen. Ohne
   Apple-Signatur fragt macOS beim ersten Start einmal nach (Rechtsklick › Öffnen).
 
 Kanäle: **Release** (Branch `main`, Version `0.1.<build>-<datum>`) und **Nightly** (Branch `dev`, `nightly-<build>-<datum>`); lokale
-Builds heißen `local-<datum>`. Die Version steht unten links im Menü – ein Klick öffnet „Über ThixPhoto“.
+Builds heißen `local-<datum>`. Die Version steht unten links im Menü – ein Klick öffnet „Über MatPhoto“.
 
 ## Erste Schritte
 
 1. **Bibliothek anlegen**: Ordner wählen (z. B. `D:\Fotos`) oder die Freigabe der NAS (`\\nas\fotos`) mit Benutzer und Passwort –
    oder bei MatPhoto im Browser anmelden und die Bibliothek wählen.
-2. ThixPhoto liest die Ordner, die Vorschaubilder entstehen im Hintergrund.
+2. MatPhoto liest die Ordner, die Vorschaubilder entstehen im Hintergrund.
 3. **Importieren** (Strg+I) holt neue Fotos von der Karte in passende Alben.
 4. Doppelklick oder Enter öffnet die **Fotoansicht**; Esc geht zurück.
 5. **KI** (optional): [Ollama](https://ollama.com) installieren, `ollama pull gemma3` (sieht Bilder) und `ollama pull embeddinggemma`
@@ -126,10 +126,10 @@ Zoom, R zuschneiden (Enter Fertig, Esc Abbrechen, X Hoch/Quer), E Panel, F nur d
 
 ## Für Administratoren
 
-Richtlinien (Windows `HKLM\SOFTWARE\Policies\ThixPhoto`, macOS Konfigurationsprofil `info.schmoldt.thixphoto`):
+Richtlinien (Windows `HKLM\SOFTWARE\Policies\MatPhoto`, macOS Konfigurationsprofil `info.schmoldt.matphoto.desktop`):
 `LockConfiguration`, `DisableCloud`, `DisableUpdates`, `DisableDelete`, `DisableMatPhoto`, `DisableAi` (keine Fotos an ein Modell, keine
 Suche nach Bedeutung). Stille Installation:
-`ThixPhotoSetup.exe --quiet [--autostart=yes|no] [--desktop-shortcut=yes|no] [--automatic-updates=yes|no] [--start]`,
+`MatPhotoSetup.exe --quiet [--autostart=yes|no] [--desktop-shortcut=yes|no] [--automatic-updates=yes|no] [--start]`,
 Deinstallation `--uninstall --quiet`.
 
 ## Entwicklung
@@ -137,18 +137,18 @@ Deinstallation `--uninstall --quiet`.
 .NET 10, Avalonia 11.3 mit MatDesktop, SkiaSharp, Magick.NET (ImageMagick + LibRaw), MetadataExtractor, SQLite.
 
 ```powershell
-dotnet build ThixPhoto.slnx
+dotnet build MatPhoto.slnx
 ```
 
 ```powershell
-dotnet test ThixPhoto.slnx
+dotnet test MatPhoto.slnx
 ```
 
 ```powershell
-dotnet run --project src/ThixPhoto -- --snapshot docs/images
+dotnet run --project src/MatPhoto -- --snapshot docs/images
 ```
 
-Aufbau, Regeln und Schnittstellen: [CLAUDE.md](CLAUDE.md). Die Schnittstelle, die MatPhoto für ThixPhoto bereitstellt:
+Aufbau, Regeln und Schnittstellen: [CLAUDE.md](CLAUDE.md). Die Schnittstelle, die MatPhoto für MatPhoto bereitstellt:
 [docs/MATPHOTO-API.md](docs/MATPHOTO-API.md).
 
 © Matthias Schmoldt

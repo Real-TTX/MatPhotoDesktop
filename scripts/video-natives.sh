@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Fetches ThixPhoto's video natives (FFmpeg + OpenAL Soft, our own LGPL build: .github/workflows/video-natives.yml) of the release
+# Fetches MatPhoto's video natives (FFmpeg + OpenAL Soft, our own LGPL build: .github/workflows/video-natives.yml) of the release
 # natives/video-natives.json names, checks their SHA-256, unpacks them into natives/pkg/runtimes/<rid>/native/ and packs
 # natives/Thix.VideoNatives.csproj into the local NuGet feed natives/feed (version = "version" of the json, e.g. 9.1.0.<run>).
 # Local development and CI alike (Git Bash on Windows); natives/download, natives/pkg and natives/feed are not in git.
@@ -17,7 +17,7 @@ value() { sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\([^\"]*\)\".*/\1/p" "$man
 tag=$(value tag)
 version=$(value version)
 repository=$(value repository)
-repository=${repository:-Real-TTX/ThixPhoto}
+repository=${repository:-Real-TTX/MatPhotoDesktop}
 [ -n "$tag" ] && [ -n "$version" ] || { echo "natives/video-natives.json has no tag or version" >&2; exit 1; }
 
 if command -v sha256sum > /dev/null; then sha=(sha256sum); else sha=(shasum -a 256); fi

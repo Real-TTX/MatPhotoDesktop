@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/MatPhoto.Core/MatPhoto.Core.csproj" />
+    <Project Path="src/MatPhoto/MatPhoto.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/MatPhoto.Tests/MatPhoto.Tests.csproj" />
+    <Project Path="tests/MatPhoto.UiTests/MatPhoto.UiTests.csproj" />
+  </Folder>
+</Solution>

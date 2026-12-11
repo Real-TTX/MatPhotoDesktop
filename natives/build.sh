@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds ThixPhoto's video natives of one RID from the exact source tarballs: a minimal LGPL FFmpeg (avcodec, avformat, avutil,
+# Builds MatPhoto's video natives of one RID from the exact source tarballs: a minimal LGPL FFmpeg (avcodec, avformat, avutil,
 # avfilter with five filters, swscale, swresample, zlib static) and OpenAL Soft, as shared libraries under their soname.
 # Run by .github/workflows/video-natives.yml (never needed locally: scripts/video-natives.sh fetches the published zips).
 #
@@ -195,7 +195,7 @@ cmp "$zsrc/LICENSE" "$stage/LICENSES/zlib-LICENSE"
 # shellcheck disable=SC1091
 . "$sources/sources.env"
 cat > "$stage/BUILD.txt" <<EOF
-ThixPhoto video natives ($rid), built by .github/workflows/video-natives.yml of ${GITHUB_REPOSITORY:-Real-TTX/ThixPhoto}
+MatPhoto video natives ($rid), built by .github/workflows/video-natives.yml of ${GITHUB_REPOSITORY:-Real-TTX/MatPhotoDesktop}
 run ${GITHUB_RUN_NUMBER:-local} (${GITHUB_SHA:-local}), $(date -u +%Y-%m-%d)
 
 FFmpeg $FFMPEG_TAG (commit $FFMPEG_COMMIT), LGPL version 2.1 or later, unmodified source ffmpeg-$FFMPEG_VERSION.tar.xz
@@ -206,7 +206,7 @@ zlib $ZLIB_VERSION (static, in avcodec/avformat), zlib licence
 compiler: $compiler
 
 The exact source tarballs are attached to the same GitHub release as this zip. Each library is a separate shared library
-and can be replaced by a compatible build (ThixPhoto: THIXPHOTO_VIDEO_LIBS=<folder> or <data>/video-libs/).
+and can be replaced by a compatible build (MatPhoto: MATPHOTO_VIDEO_LIBS=<folder> or <data>/video-libs/).
 EOF
 
 files_json=$(for lib in "${libs[@]}"; do printf '"%s":%s\n' "$lib" "$(wc -c < "$stage/$lib" | tr -d ' ')"; done | paste -sd, -)

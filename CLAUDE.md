@@ -2,7 +2,7 @@
 
 Guidance for working in this repository. Keep it in sync with the code: update it whenever architecture, interfaces or conventions change.
 
-## What ThixPhoto is
+## What MatPhoto is
 
 A **photo library and editor** for **Windows and macOS** (desktop app with a window and a tray / menu bar icon) – an alternative to
 Adobe Lightroom without a catalog only one computer can read. A **library** is a folder of human-readable album folders
@@ -18,17 +18,17 @@ code, comments and identifiers English.
 Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.4.0** (the desktop toolkit of MatDesign, branch `dev`: the ribbon line and the window placement), SQLite
 (Microsoft.Data.Sqlite), **SkiaSharp 2.88** (decode, develop, encode – use the 2.88 APIs), **Magick.NET-Q8** (HEIC, TIFF, RAW via
 LibRaw, EXIF writing; optional at run time: `MagickSupport.IsAvailable` – Magick.NET 15 has no native library for Intel Macs, there
-ThixPhoto reads only what Skia reads, the sample photos have no EXIF and `[MagickFact]` tests are skipped), **MetadataExtractor** (EXIF, XMP, QuickTime),
+MatPhoto reads only what Skia reads, the sample photos have no EXIF and `[MagickFact]` tests are skipped), **MetadataExtractor** (EXIF, XMP, QuickTime),
 **FFmpeg 9 (avcodec 63) through FFmpeg.AutoGen 9.0.1.1** and **OpenAL Soft** for videos (our own LGPL build, optional at run time:
 `VideoSupport.IsAvailable` – without the libraries photos work and videos show their icon). The scaffolding (setup, updates, autostart, tray, self test,
 snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY, SETUP.
 
 ## Build / run / test
 
-- `dotnet build ThixPhoto.slnx` – expected: 0 warnings, 0 errors. On Windows the projects target `net10.0-windows10.0.19041.0`,
+- `dotnet build MatPhoto.slnx` – expected: 0 warnings, 0 errors. On Windows the projects target `net10.0-windows10.0.19041.0`,
   elsewhere `net10.0` (`DesktopTargetFramework` in `Directory.Build.props`).
-- `dotnet test ThixPhoto.slnx`:
-  - `tests/ThixPhoto.Tests` (no UI): the format (`FormatTests`: album names, XMP round trip incl. foreign properties and Adobe-named
+- `dotnet test MatPhoto.slnx`:
+  - `tests/MatPhoto.Tests` (no UI): the format (`FormatTests`: album names, XMP round trip incl. foreign properties and Adobe-named
     sidecars, journals, media types), folder libraries (`LibraryTests`: read, search, marks into XMP + journal, **two computers on one
     share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, export, policies), the import (`ImportTests`:
     MatPhoto's content hash (a photo whole, a large video by its size and ends), towns offline (60 km, German country names), albums by time
@@ -41,7 +41,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     the file of a folder library, the review's reasons and fates – rejected with its moment, discarded left on the card or into the system's trash with
     its sidecar, a group discarded whole, a file of an album switched off –, a MatPhoto library's rules through `FakeMatPhoto` and its marks, an older
     MatPhoto; step 4 with a stand-in model – the mean colour as the embedding –: a receipt rejected, the next one discarded by "ähnlich", a word, off on
-    this computer nothing; with `THIXPHOTO_IMAGE_MODEL` the real model); into MatPhoto the sidecar in the upload (an older MatPhoto: the marks put after it), `contentHash` saving
+    this computer nothing; with `MATPHOTO_IMAGE_MODEL` the real model); into MatPhoto the sidecar in the upload (an older MatPhoto: the marks put after it), `contentHash` saving
     every download and MatPhoto's own duplicate answer leaving the card as it is), albums inside
     albums (`AlbumNestingTests`: a move with photos, sidecars and the albums inside, back to "Oberste Ebene", what is refused (also hidden
     folders and the trash that are there on disk, a year's name at the top – in a library without year folders too –, a folder the index still
@@ -62,11 +62,11 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     speaks `developRead`, `X-MatPhoto-Picture: undeveloped`, `albums/rename` into another folder, `albums/trash`, MatPhoto's `CleanPath` of a path an
     app sends, an album trashed by another device or found by its scan, holds a single-photo GET and can be down), ThixCloud against `FakeCloud` (`CloudSyncTests`),
     the AI against `FakeAi` (`AiTests`: OpenAI API with a chat that answers per album and concept vectors – the UI tests link it too;
-    `RealAiTests` only with `THIXPHOTO_REAL_AI=http://localhost:11434/v1`: a real model describes the samples, a report shows the
+    `RealAiTests` only with `MATPHOTO_REAL_AI=http://localhost:11434/v1`: a real model describes the samples, a report shows the
     similarities of nine searches – run it after changing the prompt, the embedding prefixes or the cut),
     setup/autostart/updates (`PlatformTests`), the faces (`FaceTests`: the port of MatPhoto's engine – the similarity onto the template, the grid of
     YuNet, the boxes that overlap, the RGB order of the pixels – and of its grouping, a child joining the grown-up through the most alike face; with
-    `THIXPHOTO_FACE_MODELS=<folder with the two .onnx>` the real models load and find nothing on a picture without a face), people (`PeopleTests`, faces
+    `MATPHOTO_FACE_MODELS=<folder with the two .onnx>` the real models load and find nothing on a picture without a face), people (`PeopleTests`, faces
     from `FaceService.FindForTests`: grouped, a name into every sidecar as an MWG region with the centre and `stDim`, a journal line, another computer
     without the recognition reading the names, "Nicht diese Person" into the sidecar and respected after the file changed, a new photo of a named person
     named by itself, "Dieselbe Person wie" and a name another person has joining them, a face moved to a new name, forgetting; Lightroom's regions as
@@ -83,16 +83,16 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     reject never, a second computer (`TestData.UseComputer`) trashing what it rejected and leaving a photo whose sidecar another program took out of
     "Abgelehnt", the first computer learning it from the journal, a photo brought back from the trash rejected from now on, off again; a folder library not open changed in its manifest, one not reachable showing
     nothing; a MatPhoto library: its `rejectedTrashDays` shown read only, the moment from its answers and the change feed, never sent, never trashed by
-    ThixPhoto, its trash for "Alle in den Papierkorb"; an older MatPhoto without both; an index of schema 8 reading only the sidecars of its rejected
+    MatPhoto, its trash for "Alle in den Papierkorb"; an older MatPhoto without both; an index of schema 8 reading only the sidecars of its rejected
     photos again), the video engine (`VideoTests`, `[VideoFact]`: skipped without the natives unless
-    `THIXPHOTO_REQUIRE_VIDEO=1`, which CI sets – the version/licence, the probe of every fixture (length, display size with SAR then the file's
+    `MATPHOTO_REQUIRE_VIDEO=1`, which CI sets – the version/licence, the probe of every fixture (length, display size with SAR then the file's
     rotation, codecs, start time), exact seeks, VFR times, second 0 of a WMV and an MTS, bwdif, colours by matrix and range, the strip, the sound,
     broken and empty files, umlauts, a file moved and deleted while it is open, the GC and the callbacks, the watchdog over a read that hangs, the crash
     guard; the reading rules of `VideoEdit` without the engine), videos in a folder library (`VideoLibraryTests`: the poster tile and the facts with it,
     a phone's SAR, the turn of the sidecar, the poster key (turn, mirror, range, poster – never the sound or the length), Lightroom's values on a
     video not "bearbeitet", a poster of this computer's cache surviving the trimming and a second computer using the shared one without reading the
-    video, a broken file and a voice memo, a video that crashed ThixPhoto twice, thirty videos that hang never taking a photo's slot and giving their
-    own back, an index set back to schema 5 by an older ThixPhoto), the video format (`VideoFormatTests`: the strict number of the four video
+    video, a broken file and a voice memo, a video that crashed MatPhoto twice, thirty videos that hang never taking a photo's slot and giving their
+    own back, an index set back to schema 5 by an older MatPhoto), the video format (`VideoFormatTests`: the strict number of the four video
     properties (one shared rule: five digits, nine decimals at most – the table MatPhoto has too, with the overflow and the long text), garbage in any value of a photo's or video's sidecar never making the read throw, the writing with at most three decimals, a round trip, marks and developments keeping them byte for
     byte, element forms and several descriptions, a photo ignoring them, Adobe's sidecar of a Live Photo staying the photo's, an edit into sidecar +
     journal + index and a second computer, only what the view changed going onto what the library has, a range under 0.1 s refused, a sidecar that
@@ -114,12 +114,12 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     longer than the idle timeout; with `[VideoFact]` a large original read through ranges by the engine – a frame and a seek), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`, the clock moved only after the player's thread turned on its last time – `FfmpegVideoPlayer.Turns` –, so a busy runner makes them slower, never different; real time only in waits for a state, 10 s at most: frames in order by the
     sound's clock, the range and its end, the loop, frame steps also with VFR, a seek while playing and a keyframe seek while dragging, fifty openings and
     stops, a stop from its own event, a stop while a read hangs, no sound device, sound only, OpenAL through its `null` driver – `ALSOFT_DRIVERS=null`);
-    `VideoSyncReport` only with `THIXPHOTO_VIDEO_SYNC=<folder>` and alone (OpenAL's `wave` driver records what is played; the report compares the
-    flash frames of `h263-amr.3gp` handed to the view with its beeps – run it after changing the player; `THIXPHOTO_VIDEO_SAMPLE=<file>` plays one more; `THIXPHOTO_VIDEO_DEVICE=<file>` plays a file through this computer's real sound device and
-    writes `<file>.device-report.txt`). The **shared video fixtures** are in `tests/ThixPhoto.Tests/Fixtures/Video` with
+    `VideoSyncReport` only with `MATPHOTO_VIDEO_SYNC=<folder>` and alone (OpenAL's `wave` driver records what is played; the report compares the
+    flash frames of `h263-amr.3gp` handed to the view with its beeps – run it after changing the player; `MATPHOTO_VIDEO_SAMPLE=<file>` plays one more; `MATPHOTO_VIDEO_DEVICE=<file>` plays a file through this computer's real sound device and
+    writes `<file>.device-report.txt`). The **shared video fixtures** are in `tests/MatPhoto.Tests/Fixtures/Video` with
     `SHA256SUMS` (synthetic, made by its `make.sh` in a throwaway `linuxserver/ffmpeg` container on ve-docker-2 – never Docker Desktop here;
     MatPhoto copies the same bytes; never commit real videos). No internet, no accounts.
-  - `tests/ThixPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
+  - `tests/MatPhoto.UiTests`: the UI rendered headless (`WindowTests`: first start, grid keys writing XMP, panel, menu tree, develop
     view writing sliders, album form, albums inside albums ("Liegt in" of the form – typing a name finds the place –, an album dragged in the
     menu – never into itself, also while a photo of it is open (the note over the photo saying so; beside Einstellungen and Über their message, every page a place for it, never the desktop), the album form beside the menu going on with it –, "Verschieben …" of the albums
     page – the moved album staying chosen there, also when dragged in the menu or moved by its form; a list keeping the row chosen on screen when a
@@ -155,7 +155,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     a library switch stopping the player, a video that cannot be played and no engine ("Mit dem Player des Systems öffnen"), no sound device and a
     turned file, the panel "Bearbeiten" (I/O/T, a turn with the mirror on as seen, Ton entfernen, undo, a time typed – all into the XMP file),
     in a MatPhoto library a video the engine cannot play opened from MatPhoto's rendition and the panel locked by an older MatPhoto, light/dark; with `[VideoFact]` the real engine: the poster in the grid and the real player with a `ManualClock` drawing into the view.
-  `THIXPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
+  `MATPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
   changing the engine or a look.
   Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`; after a test the token store stays in memory and
   `AppPaths` points to a folder of the tests, never back to the real one, so work that ends late writes nothing real). `SamplePhotos` (Core) draws 17 photos in five
@@ -172,7 +172,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   **CI:** the test steps stop a test that hangs after 10 minutes (`--blame-hang-timeout`, a full dump) and the step after 30;
   `scripts/test-hang-stacks.sh` then prints the tests in the order they ran, the stacks of every thread, the awaits that wait (`dumpasync`)
   and Avalonia's dispatchers into the log.
-- **Snapshots:** `dotnet run --project src/ThixPhoto -- --snapshot docs/images` draws every window headless (light, dark) from the
+- **Snapshots:** `dotnet run --project src/MatPhoto -- --snapshot docs/images` draws every window headless (light, dark) from the
   sample library "Familienfotos" (+ a NAS and a MatPhoto library that stay closed, two collections) with pinned clock 12.11.2026 14:32,
   version 1.0.0, computer ANNA-PC (the samples with drawn people named in their sidecars and the sample video: `SamplePhotos.Write(withPeople: true,
   withVideo: true)`): `setup-*`,
@@ -181,7 +181,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   (`main-video`: the sample video paused on its first frame, drawn by the engine without a sound device – skipped without the natives, so run the
   snapshots after `scripts/video-natives.sh`),
   `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`).
-- `ThixPhoto.exe --self-test <report>` checks the published (trimmed) program (JSON, SQLite, Skia, Magick, EXIF, XMP, develop,
+- `MatPhoto.exe --self-test <report>` checks the published (trimmed) program (JSON, SQLite, Skia, Magick, EXIF, XMP, develop,
   export, ONNX Runtime and a name of an MWG region becoming a person, token store, shortcuts, the video engine – FFmpeg 63 and LGPL, the licence
   texts, the embedded sample probed, a frame and its sound decoded, its poster, the video view with the real player, OpenAL's device or "kein
   Audiogerät" as a warning –, every window); CI runs it after every Windows publish, on the x64 app on the Intel macOS runner and on the arm64 app on
@@ -189,7 +189,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   lacks (Magick/EXIF and ONNX Runtime on an Intel Mac, shortcuts and the setup off Windows) is said in the report, not failed. The macOS job also
   unpacks both apps and checks their natives (`check-video-natives.sh … --others-allowed`) and signatures. A run on any branch but `main`/`dev`
   is channel `local`: built and tested, never published.
-- **The towns of the import** (`src/ThixPhoto.Core/Resources/Geo`: towns of 15,000 people or more of GeoNames, CC BY 4.0 – About names it)
+- **The towns of the import** (`src/MatPhoto.Core/Resources/Geo`: towns of 15,000 people or more of GeoNames, CC BY 4.0 – About names it)
   are a COPY of MatPhoto's `src/MatPhoto/Resources/Geo` (made by its `scripts/geonames.js`): never edit them here; copy both files again
   when MatPhoto renews them, so both apps name albums after the same towns. `GeoPlaces` is a port of MatPhoto's.
 - **Entdecken** follows MatPhoto's Explore (`LibraryService.ExploreAsync`, `MediaScope`, texts `Explore.*`): the same scopes (`place:DE/Hamburg`,
@@ -197,7 +197,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   same name; no date: neither metadata, name nor album; no place: a photo without a position that is no screenshot), limits (48 towns, 48 countries,
   24 cameras, 12 people) and order – change both apps together. The cover is the newest photo by its date (MatPhoto: the highest id), the same on every
   computer. Rejected photos are none of it (see Abgelehnt).
-- **Abgelehnt** is the mark of a throwaway photo – step 1 of MatPhoto's concept `docs/INBOX-RULES.md` (approved 9.12.2026; MatPhoto, ThixPhoto and the
+- **Abgelehnt** is the mark of a throwaway photo – step 1 of MatPhoto's concept `docs/INBOX-RULES.md` (approved 9.12.2026; MatPhoto, MatPhoto and the
   iOS app together): `thixphoto:RejectedAt` (FORMAT.md), the rejected photos out of the memories (`PhotoQuery.LeavesOutRejected` – one rule for every
   view; work on the whole index asks `PhotoScope.Everything`, never `All`), the view Abgelehnt, "Alle in den Papierkorb", `rejectedTrashDays` (folder
   library: the manifest and this computer's watch loop; MatPhoto: its server, shown only). Change it with MatPhoto. **Step 3** (10.12.2026): the
@@ -212,22 +212,22 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   `Imaging/ImageModel` (a port of MatPhoto's `Services/Images/ImageModel`: Google's SigLIP 2 base patch16-224 – picture fp16, text q4f16, Gemma's
   SentencePiece through Microsoft.ML.Tokenizers, 768 numbers, "Inhalt" by its own sigmoid ≥ 0.1 –; Skia for the picture; change both together) and
   `ImageModels` (three files, 603 MB, pinned to MatPhoto's revision, SHA-256, downloaded into `<data>/models` at the first switch;
-  `THIXPHOTO_IMAGE_MODEL` names another folder), `ImageModelService` (AppSettings.ImageModelEnabled – the switch above the rules in the library form,
+  `MATPHOTO_IMAGE_MODEL` names another folder), `ImageModelService` (AppSettings.ImageModelEnabled – the switch above the rules in the library form,
   tab Import –, `DisableAi`, embeddings kept per file and its time, `ContextFor`: the rejected photos of a folder library as examples, none of a
   MatPhoto library), `InboxRule.Similar/Contents` and `InboxContext` (MatPhoto's thresholds 0.78/0.82/0.86 and its sigmoid); the analysis embeds the photos of an import
   when a rule asks for it (`ImportItem.Embedding`).
 - **Face models:** not in the repository and not in the installer – `FaceModels` downloads YuNet and SFace (SHA-256 checked) into
   `<data>/models` when the recognition is switched on. For the real-model test take MatPhoto's (`node ../MatPhoto/scripts/models.js`) and set
-  `THIXPHOTO_FACE_MODELS`.
-- **The MatCloud contract** (`src/ThixPhoto.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again
-  with `node ../MatCloud/tools/contract-copy.js src/ThixPhoto.Core`. Sync collection names must match `^[a-z0-9][a-z0-9._-]*$`
+  `MATPHOTO_FACE_MODELS`.
+- **The MatCloud contract** (`src/MatPhoto.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again
+  with `node ../MatCloud/tools/contract-copy.js src/MatPhoto.Core`. Sync collection names must match `^[a-z0-9][a-z0-9._-]*$`
   (`libraries`, `develop-presets`, `export-presets`).
-- **MatDesktop** (`src/ThixPhoto/MatDesktop/`) is a COPY from MatDesign: never edit it here (the sidebar is our own
+- **MatDesktop** (`src/MatPhoto/MatDesktop/`) is a COPY from MatDesign: never edit it here (the sidebar is our own
   `Controls/PhotoSidebar` built from `MatNavItem`s because `MatNav` has no tree).
 - Icons: `cd tools && npm install && node logo.js && node render-icons.js` renders `branding/*.svg` into `branding/png` and
-  `src/ThixPhoto/Assets` with resvg (never a browser: a headless Edge with a fresh profile locks the Windows account). The aperture is the ONE
+  `src/MatPhoto/Assets` with resvg (never a browser: a headless Edge with a fresh profile locks the Windows account). The aperture is the ONE
   mark of the photo family (accent `#B81F8A`): MatPhoto draws it with its `scripts/logo.js` (a port – change both together), MatMobile takes
-  `branding/png/thixphoto-ios-1024.png` (no alpha) as its `AppIcon.png`.
+  `branding/png/matphoto-ios-1024.png` (no alpha) as its `AppIcon.png`.
 - **Video natives:** FFmpeg n9.1 (avcodec-63, avformat-63, avutil-61, avfilter-12 for bwdif, swscale-10, swresample-7) and OpenAL Soft 1.25.2 (+ static
   zlib) – seven libraries per RID (win-x64, osx-x64, osx-arm64) – come from OUR OWN LGPL build: `.github/workflows/video-natives.yml` runs
   `natives/build.sh` (a minimal configure, unmodified source tarballs) and publishes the GitHub release `video-natives-<ffmpeg>-<run>` with the zips,
@@ -236,12 +236,12 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   local feed `natives/feed` (git-ignored: `download/`, `pkg/`, `feed/`); `Directory.Build.props` (`VideoNativesVersion` = the json's version)
   references the package only when `natives/feed/Thix.VideoNatives.<version>.nupkg` is there – without it everything builds, videos are only not
   available and `[VideoFact]` skips. Locally: `bash scripts/video-natives.sh win-x64` once, then build and test as usual
-  (`THIXPHOTO_REQUIRE_VIDEO=1 ALSOFT_DRIVERS=null dotnet test ThixPhoto.slnx`); CI does the same before its restore.
-  `scripts/check-video-natives.sh <rid> <folder> [--others-allowed]` checks a folder (a stage of the workflow, `ThixPhoto.app/Contents/MacOS`):
+  (`MATPHOTO_REQUIRE_VIDEO=1 ALSOFT_DRIVERS=null dotnet test MatPhoto.slnx`); CI does the same before its restore.
+  `scripts/check-video-natives.sh <rid> <folder> [--others-allowed]` checks a folder (a stage of the workflow, `MatPhoto.app/Contents/MacOS`):
   exactly the seven libraries, system imports only (Windows), one architecture, `@rpath`, minos 13.0, valid signatures (macOS).
-  `VideoSupport` loads them lazily from `THIXPHOTO_VIDEO_LIBS=<folder>`, then `<data>/video-libs/`, then the shipped ones (the single-file
+  `VideoSupport` loads them lazily from `MATPHOTO_VIDEO_LIBS=<folder>`, then `<data>/video-libs/`, then the shipped ones (the single-file
   extraction folder, the program's folder, `runtimes/<rid>/native` beside it) – a person may replace them with a compatible build of their own
-  (LGPL; Über says so). The licence texts (`natives/LICENSES`, FFmpeg.AutoGen's MIT in `Resources/Licenses`) are embedded in ThixPhoto.Core and
+  (LGPL; Über says so). The licence texts (`natives/LICENSES`, FFmpeg.AutoGen's MIT in `Resources/Licenses`) are embedded in MatPhoto.Core and
   shown under Über with the link to the release (`VideoLicenses`). The build has the 3GP writer since video-natives-n9.1-3 (configure calls it `tgp`; n9.1-2 asked for
   `3gp` and lacked it): `VideoRemux` still falls back to the QuickTime writer when a build has none.
   **Rules:** never ship a third-party build (DevEnvy, Homebrew, pyav-ffmpeg, BtbN): a release requires `"origin": "own"` and `built` at most
@@ -251,13 +251,13 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   into `natives/video-natives.json` and `VideoNativesVersion` into `Directory.Build.props`. GitHub dispatches only workflows it knows from the
   default branch: a workflow file not on `main` yet is made known by a temporary `push:` trigger on its own branch (`branches: [<branch>]`,
   `paths: [.github/workflows/video-natives.yml]`), pushed once and removed again (as commits 153cfda / e8a2ff5 did).
-- `THIXPHOTO_DATA_DIR=<folder>` runs an own instance with its own data (and its own device id: a second "computer").
-- `scripts/package-macos.sh` builds `ThixPhoto.app`, the update zip and the dmg.
+- `MATPHOTO_DATA_DIR=<folder>` runs an own instance with its own data (and its own device id: a second "computer").
+- `scripts/package-macos.sh` builds `MatPhoto.app`, the update zip and the dmg.
 
 ## Map
 
 ```
-src/ThixPhoto.Core     (no UI) models, business layer (static classes), library format, imaging, sources, infrastructure, native code
+src/MatPhoto.Core     (no UI) models, business layer (static classes), library format, imaging, sources, infrastructure, native code
   MatCloud/            COPY of MatCloud's contract (CloudApps.Photo, general sync, sign-in, CloudHandoff)
   Models/              Photo (PhotoRecord, PhotoMarks – RejectedAt, RejectionFrom: the moment of a rejection set, kept or dropped with the flag –, PhotoFlag, ColorLabel, AlbumRecord, PhotoMetadata), Video (VideoEdit – Range/PosterMs, the
                        reading rules of the video format, Stamp –, VideoFacts), Develop (DevelopSettings,
@@ -360,7 +360,7 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        (Retry-After; 2 min in which neither progress, phase, queue nor state changed: PreparationPatience), turns 422 into its message, names the
                        file after `X-MatPhoto-Play`; a 404 in MatPhoto's words (StorageException.IsAnswered) = the video is gone, a bare one = an older
                        MatPhoto; every field of `video` may be null (not known yet); GetPlayableAsync (`play`) for the system player and the player's fallback, RenderVideoAsync (`render`))
-  Infrastructure/      AppStore (thixphoto.db: libraries, presets, sync state, ImportRun – the import history of this computer, never
+  Infrastructure/      AppStore (matphoto.db: libraries, presets, sync state, ImportRun – the import history of this computer, never
                        synced), CatalogStore (index.db per library: the index – a cache, rebuilt from the files; also the vectors of the
                        search by meaning and the content hashes: ContentHash, filled lazily by the import (WithSizes/SetContentHash) or
                        from MatPhoto's `contentHash`, forgotten by the upsert when size or time changed; CatalogStore.Faces: Photo.Faces = the
@@ -370,7 +370,7 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        video properties: UpdateVideoEdits); schema 6:
                        VideoFacts (+ the size and time of the file read: facts of a changed file count as none), DurationMs, VideoEdit (the edit
                        with the turn and mirror its poster shows); every writer takes the stamp from StampOf – a video's is its edit's, never
-                       the crs: values Lightroom left on it; the columns are added by pragma_table_info, so an index an older ThixPhoto set back
+                       the crs: values Lightroom left on it; the columns are added by pragma_table_info, so an index an older MatPhoto set back
                        to 5 opens again; schema 8: City + CountryCode – GeoPlaces.Nearest of the position, made by every write of a photo – and
                        Traits, filled by the upgrade from the positions and the names, the files of a folder library without a camera (and GIFs, WebPs)
                        marked to be read again (TraitsUnread → FileState.TraitsUnread, the scan wanted: the opening scans then at once);
@@ -419,7 +419,7 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        library's own cache on a share is never trimmed; the poster of a video of a folder library (VideoService.PosterAsync: the
                        frame of the poster rule, the turn and mirror of the development, the facts into the index; a broken file – or anything the engine
                        throws – is kept as failed until it changes; a share away or a read that does not answer keeps nothing (no failure, no
-                       poster) and is given up after two tries until the file changes or "Erneut versuchen"; a voice memo is not read again; one that crashed ThixPhoto twice or the engine missing gives no poster) is made before the
+                       poster) and is given up after two tries until the file changes or "Erneut versuchen"; a voice memo is not read again; one that crashed MatPhoto twice or the engine missing gives no poster) is made before the
                        photos' gate behind a slot of its own – one for the grid, one for the page's poster –, keyed by KeyOf: `vp1|turn|mirror|
                        TrimStart|TrimEnd|PosterTime` as stored, so a second computer finds it without reading the video; its slots for making thumbnails and previews (SlotCount, FreeSlots) are taken and given back
                        on the thread pool (MakeAsync in Task.Run), never through the caller's thread – a continuation posted to a UI dispatcher that ended never ran its
@@ -439,7 +439,7 @@ src/ThixPhoto.Core     (no UI) models, business layer (static classes), library 
                        FacePictureAsync (192 px from the undeveloped photo, kept in libraries/<id>/faces), WantedRegions + WriteRegionsAsync:
                        every write is a change of marks (CatalogService.ChangeMarksOfEachAsync: sidecar, journal, index); a MatPhoto library is
                        named in MatPhoto – its `marks.faces` are read only here)
-src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (starts where it was: MatWindow.RestorePlacement –
+src/MatPhoto          the app (Avalonia): App (start, single instance, setup, tray), MainWindow (starts where it was: MatWindow.RestorePlacement –
                        off the screens connected now centred in its default size, maximised or full screen again on the screen where it was, else the
                        primary one, with normal bounds that fit; PlacementChanged → SettingsService.Remember; title bar with the library chooser,
                        PhotoSidebar, page host with history), Pages/ (PhotosPage + InfoPanel (the faces of a photo, named there; the person filter; ShowExplore: the grid of an automatic album; the view Abgelehnt with "Alle in den Papierkorb" (asked first; not in a library only read), "Abgelehnte ausblenden" of albums and collections – AppSettings.HideRejected, kept by SettingsService.Remember),
@@ -463,7 +463,7 @@ src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, t
                        …). VideoPage is the video view (MainWindow.ShowItem routes by kind: a video there, a photo in the photo view; stepping
                        from one into the other replaces the view in the same list; the poster at once, the first frame of the range, keys Space/K,
                        J/L, , ., Home/End, M, ← →, F, F11 or a double click Vollbild – Esc ends it first –, the marks; no engine, a video it cannot
-                       read or one that crashed ThixPhoto: the message with "Mit dem Player des Systems öffnen" / "Erneut versuchen"; no sound
+                       read or one that crashed MatPhoto: the message with "Mit dem Player des Systems öffnen" / "Erneut versuchen"; no sound
                        device: a note; a sound without a picture: "Nur Ton"; VideoPage.Edit: the edit shown at once – the player's range, the
                        view's turn, the sound –, saved 600 ms after the last change or when a handle is let go, one save after the other and never
                        onto the next video, undo/redo, another computer's change taken while nothing waits; Rückgängig, Wiederholen, turn, Spiegeln,
@@ -479,13 +479,13 @@ src/ThixPhoto          the app (Avalonia): App (start, single instance, setup, t
                        DevelopForTests/DevelopFullForTests: a develop that waits or fails in the UI tests;
                        PhotosPage.ReadDevelopForTests: the read of "Entwicklung kopieren", which a paste waits for);
                        Dialogs/ (ChooseDialog, ExportDialog ("Videos": Original / verlustfrei / Als MP4 von MatPhoto, shown when videos are chosen), ConfirmDialog, FolderPicker), Tray/, Setup/, SelfTest, Snapshot
-tests/                 ThixPhoto.Tests, ThixPhoto.UiTests
+tests/                 MatPhoto.Tests, MatPhoto.UiTests
 docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what MatPhoto provides), images/ (snapshots)
 ```
 
 ## Rules
 
-- **Video engine:** UI tests never open a sound device (`NullAudioOutput`, `FakeVideoPlayer`); every FFmpeg/OpenAL call runs on a thread ThixPhoto owns (the player's thread, a VideoWork thread), never on the UI thread and
+- **Video engine:** UI tests never open a sound device (`NullAudioOutput`, `FakeVideoPlayer`); every FFmpeg/OpenAL call runs on a thread MatPhoto owns (the player's thread, a VideoWork thread), never on the UI thread and
   never in a callback the UI waits for; whatever native an engine object allocates is freed by the thread that uses it (a thread given up on leaks,
   it never frees under another one). Change the video format and the poster rule together with MatPhoto, like `DevelopEngine`.
 - **The files are the truth.** The index (`CatalogStore`) is a cache per computer; never put a database on the share. Every write to a

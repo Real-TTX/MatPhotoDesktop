@@ -1,4 +1,4 @@
-﻿// Renders the ThixPhoto logo (branding/*.svg) into every file the apps need, with resvg – no browser (a headless Edge with a fresh profile
+﻿// Renders the MatPhoto logo (branding/*.svg) into every file the apps need, with resvg – no browser (a headless Edge with a fresh profile
 // counts as a failed sign-in of the Windows account).
 //
 //   cd tools && npm install && node logo.js && node render-icons.js
@@ -12,9 +12,9 @@
 //   maskable   logo-maskable.svg  (full bleed, the mark in the safe circle: MatPhoto's PWA)
 // Output:
 //   branding/png/*                         every size as PNG (the macOS packaging script builds the .icns from them; MatMobile takes
-//                                          thixphoto-ios-1024.png as its AppIcon.png)
-//   src/ThixPhoto/Assets/thixphoto.ico     Windows program and window icon (16-256)
-//   src/ThixPhoto/Assets/*.png             window logo, tray icons
+//                                          matphoto-ios-1024.png as its AppIcon.png)
+//   src/MatPhoto/Assets/matphoto.ico     Windows program and window icon (16-256)
+//   src/MatPhoto/Assets/*.png             window logo, tray icons
 'use strict';
 
 const fs = require('fs');
@@ -25,7 +25,7 @@ const { Resvg } = require('@resvg/resvg-js');
 const root = path.resolve(__dirname, '..');
 const branding = path.join(root, 'branding');
 const pngDir = path.join(branding, 'png');
-const appAssets = path.join(root, 'src', 'ThixPhoto', 'Assets');
+const appAssets = path.join(root, 'src', 'MatPhoto', 'Assets');
 const fonts = { loadSystemFonts: true, defaultFontFamily: 'Segoe UI' };
 
 const svg = (name) => fs.readFileSync(path.join(branding, name), 'utf8');
@@ -103,35 +103,35 @@ const sizes = [16, 20, 24, 32, 40, 48, 64, 128, 256, 512, 1024];
 const bySize = {};
 for (const size of sizes) {
   bySize[size] = png(forSize(size), size);
-  fs.writeFileSync(path.join(pngDir, `thixphoto-${size}.png`), bySize[size]);
+  fs.writeFileSync(path.join(pngDir, `matphoto-${size}.png`), bySize[size]);
 }
 
 // macOS app icon: the tile keeps Apple's margin (824 of 1024).
 for (const size of [16, 32, 64, 128, 256, 512, 1024]) {
-  fs.writeFileSync(path.join(pngDir, `thixphoto-mac-${size}.png`), png(forSize(size), size, 0.92));
+  fs.writeFileSync(path.join(pngDir, `matphoto-mac-${size}.png`), png(forSize(size), size, 0.92));
 }
 
 // Windows program icon.
 const icoSizes = [16, 20, 24, 32, 40, 48, 64, 128, 256];
-fs.writeFileSync(path.join(appAssets, 'thixphoto.ico'), ico(icoSizes.map((size) => ({ size, bytes: bySize[size] }))));
+fs.writeFileSync(path.join(appAssets, 'matphoto.ico'), ico(icoSizes.map((size) => ({ size, bytes: bySize[size] }))));
 fs.writeFileSync(path.join(appAssets, 'logo-256.png'), bySize[256]);
 fs.writeFileSync(path.join(appAssets, 'logo-64.png'), bySize[64]);
 
 // Tray: Windows uses the small colour icon (light and dark task bars), macOS the template glyph (22 pt menu bar).
 fs.writeFileSync(path.join(appAssets, 'tray-windows.ico'), ico([16, 20, 24, 32].map((size) => ({ size, bytes: bySize[size] }))));
 fs.writeFileSync(path.join(appAssets, 'tray-macos.png'), png(tray, 44, 0.82));
-fs.writeFileSync(path.join(pngDir, 'thixphoto-tray-44.png'), png(tray, 44, 0.82));
+fs.writeFileSync(path.join(pngDir, 'matphoto-tray-44.png'), png(tray, 44, 0.82));
 
 // The full-bleed tile with the cloud (home screen icons, maskable).
 for (const size of [180, 192, 512]) {
-  fs.writeFileSync(path.join(pngDir, `thixphoto-cloud-${size}.png`), png(svg('logo-cloud.svg'), size));
+  fs.writeFileSync(path.join(pngDir, `matphoto-cloud-${size}.png`), png(svg('logo-cloud.svg'), size));
 }
 
 // The iOS app icon (no alpha) and the maskable PWA icon of the family.
-fs.writeFileSync(path.join(pngDir, 'thixphoto-ios-1024.png'), opaquePng(render(svg('logo-ios.svg'), 1024)));
-fs.writeFileSync(path.join(pngDir, 'thixphoto-maskable-512.png'), png(svg('logo-maskable.svg'), 512));
+fs.writeFileSync(path.join(pngDir, 'matphoto-ios-1024.png'), opaquePng(render(svg('logo-ios.svg'), 1024)));
+fs.writeFileSync(path.join(pngDir, 'matphoto-maskable-512.png'), png(svg('logo-maskable.svg'), 512));
 
 // The full logo with the word mark.
-fs.writeFileSync(path.join(pngDir, 'thixphoto-full.png'), new Resvg(svg('logo-full.svg'), { font: fonts }).render().asPng());
+fs.writeFileSync(path.join(pngDir, 'matphoto-full.png'), new Resvg(svg('logo-full.svg'), { font: fonts }).render().asPng());
 
 console.log('Icons written to', pngDir, appAssets);

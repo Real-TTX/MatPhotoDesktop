@@ -1,0 +1,71 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Models, business layer (static classes), infrastructure and the native parts of the desktop app (library format, imaging, sources,
+    SMB shares, trash) for Windows and macOS. No UI. Windows-only code is guarded by OperatingSystem.IsWindows() or
+    [SupportedOSPlatform("windows")].
+    MatCloud/ is a COPY of the contract of MatCloud (routes, DTOs, MatCloudClient): never edited here, copied again with
+    node ../MatCloud/tools/contract-copy.js src/MatPhoto.Core (see CLAUDE.md).
+  -->
+  <PropertyGroup>
+    <TargetFramework>$(DesktopTargetFramework)</TargetFramework>
+    <RootNamespace>MatPhoto.Core</RootNamespace>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <SupportedOSPlatformVersion Condition="'$(OS)' == 'Windows_NT'">10.0.17763.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MatPhoto.Tests" />
+    <InternalsVisibleTo Include="MatPhoto" />
+    <InternalsVisibleTo Include="MatPhoto.UiTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- What the setup offers (SETUP-08): read by InstallerOptions, published in the update manifest by CI -->
+    <EmbeddedResource Include="installer.json" LogicalName="installer.json" />
+    <!--
+      The towns of GeoNames (CC BY 4.0) for the import's album names: a COPY of MatPhoto's Resources/Geo (made by its scripts/geonames.js), so both
+      apps name albums after the same towns (see CLAUDE.md).
+    -->
+    <EmbeddedResource Include="Resources/Geo/cities.tsv.gz" LogicalName="MatPhoto.Core.Resources.Geo.cities.tsv.gz" />
+    <EmbeddedResource Include="Resources/Geo/countries.tsv" LogicalName="MatPhoto.Core.Resources.Geo.countries.tsv" />
+    <!-- The sample video (CLIP0001.3GP of SamplePhotos.Write(withVideo: true), the snapshots, the self test): the same bytes as the fixture h263-amr.3gp. -->
+    <EmbeddedResource Include="Resources/Video/sample.3gp" LogicalName="MatPhoto.Core.Resources.Video.sample.3gp" />
+    <!--
+      The licences of the video natives (FFmpeg, OpenAL Soft, zlib and what OpenAL Soft and the Windows build bring along) and of FFmpeg.AutoGen, shipped inside
+      the program (the Windows exe, the .app on macOS) and shown under Über; the manifest of the natives release names its tag (the source).
+    -->
+    <EmbeddedResource Include="../../natives/LICENSES/*" LogicalName="MatPhoto.Core.Licenses.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="Resources/Licenses/*" LogicalName="MatPhoto.Core.Licenses.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="../../natives/video-natives.json" LogicalName="MatPhoto.Core.video-natives.json" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.15" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Imaging: SkiaSharp (MIT) decodes, develops and encodes; Magick.NET (Apache 2.0, ImageMagick with LibRaw) reads the formats Skia cannot
+      (HEIC, TIFF, RAW) and writes EXIF; MetadataExtractor (Apache 2.0) reads EXIF, XMP and QuickTime metadata.
+    -->
+    <PackageReference Include="SkiaSharp" Version="2.88.9" />
+    <PackageReference Include="Magick.NET-Q8-AnyCPU" Version="15.1.0" />
+    <PackageReference Include="MetadataExtractor" Version="2.9.3" />
+    <!-- The recognition of faces (Faces/FaceEngine): ONNX Runtime (MIT) runs YuNet and SFace on the CPU; it has no library for Intel Macs (FaceEngine.IsAvailable). -->
+    <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
+    <PackageReference Include="Microsoft.ML.Tokenizers" Version="2.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
+      Videos (Video/): the FFmpeg libraries (LGPL) through FFmpeg.AutoGen (MIT; binds avcodec 63) and OpenAL Soft (LGPL) for the sound, loaded at run time by
+      VideoSupport. The libraries come from Thix.VideoNatives (our own build, scripts/video-natives.sh) when it is in natives/feed; without it the build works
+      and videos show their icon (Directory.Build.props).
+    -->
+    <PackageReference Include="FFmpeg.AutoGen" Version="9.0.1.1" />
+    <PackageReference Include="Thix.VideoNatives" Version="$(VideoNativesVersion)" Condition="'$(HasVideoNatives)' == 'true'" />
+  </ItemGroup>
+
+</Project>

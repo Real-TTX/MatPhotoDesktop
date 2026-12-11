@@ -1,17 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <!--
-    The local NuGet package of ThixPhoto's video natives: FFmpeg (avcodec, avformat, avutil, avfilter, swscale, swresample) and
+    The local NuGet package of MatPhoto's video natives: FFmpeg (avcodec, avformat, avutil, avfilter, swscale, swresample) and
     OpenAL Soft as runtimes/<rid>/native/, our own LGPL build (.github/workflows/video-natives.yml). No code, no build output.
-    Packed by scripts/video-natives.sh <rid>… from natives/pkg into natives/feed; not part of ThixPhoto.slnx.
+    Packed by scripts/video-natives.sh <rid>… from natives/pkg into natives/feed; not part of MatPhoto.slnx.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <PackageId>Thix.VideoNatives</PackageId>
     <PackageVersion Condition="'$(PackageVersion)' == ''">0.0.0-local</PackageVersion>
-    <Description>FFmpeg (LGPL 2.1 or later) and OpenAL Soft (LGPL 2 or later) shared libraries for ThixPhoto, built from the unmodified sources of the GitHub release video-natives-*.</Description>
+    <Description>FFmpeg (LGPL 2.1 or later) and OpenAL Soft (LGPL 2 or later) shared libraries for MatPhoto, built from the unmodified sources of the GitHub release video-natives-*.</Description>
     <PackageLicenseExpression>LGPL-2.1-or-later AND LGPL-2.0-or-later</PackageLicenseExpression>
-    <PackageProjectUrl>https://github.com/Real-TTX/ThixPhoto</PackageProjectUrl>
+    <PackageProjectUrl>https://github.com/Real-TTX/MatPhotoDesktop</PackageProjectUrl>
     <IsPackable>true</IsPackable>
     <IncludeBuildOutput>false</IncludeBuildOutput>
     <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>

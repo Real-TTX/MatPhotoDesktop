@@ -1,5 +1,5 @@
 {
-  "name": "thixphoto-tools",
+  "name": "matphoto-tools",
   "private": true,
   "description": "Build helpers: renders the logo into PNG/ICO files (render-icons.js) with resvg, without a browser.",
   "scripts": {
