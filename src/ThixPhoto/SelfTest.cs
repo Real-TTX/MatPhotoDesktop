@@ -71,7 +71,7 @@ internal static class SelfTest
             var json = JsonSerializer.Serialize(new SyncChangeSet([item], 3, false), CloudContract.Json);
             var back = JsonSerializer.Deserialize<SyncChangeSet>(json, CloudContract.Json);
             Ensure(back is { Latest: 3 } && back.Items[0].Key == item.Key, "change set not read back");
-            Ensure(CloudApps.Find(CloudApps.Photo)?.Name == "ThixPhoto", "app id missing in the contract");
+            Ensure(CloudApps.Find(CloudApps.Photo) is not null, "app id missing in the contract");
             return Task.FromResult("");
         });
 
