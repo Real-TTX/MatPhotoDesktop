@@ -28,7 +28,7 @@ internal sealed class TrayIcon : IDisposable
     public TrayIcon(App app)
     {
         _app = app;
-        _menu = new MatTrayMenu(AppInfo.ProductName, AppInfo.Version, () => _app.ExitApplication())
+        _menu = new MatTrayMenu(AppInfo.DisplayName, AppInfo.Version, () => _app.ExitApplication())
         {
             Open = () => _app.ShowMainWindow(),
             Settings = () => _app.ShowMainWindow(window => window.ShowSettings()),
@@ -154,7 +154,7 @@ internal sealed class TrayIcon : IDisposable
         }
         catch (BusinessException exception)
         {
-            ShowNotification("ThixPhoto", exception.Message, isWarning: true);
+            ShowNotification(AppInfo.DisplayName, exception.Message, isWarning: true);
         }
     }
 

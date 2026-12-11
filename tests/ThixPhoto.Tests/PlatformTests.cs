@@ -72,6 +72,43 @@ public sealed class PlatformTests : IDisposable
     }
 
     [Fact]
+    public void An_update_gives_the_shortcuts_of_an_installation_before_the_new_name_the_new_name()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        var program = Path.Combine(_data.Folder, "Programs", "ThixPhoto");
+        var shortcuts = Path.Combine(_data.Folder, "StartMenu");
+        InstallService.UseLocationsForTests(program, shortcuts, @"Software\ThixPhotoTests\Uninstall");
+        var source = Path.Combine(_data.Folder, "Downloads", "ThixPhotoSetup.exe");
+        Directory.CreateDirectory(Path.GetDirectoryName(source)!);
+        File.WriteAllBytes(source, new byte[1024 * 8]);
+        AutostartService.UseInMemoryEntry(false);
+        InstallService.Install(source, new InstallChoices(DesktopShortcut: false, Autostart: false), _ => { });
+
+        // what a version before the new name left: ThixPhoto.lnk in the Start menu and on the desktop
+        Assert.EndsWith("MatPhoto.lnk", InstallService.StartMenuShortcut);
+        File.Delete(InstallService.StartMenuShortcut);
+        Directory.CreateDirectory(Path.GetDirectoryName(InstallService.LegacyDesktopShortcut)!);
+        File.WriteAllBytes(InstallService.LegacyStartMenuShortcut, [1]);
+        File.WriteAllBytes(InstallService.LegacyDesktopShortcut, [1]);
+        Assert.True(InstallService.HasDesktopShortcut);
+
+        InstallService.Install(source, null, _ => { });
+        Assert.True(File.Exists(InstallService.StartMenuShortcut));
+        Assert.True(File.Exists(InstallService.DesktopShortcut), "the desktop shortcut stays, with the new name");
+        Assert.False(File.Exists(InstallService.LegacyStartMenuShortcut));
+        Assert.False(File.Exists(InstallService.LegacyDesktopShortcut));
+
+        File.WriteAllBytes(InstallService.LegacyStartMenuShortcut, [1]);
+        InstallService.Uninstall(deleteUserData: false, _ => { });
+        Assert.False(File.Exists(InstallService.LegacyStartMenuShortcut));
+        Assert.False(File.Exists(InstallService.DesktopShortcut));
+    }
+
+    [Fact]
     public void The_command_line_carries_the_install_options_and_refuses_what_it_does_not_know()
     {
         var request = InstallerOptions.Parse(["--quiet", "--desktop-shortcut=yes", "--autostart=no", "--automatic-updates=Nein", "--start"]);

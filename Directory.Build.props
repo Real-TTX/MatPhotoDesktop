@@ -8,7 +8,7 @@
     <Deterministic>true</Deterministic>
     <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
     <Company>Matthias Schmoldt</Company>
-    <Product>ThixPhoto</Product>
+    <Product>MatPhoto</Product>
     <Authors>Matthias Schmoldt</Authors>
     <Copyright>© Matthias Schmoldt</Copyright>
     <SatelliteResourceLanguages>de;en</SatelliteResourceLanguages>
@@ -73,7 +73,7 @@
   <ItemGroup>
     <AssemblyMetadata Include="ThixPhotoChannel" Value="$(Channel)" />
     <AssemblyMetadata Include="ThixPhotoBuildNumber" Value="$(BuildNumber)" />
-    <AssemblyMetadata Include="ThixPhotoRepository" Value="Real-TTX/ThixPhoto" />
+    <AssemblyMetadata Include="ThixPhotoRepository" Value="Real-TTX/MatPhotoDesktop" />
   </ItemGroup>
 
 </Project>

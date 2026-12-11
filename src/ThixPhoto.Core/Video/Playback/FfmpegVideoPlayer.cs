@@ -187,7 +187,7 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
             if (!_stop)
             {
                 Log.Warning($"Video: {exception.GetType().Name}: {exception.Message}");
-                Error = Facts?.VideoCodec is { } codec ? $"ThixPhoto kann dieses Video nicht abspielen ({CodecName(codec)})." : "ThixPhoto kann dieses Video nicht abspielen.";
+                Error = Facts?.VideoCodec is { } codec ? $"MatPhoto kann dieses Video nicht abspielen ({CodecName(codec)})." : "MatPhoto kann dieses Video nicht abspielen.";
                 SetState(PlayerState.Failed);
             }
         }

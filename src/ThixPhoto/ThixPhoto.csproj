@@ -13,7 +13,7 @@
     <RootNamespace>ThixPhoto</RootNamespace>
     <ApplicationIcon>Assets\thixphoto.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
-    <AssemblyTitle>ThixPhoto</AssemblyTitle>
+    <AssemblyTitle>MatPhoto</AssemblyTitle>
     <AvaloniaVersion>11.3.22</AvaloniaVersion>
     <!-- Bindings in data templates resolve by reflection (the rows are plain view models). -->
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>

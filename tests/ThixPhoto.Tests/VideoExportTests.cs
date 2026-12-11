@@ -93,16 +93,16 @@ public sealed class VideoExportTests : IDisposable
     [VideoFact]
     public void What_cannot_be_copied_losslessly_says_so()
     {
-        Assert.Equal("WMV-Videos kann ThixPhoto noch nicht verlustfrei kürzen.", Assert.Throws<BusinessException>(() => VideoRemux.OutputExtension("x.wmv")).Message);
+        Assert.Equal("WMV-Videos kann MatPhoto noch nicht verlustfrei kürzen.", Assert.Throws<BusinessException>(() => VideoRemux.OutputExtension("x.wmv")).Message);
         using (var input = VideoFixtures.Open("h264-aac.mov"))
         {
-            Assert.Equal("Ein gespiegeltes Video kann ThixPhoto noch nicht verlustfrei speichern.",
+            Assert.Equal("Ein gespiegeltes Video kann MatPhoto noch nicht verlustfrei speichern.",
                 Assert.Throws<BusinessException>(() => VideoRemux.Write(input, Out("flip.mov"), VideoEdit.Empty, 0, true, 3000)).Message);
         }
 
         using (var input = VideoFixtures.Open("mjpeg-pcm.avi"))
         {
-            Assert.Equal("Gedreht speichern kann ThixPhoto nur MP4-, MOV- und 3GP-Videos verlustfrei.",
+            Assert.Equal("Gedreht speichern kann MatPhoto nur MP4-, MOV- und 3GP-Videos verlustfrei.",
                 Assert.Throws<BusinessException>(() => VideoRemux.Write(input, Out("turn.avi"), VideoEdit.Empty, 1, false, 2000)).Message);
         }
     }

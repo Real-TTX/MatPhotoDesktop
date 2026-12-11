@@ -116,7 +116,7 @@ public partial class SettingsPage : UserControl
             {
                 FacesRow.Description = FaceService.ModelsThere
                     ? "Sieht sich die Fotos im Hintergrund an, neue gleich nach dem Import. Die Modelle sind auf diesem Computer."
-                    : $"Sieht sich die Fotos im Hintergrund an, neue gleich nach dem Import. Beim ersten Einschalten lädt ThixPhoto zwei Modelle (YuNet und SFace aus dem OpenCV Model Zoo, {FaceModels.DownloadMegabytes} MB).";
+                    : $"Sieht sich die Fotos im Hintergrund an, neue gleich nach dem Import. Beim ersten Einschalten lädt MatPhoto zwei Modelle (YuNet und SFace aus dem OpenCV Model Zoo, {FaceModels.DownloadMegabytes} MB).";
                 FacesProgress.Value = status.Photos == 0 ? 0 : 100.0 * status.Looked / status.Photos;
             }
 

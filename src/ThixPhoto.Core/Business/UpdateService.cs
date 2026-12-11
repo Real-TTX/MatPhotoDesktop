@@ -89,7 +89,7 @@ public static class UpdateService
 
             if (!IsNewer(manifest, AppInfo.Channel, AppInfo.BuildNumber))
             {
-                return Remember(new UpdateCheckResult(false, "ThixPhoto ist aktuell."));
+                return Remember(new UpdateCheckResult(false, $"{AppInfo.DisplayName} ist aktuell."));
             }
 
             return Remember(PackageFor(manifest, PlatformKey) is null

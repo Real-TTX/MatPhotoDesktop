@@ -94,7 +94,7 @@ public static class ExportService
         var photo = CatalogService.Find(id) ?? throw new BusinessException("Das Foto gibt es nicht mehr.");
         if (photo.Kind != MediaKind.Photo)
         {
-            throw new BusinessException("Von einem Video speichert ThixPhoto keine Kopie.");
+            throw new BusinessException("Von einem Video speichert MatPhoto keine Kopie.");
         }
 
         var original = await session.Source.GetOriginalAsync(photo, cancellationToken);

@@ -58,7 +58,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     {
         if (string.IsNullOrEmpty(token))
         {
-            throw new StorageException(StorageErrorKind.Authentication, "ThixPhoto ist bei MatPhoto nicht angemeldet. Bitte in der Bibliothek neu anmelden.");
+            throw new StorageException(StorageErrorKind.Authentication, "Diese App ist beim MatPhoto-Server nicht angemeldet. Bitte in der Bibliothek neu anmelden.");
         }
 
         var libraries = await _client.GetLibrariesAsync(cancellationToken);

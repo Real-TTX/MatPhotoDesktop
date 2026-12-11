@@ -25,7 +25,7 @@
                   <ComboBoxItem Content="Dunkel" />
                 </ComboBox>
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Bei der Anmeldung starten" BorderThickness="0" Description="ThixPhoto startet unsichtbar im Infobereich / in der Menüleiste und hält die Bibliothek auf dem neuesten Stand (neue Fotos, Änderungen anderer Computer).">
+              <mat:MatSettingRow Title="Bei der Anmeldung starten" BorderThickness="0" Description="MatPhoto startet unsichtbar im Infobereich / in der Menüleiste und hält die Bibliothek auf dem neuesten Stand (neue Fotos, Änderungen anderer Computer).">
                 <ToggleSwitch x:Name="AutostartSwitch" OnContent="" OffContent="" AutomationProperties.Name="Bei der Anmeldung starten" />
               </mat:MatSettingRow>
             </StackPanel>
@@ -34,7 +34,7 @@
           <!-- ===== Library ===== -->
           <TabItem x:Name="LibraryTabItem" Header="Bibliothek">
             <StackPanel>
-              <mat:MatSettingRow Title="Beim Öffnen nach Änderungen suchen" Description="ThixPhoto liest beim Öffnen einer Bibliothek alle Ordner und findet Fotos, die jemand anders hinzugefügt, verschoben oder gelöscht hat.">
+              <mat:MatSettingRow Title="Beim Öffnen nach Änderungen suchen" Description="MatPhoto liest beim Öffnen einer Bibliothek alle Ordner und findet Fotos, die jemand anders hinzugefügt, verschoben oder gelöscht hat.">
                 <ToggleSwitch x:Name="ScanOnStartSwitch" OnContent="" OffContent="" AutomationProperties.Name="Beim Öffnen nach Änderungen suchen" />
               </mat:MatSettingRow>
               <mat:MatSettingRow Title="Änderungen anderer Computer prüfen alle" Description="Sekunden zwischen zwei Blicken in das Änderungsprotokoll der Bibliothek (Bewertungen, Entwicklungen, Alben anderer Computer).">
@@ -145,9 +145,9 @@
           <TabItem x:Name="PeopleTabItem" Header="Personen">
             <StackPanel>
               <TextBlock Theme="{StaticResource MatText.Muted}" Margin="0,0,0,16"
-                         Text="ThixPhoto findet die Gesichter auf den Fotos und fasst sie zu Personen zusammen – auf diesem Computer, ohne Internet. Ein Name kommt als Gesichtsbereich (MWG) in die XMP-Dateien der Fotos: andere Computer, MatPhoto, Lightroom und digiKam sehen ihn. Die Merkmale der Gesichter bleiben auf diesem Computer." />
+                         Text="MatPhoto findet die Gesichter auf den Fotos und fasst sie zu Personen zusammen – auf diesem Computer, ohne Internet. Ein Name kommt als Gesichtsbereich (MWG) in die XMP-Dateien der Fotos: andere Computer, der MatPhoto-Server, Lightroom und digiKam sehen ihn. Die Merkmale der Gesichter bleiben auf diesem Computer." />
               <controls:InfoBar x:Name="FacesMessage" />
-              <mat:MatSettingRow x:Name="FacesRow" Title="Gesichter erkennen" Description="Sieht sich die Fotos im Hintergrund an, neue gleich nach dem Import. Beim ersten Einschalten lädt ThixPhoto zwei Modelle (YuNet und SFace aus dem OpenCV Model Zoo).">
+              <mat:MatSettingRow x:Name="FacesRow" Title="Gesichter erkennen" Description="Sieht sich die Fotos im Hintergrund an, neue gleich nach dem Import. Beim ersten Einschalten lädt MatPhoto zwei Modelle (YuNet und SFace aus dem OpenCV Model Zoo).">
                 <ToggleSwitch x:Name="FacesSwitch" OnContent="" OffContent="" AutomationProperties.Name="Gesichter erkennen" />
               </mat:MatSettingRow>
               <mat:MatSettingRow Title="Stand" x:Name="FacesStatusRow" Description="–">
@@ -180,7 +180,7 @@
                 <!-- The first way: in the browser -->
                 <StackPanel x:Name="BrowserSignIn" Margin="0,6,0,0">
                   <TextBlock Theme="{StaticResource MatText.Muted}" Margin="0,0,0,12"
-                             Text="Die Anmeldung öffnet sich im Browser: Melde dich dort an – mit deinem Konto der MatCloud oder über MatIdentity – und bestätige den Code, den ThixPhoto dir zeigt." />
+                             Text="Die Anmeldung öffnet sich im Browser: Melde dich dort an – mit deinem Konto der MatCloud oder über MatIdentity – und bestätige den Code, den MatPhoto dir zeigt." />
                   <controls:ActionBar>
                     <Button x:Name="BrowserConnectButton" Theme="{StaticResource MatButton.Primary}" Click="OnBrowserConnectClick">
                       <controls:IconLabel Icon="globe" Text="Im Browser anmelden" />
@@ -199,7 +199,7 @@
                                          FontWeight="SemiBold" LetterSpacing="3" Foreground="{DynamicResource Mat.AccentText}" AutomationProperties.Name="Code" />
                     <TextBlock TextWrapping="Wrap" FontWeight="SemiBold" Text="Bestätige den Code im Browser." />
                     <TextBlock x:Name="BrowserCodeHint" Theme="{StaticResource MatText.Muted}"
-                               Text="Melde dich auf der Seite der MatCloud an und prüfe, dass dort derselbe Code steht. ThixPhoto verbindet sich, sobald du bestätigt hast." />
+                               Text="Melde dich auf der Seite der MatCloud an und prüfe, dass dort derselbe Code steht. MatPhoto verbindet sich, sobald du bestätigt hast." />
                     <controls:ActionBar Margin="0,4,0,0">
                       <Button x:Name="OpenLinkButton" Click="OnOpenLinkClick">
                         <controls:IconLabel Icon="external" Text="Seite erneut öffnen" />
@@ -291,7 +291,7 @@
                 <ToggleSwitch x:Name="CheckUpdatesSwitch" OnContent="" OffContent="" AutomationProperties.Name="Automatisch nach Updates suchen" />
               </mat:MatSettingRow>
               <mat:MatSettingRow Title="Updates automatisch installieren" BorderThickness="0"
-                                 Description="Full-Auto-Update: neue Versionen werden ohne Rückfrage installiert, ThixPhoto startet danach neu im Hintergrund.">
+                                 Description="Full-Auto-Update: neue Versionen werden ohne Rückfrage installiert, MatPhoto startet danach neu im Hintergrund.">
                 <ToggleSwitch x:Name="AutoInstallSwitch" OnContent="" OffContent="" AutomationProperties.Name="Updates automatisch installieren" />
               </mat:MatSettingRow>
             </StackPanel>
@@ -306,7 +306,7 @@
                 </Button>
               </mat:MatSettingRow>
               <mat:MatSettingRow Title="Problembericht" x:Name="LogFolderRow"
-                                 Description="Stürzt ThixPhoto ab oder hängt es, steht ein Bericht im Log-Ordner – schick ihn mit, wenn du ein Problem meldest.">
+                                 Description="Stürzt MatPhoto ab oder hängt es, steht ein Bericht im Log-Ordner – schick ihn mit, wenn du ein Problem meldest.">
                 <Button Click="OnOpenLogFolderClick">
                   <controls:IconLabel Icon="file-text" Text="Log-Ordner öffnen" />
                 </Button>
@@ -318,7 +318,7 @@
                 </Button>
               </mat:MatSettingRow>
               <TextBlock Theme="{StaticResource MatText.Muted}" Margin="0,16,0,0"
-                         Text="Administratoren können ThixPhoto per Richtlinie einschränken (LockConfiguration, DisableCloud, DisableUpdates, DisableDelete, DisableMatPhoto, DisableAi) – unter Windows in HKLM\SOFTWARE\Policies\ThixPhoto, unter macOS per Konfigurationsprofil info.schmoldt.thixphoto." />
+                         Text="Administratoren können MatPhoto per Richtlinie einschränken (LockConfiguration, DisableCloud, DisableUpdates, DisableDelete, DisableMatPhoto, DisableAi) – unter Windows in HKLM\SOFTWARE\Policies\ThixPhoto, unter macOS per Konfigurationsprofil info.schmoldt.thixphoto." />
             </StackPanel>
           </TabItem>
         </TabControl>

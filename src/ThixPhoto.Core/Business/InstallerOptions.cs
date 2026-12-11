@@ -168,7 +168,7 @@ public static class InstallerOptions
     {
         if (offered is null)
         {
-            throw new BusinessException($"{AppInfo.ProductName} bietet „{name}“ nicht an.");
+            throw new BusinessException($"{AppInfo.DisplayName} bietet „{name}“ nicht an.");
         }
 
         return value.ToLowerInvariant() switch
@@ -197,8 +197,8 @@ public static class InstallerOptions
             var extension = part.StartsWith('.') ? part : "." + part;
             var offered = Config.FileTypes.FirstOrDefault(type => type.Extension.Equals(extension, StringComparison.OrdinalIgnoreCase))
                           ?? throw new BusinessException(Config.FileTypes.Count == 0
-                              ? $"{AppInfo.ProductName} verknüpft keine Dateitypen."
-                              : $"{AppInfo.ProductName} verknüpft „{extension}“ nicht. Möglich: {string.Join(", ", Config.FileTypes.Select(type => type.Extension))}.");
+                              ? $"{AppInfo.DisplayName} verknüpft keine Dateitypen."
+                              : $"{AppInfo.DisplayName} verknüpft „{extension}“ nicht. Möglich: {string.Join(", ", Config.FileTypes.Select(type => type.Extension))}.");
             if (!types.Contains(offered.Extension))
             {
                 types.Add(offered.Extension);

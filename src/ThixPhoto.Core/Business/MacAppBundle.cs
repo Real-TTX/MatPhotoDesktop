@@ -31,7 +31,7 @@ public static class MacAppBundle
     [SupportedOSPlatform("macos")]
     internal static void StartReplacement(string zipFile)
     {
-        var bundle = Current ?? throw new BusinessException("Nur die installierte ThixPhoto.app kann sich aktualisieren.");
+        var bundle = Current ?? throw new BusinessException("Nur das installierte MatPhoto (ThixPhoto.app) kann sich aktualisieren.");
         var unpacked = Path.Combine(AppPaths.UpdateDirectory, "unpacked");
         if (Directory.Exists(unpacked))
         {

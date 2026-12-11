@@ -37,10 +37,15 @@ public static class InstallService
     public static string InstalledExecutable => Path.Combine(ProgramFolder, ExecutableName);
 
     public static string StartMenuShortcut => Path.Combine(
-        _testLocations?.ShortcutFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.Programs), $"{AppInfo.ProductName}.lnk");
+        _testLocations?.ShortcutFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.Programs), $"{AppInfo.DisplayName}.lnk");
 
     public static string DesktopShortcut => Path.Combine(
-        _testLocations?.DesktopFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppInfo.ProductName}.lnk");
+        _testLocations?.DesktopFolder ?? Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory), $"{AppInfo.DisplayName}.lnk");
+
+    /// <summary>The shortcuts of versions before the new name (ThixPhoto.lnk): an update replaces them, the uninstall removes them.</summary>
+    internal static string LegacyStartMenuShortcut => Path.Combine(Path.GetDirectoryName(StartMenuShortcut)!, $"{AppInfo.ProductName}.lnk");
+
+    internal static string LegacyDesktopShortcut => Path.Combine(Path.GetDirectoryName(DesktopShortcut)!, $"{AppInfo.ProductName}.lnk");
 
     private static string UninstallKeyPath => _testLocations?.UninstallKeyPath ?? DefaultUninstallKeyPath;
 
@@ -63,7 +68,7 @@ public static class InstallService
         }
     }
 
-    public static bool HasDesktopShortcut => File.Exists(DesktopShortcut);
+    public static bool HasDesktopShortcut => File.Exists(DesktopShortcut) || File.Exists(LegacyDesktopShortcut);
 
     public static bool IsInstalledExecutable(string path) =>
         string.Equals(Path.GetFullPath(path), Path.GetFullPath(InstalledExecutable), StringComparison.OrdinalIgnoreCase);
@@ -76,8 +81,9 @@ public static class InstallService
     {
         var isUpdate = IsInstalled;
         var wanted = (choices ?? new InstallChoices()).Over(isUpdate ? InstallerOptions.Current() : InstallerOptions.Defaults);
-        log(isUpdate ? $"Aktualisiere ThixPhoto in {ProgramFolder}" : $"Installiere ThixPhoto nach {ProgramFolder}");
+        log(isUpdate ? $"Aktualisiere {AppInfo.DisplayName} in {ProgramFolder}" : $"Installiere {AppInfo.DisplayName} nach {ProgramFolder}");
         StopRunningInstances(log);
+        RenameLegacyShortcuts();
 
         Directory.CreateDirectory(ProgramFolder);
         if (!IsInstalledExecutable(sourceExecutable))
@@ -104,7 +110,7 @@ public static class InstallService
     /// </summary>
     public static bool Uninstall(bool deleteUserData, Action<string> log)
     {
-        log("Entferne ThixPhoto");
+        log($"Entferne {AppInfo.DisplayName}");
         StopRunningInstances(log);
 
         AutostartService.RemoveEntry();
@@ -112,6 +118,8 @@ public static class InstallService
 
         DeleteFile(StartMenuShortcut);
         DeleteFile(DesktopShortcut);
+        DeleteFile(LegacyStartMenuShortcut);
+        DeleteFile(LegacyDesktopShortcut);
         log("Verknüpfungen entfernt");
 
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, throwOnMissingSubKey: false);
@@ -165,7 +173,7 @@ public static class InstallService
             return;
         }
 
-        log("Beende das laufende ThixPhoto");
+        log($"Beende das laufende {AppInfo.DisplayName}");
         if (_testLocations is null && EventWaitHandle.TryOpenExisting(ExitSignalName, out var exitSignal))
         {
             exitSignal.Set();
@@ -233,6 +241,19 @@ public static class InstallService
         {
             DeleteFile(DesktopShortcut);
         }
+
+        DeleteFile(LegacyDesktopShortcut);
+    }
+
+    /// <summary>The shortcuts of an installation before the new name get it: ThixPhoto.lnk becomes MatPhoto.lnk (the program file stays ThixPhoto.exe).</summary>
+    private static void RenameLegacyShortcuts()
+    {
+        DeleteFile(LegacyStartMenuShortcut);
+        if (File.Exists(LegacyDesktopShortcut))
+        {
+            DeleteFile(LegacyDesktopShortcut);
+            CreateShortcut(DesktopShortcut, "Fotos verwalten und entwickeln");
+        }
     }
 
     private static void CreateShortcut(string path, string description)
@@ -244,7 +265,7 @@ public static class InstallService
     private static void WriteUninstallEntry()
     {
         using var key = Registry.CurrentUser.CreateSubKey(UninstallKeyPath);
-        key.SetValue("DisplayName", AppInfo.ProductName);
+        key.SetValue("DisplayName", AppInfo.DisplayName);
         key.SetValue("DisplayVersion", AppInfo.Version);
         key.SetValue("Publisher", "Matthias Schmoldt");
         key.SetValue("DisplayIcon", InstalledExecutable + ",0");

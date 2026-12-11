@@ -708,7 +708,7 @@ public static class LibraryService
         using var client = MatPhotoClient.Create(url, null);
         try
         {
-            return await client.StartDeviceSignInAsync($"ThixPhoto auf {AppInfo.MachineName}", cancellationToken);
+            return await client.StartDeviceSignInAsync($"{AppInfo.AboutName} auf {AppInfo.MachineName}", cancellationToken);
         }
         catch (StorageException ex)
         {

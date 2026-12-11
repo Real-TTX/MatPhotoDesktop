@@ -45,7 +45,7 @@ public sealed class WindowTests : IDisposable
     public async Task The_first_start_invites_to_create_a_library_and_the_form_shows_errors_at_their_field()
     {
         var window = await TestData.WindowAsync();
-        Assert.Equal("Willkommen bei ThixPhoto", window.PhotosPage.TitleText);
+        Assert.Equal("Willkommen bei MatPhoto", window.PhotosPage.TitleText);
 
         window.ShowLibraryForm(null);
         await TestData.SettleAsync();

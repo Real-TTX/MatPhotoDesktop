@@ -7,7 +7,7 @@
   <Border Background="{DynamicResource Mat.Surface}">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="36,28" MaxWidth="680" HorizontalAlignment="Left" Spacing="18">
-        <TextBlock Text="Über ThixPhoto" Theme="{StaticResource MatText.PageTitle}" />
+        <TextBlock Text="Über MatPhoto" Theme="{StaticResource MatText.PageTitle}" />
         <!-- What the window did meanwhile (an album dragged in the menu) -->
         <controls:InfoBar x:Name="PageMessage" Margin="0" />
         <Border Theme="{StaticResource MatCard}" Padding="24">
@@ -16,9 +16,10 @@
               <Image Source="/Assets/logo-256.png" Width="88" Height="88" RenderOptions.BitmapInterpolationMode="HighQuality" />
               <StackPanel VerticalAlignment="Center" Spacing="4">
                 <TextBlock FontSize="{DynamicResource Mat.FontSize2xl}" FontWeight="SemiBold">
-                  <Run Text="Thix" /><Run Text="Photo" Foreground="{DynamicResource Mat.AccentText}" />
+                  <Run Text="Mat" /><Run Text="Photo" Foreground="{DynamicResource Mat.AccentText}" />
                 </TextBlock>
-                <TextBlock Text="Fotos verwalten und entwickeln – für Windows und macOS" Theme="{StaticResource MatText.Muted}" />
+                <TextBlock Text="MatPhoto Desktop – für Windows und macOS" FontWeight="SemiBold" />
+                <TextBlock Text="Fotos verwalten und entwickeln" Theme="{StaticResource MatText.Muted}" />
                 <SelectableTextBlock x:Name="VersionText" FontSize="{DynamicResource Mat.FontSizeSm}" />
               </StackPanel>
             </StackPanel>
@@ -36,7 +37,7 @@
               </Grid>
             </Border>
             <TextBlock TextWrapping="Wrap" LineHeight="21"
-                       Text="ThixPhoto verwaltet deine Fotos wie ein Fotoarchiv und entwickelt sie wie Lightroom – ohne Katalog, den nur ein Computer lesen kann: Die Fotos liegen in lesbaren Album-Ordnern (Jahr/Datum Name), Bewertungen, Markierungen, Stichwörter und Entwicklungen stehen in XMP-Dateien daneben. Eine Bibliothek kann ein Ordner auf diesem Computer sein, eine Freigabe auf der NAS (mehrere Computer sehen dieselbe Bibliothek) oder MatPhoto. Mit der ThixCloud haben alle deine Computer dieselben Bibliotheken und Vorgaben." />
+                       Text="MatPhoto Desktop ist MatPhoto für Windows und macOS: Es verwaltet deine Fotos wie ein Fotoarchiv und entwickelt sie wie Lightroom – ohne Katalog, den nur ein Computer lesen kann: Die Fotos liegen in lesbaren Album-Ordnern (Jahr/Datum Name), Bewertungen, Markierungen, Stichwörter und Entwicklungen stehen in XMP-Dateien daneben. Eine Bibliothek kann ein Ordner auf diesem Computer sein, eine Freigabe auf der NAS (mehrere Computer sehen dieselbe Bibliothek) oder ein MatPhoto-Server. Mit der ThixCloud haben alle deine Computer dieselben Bibliotheken und Vorgaben." />
             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
               <TextBlock Text="Kanal" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Column="1" x:Name="ChannelText" Margin="0,3" />

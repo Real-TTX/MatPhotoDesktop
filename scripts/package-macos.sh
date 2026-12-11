@@ -47,9 +47,11 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleIdentifier</key>
   <string>info.schmoldt.thixphoto</string>
   <key>CFBundleName</key>
-  <string>ThixPhoto</string>
+  <string>MatPhoto</string>
   <key>CFBundleDisplayName</key>
-  <string>ThixPhoto</string>
+  <string>MatPhoto</string>
+  <key>LSHasLocalizedDisplayName</key>
+  <true/>
   <key>CFBundleExecutable</key>
   <string>ThixPhoto</string>
   <key>CFBundleIconFile</key>
@@ -61,7 +63,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleVersion</key>
   <string>${build}</string>
   <key>CFBundleGetInfoString</key>
-  <string>ThixPhoto ${version}</string>
+  <string>MatPhoto Desktop ${version}</string>
   <key>NSHumanReadableCopyright</key>
   <string>© Matthias Schmoldt</string>
   <key>LSMinimumSystemVersion</key>
@@ -73,20 +75,27 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>CFBundleDevelopmentRegion</key>
   <string>de</string>
   <key>NSPhotoLibraryUsageDescription</key>
-  <string>ThixPhoto importiert auf Wunsch Fotos und Videos aus deiner Fotomediathek.</string>
+  <string>MatPhoto importiert auf Wunsch Fotos und Videos aus deiner Fotomediathek.</string>
   <key>NSDesktopFolderUsageDescription</key>
-  <string>ThixPhoto liest und ordnet die Fotos der Bibliotheken und Importe auf deinem Schreibtisch.</string>
+  <string>MatPhoto liest und ordnet die Fotos der Bibliotheken und Importe auf deinem Schreibtisch.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>ThixPhoto liest und ordnet die Fotos der Bibliotheken und Importe in deinen Dokumenten.</string>
+  <string>MatPhoto liest und ordnet die Fotos der Bibliotheken und Importe in deinen Dokumenten.</string>
   <key>NSDownloadsFolderUsageDescription</key>
-  <string>ThixPhoto importiert auf Wunsch Fotos aus deinen Downloads.</string>
+  <string>MatPhoto importiert auf Wunsch Fotos aus deinen Downloads.</string>
   <key>NSRemovableVolumesUsageDescription</key>
-  <string>ThixPhoto importiert Fotos von Speicherkarten und externen Laufwerken und öffnet Bibliotheken auf ihnen.</string>
+  <string>MatPhoto importiert Fotos von Speicherkarten und externen Laufwerken und öffnet Bibliotheken auf ihnen.</string>
   <key>NSNetworkVolumesUsageDescription</key>
-  <string>ThixPhoto öffnet Bibliotheken auf Netzwerkfreigaben und der NAS (SMB).</string>
+  <string>MatPhoto öffnet Bibliotheken auf Netzwerkfreigaben und der NAS (SMB).</string>
 </dict>
 </plist>
 PLIST
+
+# The bundle stays ThixPhoto.app (updates and the launcher find it there, Matthix.Apps docs/NAMING.md §5); Finder, Dock and Launchpad show
+# the name of the product through the localized display name.
+for lang in de en Base; do
+  mkdir -p "$app/Contents/Resources/$lang.lproj"
+  printf '"CFBundleDisplayName" = "MatPhoto";\n"CFBundleName" = "MatPhoto";\n' > "$app/Contents/Resources/$lang.lproj/InfoPlist.strings"
+done
 
 # Ad-hoc signature: Apple Silicon runs only signed code. A Developer ID signature + notarization can replace it later.
 codesign --force --deep --sign - "$app"
@@ -101,7 +110,7 @@ cp -R "$app" "$dmg_root/"
 ln -s /Applications "$dmg_root/Programme"
 # hdiutil fails now and then with "Resource busy" on the CI runners (Spotlight, a disk image of the run before): try again a few times
 for attempt in 1 2 3 4 5; do
-  if hdiutil create -volname "ThixPhoto" -srcfolder "$dmg_root" -ov -format UDZO "$out/ThixPhoto-macOS-${arch}.dmg" >/dev/null; then
+  if hdiutil create -volname "MatPhoto" -srcfolder "$dmg_root" -ov -format UDZO "$out/ThixPhoto-macOS-${arch}.dmg" >/dev/null; then
     break
   fi
   if [ "$attempt" = 5 ]; then

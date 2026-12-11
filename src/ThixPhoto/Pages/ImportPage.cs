@@ -168,7 +168,7 @@ public sealed class ImportPage : UserControl
         var note = LibraryService.Current is null
             ? "Lege zuerst eine Bibliothek an."
             : LibraryService.CanWrite ? $"Die Fotos kommen in „{LibraryService.Current.Name}“." : $"In „{LibraryService.Current.Name}“ darfst du nichts hinzufügen.";
-        var how = Ui.Text("ThixPhoto liest jede Datei – wann und wo sie aufgenommen wurde, ob sie ein Bildschirmfoto ist und ob du sie schon hast (am Inhalt, "
+        var how = Ui.Text("MatPhoto liest jede Datei – wann und wo sie aufgenommen wurde, ob sie ein Bildschirmfoto ist und ob du sie schon hast (am Inhalt, "
             + "auch unter anderem Namen) – und schlägt Alben vor: Fotos, die zeitlich und örtlich nah sind, zusammen, benannt nach dem Ort.", "MatText.Muted");
         how.TextWrapping = TextWrapping.Wrap;
         how.MaxWidth = 760;

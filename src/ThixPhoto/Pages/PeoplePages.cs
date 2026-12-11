@@ -103,10 +103,10 @@ public sealed class PeoplePage : UserControl
         _empty.Text = LibraryService.Current is null ? "Keine Bibliothek geöffnet."
             : Shown.Count > 0 ? "Die Gesichtserkennung ist aus: hier stehen die Personen, die die XMP-Dateien nennen."
             : _toolbar.SearchText.Length > 0 || filter != PeopleFilter.All ? "Keine Person passt dazu."
-            : status.IsEnabled ? $"Noch keine Personen – ThixPhoto sieht sich die Fotos an ({Formats.Count(status.Looked)} von {Formats.Count(status.Photos)})."
-            : "Noch keine Personen. Schalte die Gesichtserkennung ein: ThixPhoto findet die Gesichter auf diesem Computer und fasst sie zu Personen zusammen.";
+            : status.IsEnabled ? $"Noch keine Personen – MatPhoto sieht sich die Fotos an ({Formats.Count(status.Looked)} von {Formats.Count(status.Photos)})."
+            : "Noch keine Personen. Schalte die Gesichtserkennung ein: MatPhoto findet die Gesichter auf diesem Computer und fasst sie zu Personen zusammen.";
         _frame.Subtitle = status.IsEnabled && status.Looked < status.Photos
-            ? $"ThixPhoto sieht sich die Fotos an: {Formats.Count(status.Looked)} von {Formats.Count(status.Photos)}."
+            ? $"MatPhoto sieht sich die Fotos an: {Formats.Count(status.Looked)} von {Formats.Count(status.Photos)}."
             : "Die Gesichter auf den Fotos, zu Personen zusammengefasst. Ein Name kommt in die XMP-Dateien der Fotos.";
     }
 

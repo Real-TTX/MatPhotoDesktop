@@ -378,7 +378,7 @@ public sealed partial class VideoPage : UserControl
                 VideoService.Retry(video.Id);
                 Opening = ShowVideoAsync(CatalogService.Find(video.Id) ?? video);
             };
-            ShowMessage("ThixPhoto wurde beim Lesen dieses Videos beendet.", retry, SystemPlayerButton());
+            ShowMessage("MatPhoto wurde beim Lesen dieses Videos beendet.", retry, SystemPlayerButton());
             return;
         }
 
@@ -463,7 +463,7 @@ public sealed partial class VideoPage : UserControl
             case PlayerState.Failed:
                 _status.IsVisible = false;
                 _transport.IsEnabled = false;
-                ShowMessage(player.Error ?? "ThixPhoto kann dieses Video nicht abspielen.", SystemPlayerButton());
+                ShowMessage(player.Error ?? "MatPhoto kann dieses Video nicht abspielen.", SystemPlayerButton());
                 return;
         }
 

@@ -42,7 +42,7 @@ internal sealed class DevelopPanel : StackPanel
         },
         [
             new("Verstärken", 0, 100, 1, s => s.Enhance, (s, v) => s with { Enhance = v },
-                tip: "Ein Regler für Licht, Farbe und Details: ThixPhoto erkennt, was das Foto braucht."),
+                tip: "Ein Regler für Licht, Farbe und Details: MatPhoto erkennt, was das Foto braucht."),
             new("Belichtung", -5, 5, 0.05, s => s.Exposure, (s, v) => s with { Exposure = v }, isExposure: true),
             new("Kontrast", -100, 100, 1, s => s.Contrast, (s, v) => s with { Contrast = v }),
             new("Lichter", -100, 100, 1, s => s.Highlights, (s, v) => s with { Highlights = v }),
@@ -62,7 +62,7 @@ internal sealed class DevelopPanel : StackPanel
         _grayscale.IsCheckedChanged += (_, _) => Change(_settings with { Grayscale = _grayscale.IsChecked == true });
         AddGroup("Landschaft", "image", s => s with { Sky = 0, GoldenHour = 0, Foliage = 0, Dehaze = 0 },
         [
-            new("Himmel", 0, 100, 1, s => s.Sky, (s, v) => s with { Sky = v }, tip: "Ein tieferer, satterer Himmel – ThixPhoto findet ihn selbst."),
+            new("Himmel", 0, 100, 1, s => s.Sky, (s, v) => s with { Sky = v }, tip: "Ein tieferer, satterer Himmel – MatPhoto findet ihn selbst."),
             new("Goldene Stunde", 0, 100, 1, s => s.GoldenHour, (s, v) => s with { GoldenHour = v }, tip: "Das warme Licht des Abends."),
             new("Laub und Grün", 0, 100, 1, s => s.Foliage, (s, v) => s with { Foliage = v }, tip: "Frischeres, satteres Grün von Wiesen und Bäumen."),
             new("Dunst entfernen", -100, 100, 1, s => s.Dehaze, (s, v) => s with { Dehaze = v }),

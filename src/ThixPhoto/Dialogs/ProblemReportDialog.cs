@@ -18,7 +18,7 @@ public sealed class ProblemReportDialog : MatWindow
     private ProblemReportDialog(IReadOnlyList<ProblemReport> reports)
     {
         var report = reports[^1];
-        Title = report.IsHang ? "ThixPhoto hat nicht reagiert" : "ThixPhoto wurde unerwartet beendet";
+        Title = report.IsHang ? "MatPhoto hat nicht reagiert" : "MatPhoto wurde unerwartet beendet";
         Width = 640;
         SizeToContent = SizeToContent.Height;
         CanResize = false;

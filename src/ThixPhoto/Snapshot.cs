@@ -180,7 +180,7 @@ internal static class Snapshot
                 return;
             }
 
-            run.Progress.Report(new MatSetupReport($"Installiere ThixPhoto nach {ProgramFolder}", MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport($"Installiere MatPhoto nach {ProgramFolder}", MatSetupStepState.Done));
             run.Progress.Report(new MatSetupReport("Programmdatei kopiert", MatSetupStepState.Done));
             run.Progress.Report(new MatSetupReport("Startmenü-Eintrag angelegt", MatSetupStepState.Done));
             run.Progress.Report(new MatSetupReport("Autostart bei der Windows-Anmeldung eingerichtet", MatSetupStepState.Running, 65));
@@ -553,7 +553,7 @@ internal static class Snapshot
 
     private static void RenderToast(string folder, string theme, SnapshotReport report)
     {
-        var toast = MatNotification.Show("Bibliothek nicht erreichbar", "„Archiv auf der NAS“ antwortet nicht – ThixPhoto zeigt, was es kennt, und öffnet sie wieder, sobald die NAS da ist.", isWarning: true);
+        var toast = MatNotification.Show("Bibliothek nicht erreichbar", "„Archiv auf der NAS“ antwortet nicht – MatPhoto zeigt, was es kennt, und öffnet sie wieder, sobald die NAS da ist.", isWarning: true);
         Settle(toast);
         Save(toast, folder, $"toast-{theme}.png", report);
         toast.Close();

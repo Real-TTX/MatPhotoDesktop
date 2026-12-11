@@ -47,7 +47,7 @@ public static class ImageDecoder
 
             if (!MagickSupport.IsAvailable)
             {
-                throw new ImageDecodeException($"{Path.GetFileName(path)}: dieses Format liest ThixPhoto nur mit ImageMagick, und das gibt es für diesen Computer nicht (Mac mit Intel-Prozessor).");
+                throw new ImageDecodeException($"{Path.GetFileName(path)}: dieses Format liest MatPhoto nur mit ImageMagick, und das gibt es für diesen Computer nicht (Mac mit Intel-Prozessor).");
             }
 
             MagickGate.Wait();

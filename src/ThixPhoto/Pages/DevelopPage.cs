@@ -584,7 +584,7 @@ public sealed class DevelopPage : UserControl
             }
         };
 
-        var hint = Ui.Text("Nicht-destruktiv: Das Original bleibt, wie es ist. Jede Änderung steht sofort in der XMP-Datei neben dem Foto – MatPhoto und ThixPhoto auf deinen anderen Computern sehen sie. Ein entwickeltes Bild machen „Exportieren“ und „Kopie speichern“.",
+        var hint = Ui.Text("Nicht-destruktiv: Das Original bleibt, wie es ist. Jede Änderung steht sofort in der XMP-Datei neben dem Foto – der MatPhoto-Server und MatPhoto auf deinen anderen Computern sehen sie. Ein entwickeltes Bild machen „Exportieren“ und „Kopie speichern“.",
             "MatText.Muted", MatTokens.Type.FsSm);
         hint.TextWrapping = TextWrapping.Wrap;
         hint.Margin = new Thickness(6, 12, 6, 16);
@@ -1006,7 +1006,7 @@ public sealed class DevelopPage : UserControl
             (icon, text, state) = ("check", "Gespeichert · Original unverändert", "Success");
             tip = inMatPhoto
                 ? "Gespeichert in MatPhoto – in der XMP-Datei neben dem Foto auf dem Server. Das Original bleibt unverändert; MatPhoto und deine anderen Computer zeigen das Foto entwickelt."
-                : $"Gespeichert in {file} neben dem Foto. Das Original bleibt unverändert – MatPhoto und ThixPhoto auf deinen anderen Computern sehen die Entwicklung.";
+                : $"Gespeichert in {file} neben dem Foto. Das Original bleibt unverändert – der MatPhoto-Server und MatPhoto auf deinen anderen Computern sehen die Entwicklung.";
         }
 
         _saveIcon.Icon = icon;

@@ -1,7 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              x:Class="ThixPhoto.App"
-             Name="ThixPhoto"
+             Name="MatPhoto"
              RequestedThemeVariant="Default">
   <!--
     The look is MatDesktop's (MatDesktop/, copied from MatDesign): App.Initialize installs its theme with ThixPhoto's accent

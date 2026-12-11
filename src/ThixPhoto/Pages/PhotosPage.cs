@@ -445,7 +445,7 @@ public sealed class PhotosPage : UserControl
 
     private void ShowNoLibrary()
     {
-        _frame.TitleText.Text = "Willkommen bei ThixPhoto";
+        _frame.TitleText.Text = "Willkommen bei MatPhoto";
         _frame.Subtitle = "";
 
         // nothing to search, filter or act on yet: only the way to a library
@@ -454,7 +454,7 @@ public sealed class PhotosPage : UserControl
         var create = Ui.Button("plus", "Bibliothek anlegen", "MatButton.Primary");
         create.Click += (_, _) => Ui.MainOf(this)?.ShowLibraryForm(null);
         _gridHost.Content = new EmptyState("image", "Noch keine Bibliothek",
-            "Eine Bibliothek ist ein Ordner mit Fotos – auf diesem Computer, auf der NAS (dann sehen alle Computer dieselbe Bibliothek) oder in MatPhoto. Die Alben sind Ordner, die du auch ohne ThixPhoto lesen kannst.",
+            "Eine Bibliothek ist ein Ordner mit Fotos – auf diesem Computer, auf der NAS (dann sehen alle Computer dieselbe Bibliothek) oder auf einem MatPhoto-Server. Die Alben sind Ordner, die du auch ohne diese App lesen kannst.",
             create);
         _grid.SetPhotos([]);
         OnSelection();

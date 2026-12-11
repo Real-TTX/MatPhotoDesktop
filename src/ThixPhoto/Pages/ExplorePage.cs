@@ -25,7 +25,7 @@ public sealed class ExplorePage : UserControl
     /// <summary>The sprite of MatDesktop has no camera: the cameras wear the picture.</summary>
     private const string CameraIcon = "image";
 
-    private readonly PageFrame _frame = new("Entdecken", "Alben, die ThixPhoto selbst bildet: Orte, Arten, Jahre und Kameras");
+    private readonly PageFrame _frame = new("Entdecken", "Alben, die MatPhoto selbst bildet: Orte, Arten, Jahre und Kameras");
     private readonly StackPanel _sections = new() { Spacing = 28, Margin = new Thickness(0, 0, 0, 16) };
     private readonly ContentControl _host = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly ScrollViewer _scroll;

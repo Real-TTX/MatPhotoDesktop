@@ -390,7 +390,7 @@ public sealed partial class VideoPage
             var (copy, cut) = await VideoService.SaveCopyAsync(video.Id);
             var (start, _) = _edit.Range(_controller.Player?.Facts?.DurationMs ?? video.DurationMs ?? 0);
             ShowNote(cut.StartMs < start - 1
-                ? $"Kopie gespeichert. Sie beginnt beim Schlüsselbild bei {Formats.VideoTimeExact(cut.StartMs)} – genau schneiden kann ThixPhoto noch nicht."
+                ? $"Kopie gespeichert. Sie beginnt beim Schlüsselbild bei {Formats.VideoTimeExact(cut.StartMs)} – genau schneiden kann MatPhoto noch nicht."
                 : $"Kopie „{copy.FileName}“ gespeichert.");
         }
         catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException

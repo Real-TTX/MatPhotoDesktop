@@ -20,7 +20,7 @@ namespace ThixPhoto.Pages;
 /// </summary>
 public sealed class AlbumsPage : UserControl
 {
-    private readonly PageFrame _frame = new("Alben", "Jedes Album ist ein Ordner der Bibliothek – „Jahr/Datum Name“, lesbar auch ohne ThixPhoto.");
+    private readonly PageFrame _frame = new("Alben", "Jedes Album ist ein Ordner der Bibliothek – „Jahr/Datum Name“, lesbar auch ohne MatPhoto.");
     private readonly EntryList<AlbumRecord> _list;
     private readonly ComboBox _year;
     private readonly ComboBox _sort;

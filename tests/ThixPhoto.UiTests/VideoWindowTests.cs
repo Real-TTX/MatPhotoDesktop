@@ -165,11 +165,11 @@ public sealed class VideoWindowTests : IDisposable
     [AvaloniaFact]
     public async Task A_video_that_cannot_be_played_and_a_computer_without_the_engine_offer_the_systems_player()
     {
-        var (window, video) = await OpenAsync(failure: "ThixPhoto kann dieses Video nicht abspielen (H.263).");
+        var (window, video) = await OpenAsync(failure: "MatPhoto kann dieses Video nicht abspielen (H.263).");
         window.ShowDevelop(video.Id, window.PhotosPage.Grid.Photos);
         var page = window.VideoPage;
         await TestData.UntilAsync(() => page.Message is not null, "the message");
-        Assert.Equal("ThixPhoto kann dieses Video nicht abspielen (H.263).", page.Message);
+        Assert.Equal("MatPhoto kann dieses Video nicht abspielen (H.263).", page.Message);
         var open = Assert.Single(page.MessageButtons);
         open.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         await TestData.UntilAsync(() => _data.Opened.Count == 1, "the system's player");

@@ -287,21 +287,21 @@ public sealed class LibraryForm : UserControl
             Spacing = 4,
             Children =
             {
-                _fields.Add(nameof(LibraryInput.Name), "Name", _name, "So heißt die Bibliothek in ThixPhoto, z. B. „Familienfotos“.", _generalTab),
+                _fields.Add(nameof(LibraryInput.Name), "Name", _name, "So heißt die Bibliothek in MatPhoto, z. B. „Familienfotos“.", _generalTab),
                 _fields.Add(nameof(LibraryInput.Kind), "Art", _kind, tab: _generalTab),
                 _rejectedTrashField,
             },
         };
 
         _folderPart.Children.Add(_fields.Add(nameof(LibraryInput.FolderPath), "Ordner", new DockPanel { Children = { Ui.Docked(browse, Dock.Right), _folder } },
-            "Der Ordner mit den Alben. ThixPhoto legt darin den Ordner .thixphoto an (Sammlungen, Änderungsprotokoll, Vorschaubilder).", _connectionTab));
+            "Der Ordner mit den Alben. MatPhoto legt darin den Ordner .thixphoto an (Sammlungen, Änderungsprotokoll, Vorschaubilder).", _connectionTab));
         _sharePart.Children.Add(_fields.Add(nameof(LibraryInput.ShareAddress), "Freigabe", _share,
             "Die Freigabe auf der NAS. Jeder Computer mit derselben Freigabe sieht dieselbe Bibliothek; Bewertungen und Entwicklungen stehen in XMP-Dateien neben den Fotos.", _connectionTab));
         _sharePart.Children.Add(FormFields.Pair(
             _fields.Add(nameof(LibraryInput.UserName), "Benutzername", _userName, "Leer: die Anmeldung von Windows bzw. macOS.", _connectionTab),
             _fields.Add(nameof(LibraryInput.Password), "Passwort", _password, "Bleibt auf diesem Computer (verschlüsselt), nie in der Cloud.", _connectionTab)));
 
-        var codeHint = new TextBlock { Text = "Bestätige diesen Code im Browser. ThixPhoto verbindet sich, sobald du dort zugestimmt hast.", TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted");
+        var codeHint = new TextBlock { Text = "Bestätige diesen Code im Browser. Die App verbindet sich, sobald du dort zugestimmt hast.", TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted");
         var cancelSignIn = Ui.Button("x", "Abbrechen");
         cancelSignIn.Click += (_, _) => _signingIn?.Cancel();
         _code.Use(TextBlock.ForegroundProperty, "Mat.AccentText");
@@ -480,7 +480,7 @@ public sealed class LibraryForm : UserControl
     };
 
     internal static Task<bool> ConfirmDeleteAsync(Control owner, Library library) => ConfirmDialog.AskAsync(Ui.WindowOf(owner), $"„{library.Name}“ entfernen?",
-        "ThixPhoto vergisst die Bibliothek auf diesem Computer (mit der Cloud auf allen). Die Fotos, Alben und XMP-Dateien bleiben, wo sie sind – du kannst sie jederzeit wieder als Bibliothek anlegen.",
+        "MatPhoto vergisst die Bibliothek auf diesem Computer (mit der Cloud auf allen). Die Fotos, Alben und XMP-Dateien bleiben, wo sie sind – du kannst sie jederzeit wieder als Bibliothek anlegen.",
         "Entfernen", isDestructive: true);
 
     public void Load(Guid? id)
