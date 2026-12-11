@@ -15,7 +15,7 @@ every device. **Local AI** (like IMatch's AutoTagger): a model in Ollama / LM St
 (title, description, keywords into the XMP) and makes the search by meaning possible (text embeddings, cosine). UI language German;
 code, comments and identifiers English.
 
-Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.4.0** (the desktop toolkit of MatDesign, branch `dev`: the ribbon line and the window placement), SQLite
+Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.5.0** (the desktop toolkit of MatDesign, branch `dev`: the ribbon line, the window placement and the macOS fixes of 0.5.0), SQLite
 (Microsoft.Data.Sqlite), **SkiaSharp 2.88** (decode, develop, encode – use the 2.88 APIs), **Magick.NET-Q8** (HEIC, TIFF, RAW via
 LibRaw, EXIF writing; optional at run time: `MagickSupport.IsAvailable` – Magick.NET 15 has no native library for Intel Macs, there
 ThixPhoto reads only what Skia reads, the sample photos have no EXIF and `[MagickFact]` tests are skipped), **MetadataExtractor** (EXIF, XMP, QuickTime),
@@ -223,7 +223,9 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   with `node ../MatCloud/tools/contract-copy.js src/ThixPhoto.Core`. Sync collection names must match `^[a-z0-9][a-z0-9._-]*$`
   (`libraries`, `develop-presets`, `export-presets`).
 - **MatDesktop** (`src/ThixPhoto/MatDesktop/`) is a COPY from MatDesign: never edit it here (the sidebar is our own
-  `Controls/PhotoSidebar` built from `MatNavItem`s because `MatNav` has no tree).
+  `Controls/PhotoSidebar` built from `MatNavItem`s because `MatNav` has no tree). The menu of the program on macOS (`UseMatAppMenu` in
+  `Program.BuildAvaloniaApp` after the `MacOSPlatformOptions` – Avalonia keeps the last options of a kind –, `MatAppMenu.Install` in `App.Initialize`):
+  "Über ThixPhoto" opens Über and "Einstellungen …" (⌘,) Einstellungen of the main window (`App.ShowMainWindow`: shown again when it was hidden).
 - Icons: `cd tools && npm install && node logo.js && node render-icons.js` renders `branding/*.svg` into `branding/png` and
   `src/ThixPhoto/Assets` with resvg (never a browser: a headless Edge with a fresh profile locks the Windows account). The aperture is the ONE
   mark of the photo family (accent `#B81F8A`): MatPhoto draws it with its `scripts/logo.js` (a port – change both together), MatMobile takes

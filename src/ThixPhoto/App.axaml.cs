@@ -46,6 +46,10 @@ public partial class App : Application
         MatText.Language = "de";
         // the icon of every window (MatWindow.DefaultIcon): the main window, the dialogs, the setup
         MatTheme.Install(this, new MatThemeOptions(Accent) { Icon = Ui.AppIcon });
+        // the menu of the program on macOS: Info and Einstellungen of the main window (shown again when it was hidden)
+        MatAppMenu.Install(this, "ThixPhoto",
+            about: () => ShowMainWindow(window => window.ShowAbout()),
+            settings: () => ShowMainWindow(window => window.ShowSettings()));
     }
 
     public override void OnFrameworkInitializationCompleted()
