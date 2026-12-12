@@ -169,6 +169,7 @@ public static partial class AiService
         }
 
         var session = LibraryService.RequireSession();
+        LibraryService.BindTo(session);
         session.EnsureWritable();
         var photos = session.Store.FindMany(ids).OrderBy(photo => photo.TakenDate).ToList();
         using var client = AiClient.Create(settings.Endpoint, ApiKey(settings));
@@ -199,6 +200,11 @@ public static partial class AiService
                 var description = Parse(answer);
                 await CatalogService.ChangeMarksAsync([photo.Id], marks => Apply(marks, description, settings), cancellationToken);
                 described++;
+            }
+            catch (LibraryClosedException)
+            {
+                // another library was opened while the model answered: the answer belongs to a photo of the library before (bound: never written elsewhere)
+                break;
             }
             catch (BusinessException ex) when (errors.Count == 0 && described == 0 && ex.Message.StartsWith("Der KI-Dienst", StringComparison.Ordinal))
             {
@@ -279,12 +285,15 @@ public static partial class AiService
 
     private static async Task DescribeQueueAsync()
     {
+        // started from an import, the worker takes the queue of every library after it: each round is bound to the library its ids are of
         while (true)
         {
+            LibraryService.Unbind();
             long[] ids;
+            LibrarySession session;
             lock (QueueGate)
             {
-                if (Queue.Count == 0 || !ReferenceEquals(_queueSession, LibraryService.Session))
+                if (Queue.Count == 0 || _queueSession is null || !ReferenceEquals(_queueSession, LibraryService.Session))
                 {
                     Queue.Clear();
                     _worker = null;
@@ -293,10 +302,12 @@ public static partial class AiService
 
                 ids = [.. Queue];
                 Queue.Clear();
+                session = _queueSession;
             }
 
             try
             {
+                LibraryService.BindTo(session);
                 var result = await DescribeAsync(ids);
                 Log.Info($"KI: {result.Described} Fotos im Hintergrund beschrieben, {result.Failed} nicht.");
                 DescribedInBackground?.Invoke(null, result);

@@ -287,6 +287,7 @@ public static class PeopleService
     /// </summary>
     internal static async Task WriteRegionsAsync(LibrarySession session, IReadOnlyCollection<long> photoIds, CancellationToken cancellationToken)
     {
+        LibraryService.BindTo(session);
         if (photoIds.Count == 0)
         {
             return;

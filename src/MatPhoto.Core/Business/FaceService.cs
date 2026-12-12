@@ -146,6 +146,7 @@ public static class FaceService
 
     private static async Task RunAsync()
     {
+        LibraryService.Unbind(); // a worker of every library: started from the work of one, it never stays with it
         while (true)
         {
             lock (Gate)
@@ -182,6 +183,7 @@ public static class FaceService
 
     private static async Task CycleAsync(LibrarySession session)
     {
+        LibraryService.BindTo(session);
         var token = session.Stopping;
         if (ApplyRegions(session))
         {

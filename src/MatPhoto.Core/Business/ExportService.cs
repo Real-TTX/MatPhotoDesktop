@@ -17,6 +17,7 @@ public static class ExportService
         CancellationToken cancellationToken = default, VideoExportMode? videoMode = null)
     {
         var session = LibraryService.RequireSession();
+        LibraryService.BindTo(session);
         if (!Path.IsPathFullyQualified(folder))
         {
             throw new BusinessException("Wähle einen Ordner für den Export.", "Folder");
@@ -90,6 +91,7 @@ public static class ExportService
     public static async Task<PhotoRecord> SaveCopyAsync(long id, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
+        LibraryService.BindTo(session);
         session.EnsureWritable();
         var photo = CatalogService.Find(id) ?? throw new BusinessException("Das Foto gibt es nicht mehr.");
         if (photo.Kind != MediaKind.Photo)

@@ -1001,6 +1001,43 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Marks_and_texts_of_the_grid_never_go_into_a_library_opened_meanwhile()
+    {
+        var other = Path.Combine(_data.Folder, "Zweite");
+        SamplePhotos.Write(other, 480);
+        var second = LibraryService.Save(new LibraryInput { Name = "Zweite", Kind = LibraryKind.Folder, FolderPath = other });
+        await LibraryService.OpenAsync(second.Id);
+        await LibraryService.ScanAsync();
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var photos = window.PhotosPage;
+        await TestData.UntilAsync(() => photos.Grid.Photos.Count == 16, "the first library in the grid");
+        var lake = photos.Grid.Photos.Single(each => each.FileName == "IMG_2047.JPG");
+        photos.Grid.Select(lake.Id);
+        await TestData.SettleAsync();
+        var untouched = Sidecars(other);
+
+        // the other library opens from outside (the tray, the cloud) – the grid and the panel still show the photos of the first one: a star, a keyword and a
+        // title typed then change nothing there (the same ids are other photos in the other library)
+        await LibraryService.OpenAsync(second.Id);
+        Press(photos.Grid, Key.D5);
+        await photos.ChangeMarksAsync(ids => CatalogService.AddKeywordAsync(ids, "Falsch"));
+        photos.Panel.TitleBox.Text = "Falscher Titel";
+        Press(photos.Panel.TitleBox, Key.Enter);
+        await WaitAsync(400);
+        Assert.Equal(untouched, Sidecars(other));
+
+        // once the grid shows the other library, a change goes into it
+        await TestData.UntilAsync(() => photos.Grid.Photos.Count == 16 && LibraryService.Current?.Id == second.Id, "the other library in the grid");
+        photos.Grid.Select(photos.Grid.Photos.Single(each => each.FileName == "IMG_2047.JPG").Id);
+        await TestData.SettleAsync();
+        await photos.ChangeMarksAsync(ids => CatalogService.AddKeywordAsync(ids, "Richtig"));
+        Assert.Contains("Richtig", XmpSidecar.Read(Path.Combine(other, "2024", "2024.07.14 Sommer am See", "IMG_2047.JPG"))!.Marks.Keywords);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task The_assistant_answers_on_the_settings_of_now_and_an_answer_after_leaving_is_dropped()
     {
         var folder = await _data.OpenSamplesAsync();

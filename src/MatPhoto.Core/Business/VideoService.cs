@@ -343,6 +343,7 @@ public static class VideoService
     /// <summary>A file made from a video into the video's album (a name taken: <c>(2)</c>), with the video's marks but its flag.</summary>
     private static async Task<PhotoRecord> ImportBesideAsync(LibrarySession session, string file, PhotoRecord video, CancellationToken cancellationToken)
     {
+        LibraryService.BindTo(session);
         var path = (await session.Source.ImportFileAsync(session.Store, file, video.AlbumPath, move: true, keepDuplicate: true, cancellationToken)).Path;
         LibraryService.RaiseChanged();
         var made = session.Store.FindByPath(path) ?? throw new BusinessException("Die Datei ist gespeichert, aber noch nicht im Verzeichnis – lies die Bibliothek neu ein.");

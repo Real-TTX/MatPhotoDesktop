@@ -471,6 +471,7 @@ public static class LibraryService
     /// </summary>
     private static async Task WatchAsync(LibrarySession session, FirstScan firstScan)
     {
+        Unbind(); // the watching of this library follows its own session, never work it was started from
         var lastFullScan = DateTimeOffset.MinValue;
         // the timer of rejected photos looks at the first round after the opening, then every RejectedTrashInterval
         var lastRejectedPass = long.MinValue / 2;
@@ -760,9 +761,49 @@ public static class LibraryService
 
     // ---- For the other services and the cloud ----------------------------------------------------------------------
 
-    internal static LibrarySession RequireSession() => _session ?? throw new BusinessException("Es ist keine Bibliothek geöffnet.");
+    /// <summary>
+    /// The library of the work under way (<see cref="BindTo"/>): two libraries have the same ids in their indexes, so work that took ids, paths or albums from one
+    /// library and asked for the open one later would change the photos of another library opened meanwhile – the titles and keywords the AI wrote after an
+    /// import into the library opened while it described. Inside bound work <see cref="RequireSession"/> and <see cref="Session"/> answer the bound library only
+    /// while it is the open one: once another opens, the work ends (<see cref="LibraryClosedException"/>, <see cref="Session"/> null).
+    /// </summary>
+    private static readonly AsyncLocal<LibrarySession?> BoundSession = new();
 
-    internal static LibrarySession? Session => _session;
+    internal static LibrarySession RequireSession()
+    {
+        if (BoundSession.Value is { } bound)
+        {
+            return IsOpen(bound) ? bound : throw new LibraryClosedException();
+        }
+
+        return _session ?? throw new BusinessException("Es ist keine Bibliothek geöffnet.");
+    }
+
+    internal static LibrarySession? Session => BoundSession.Value is { } bound ? IsOpen(bound) ? bound : null : _session;
+
+    /// <summary>
+    /// Binds the rest of the calling async method – and everything it calls, awaits and starts – to <paramref name="session"/> (see <see cref="BoundSession"/>).
+    /// Call it only inside an async method: its end gives the caller back what it had.
+    /// </summary>
+    internal static void BindTo(LibrarySession session) => BoundSession.Value = session;
+
+    /// <summary>Ends the binding for the rest of the calling async method: a worker of every library (the watching, the faces, the sync) started from bound work.</summary>
+    internal static void Unbind() => BoundSession.Value = null;
+
+    /// <summary>
+    /// Runs work on photos chosen in <paramref name="library"/> (ids of the grid, the text of a field) in that library only: when another library is open now, or
+    /// opens while the work runs, it ends with a <see cref="LibraryClosedException"/> and changes nothing of the other one.
+    /// </summary>
+    public static async Task RunInAsync(Guid library, Func<Task> work)
+    {
+        if (Volatile.Read(ref _session) is not { } session || session.Library.Id != library)
+        {
+            throw new LibraryClosedException();
+        }
+
+        BindTo(session);
+        await work();
+    }
 
     /// <summary>Tells the views that photos changed (after a change of this computer).</summary>
     internal static void RaiseChanged()

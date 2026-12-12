@@ -30,7 +30,9 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
 - `dotnet test MatPhoto.slnx`:
   - `tests/MatPhoto.Tests` (no UI): the format (`FormatTests`: album names, XMP round trip incl. foreign properties and Adobe-named
     sidecars, journals, media types), folder libraries (`LibraryTests`: read, search, marks into XMP + journal, **two computers on one
-    share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, export, policies), the import (`ImportTests`:
+    share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, export, policies), another library opened
+    while work runs (`LibrarySwitchTests`: two libraries of the same samples – the same ids –, the AI's answer and the background description
+    after an import never landing in the library opened meanwhile, `LibraryService.RunInAsync` ending with it), the import (`ImportTests`:
     MatPhoto's content hash (a photo whole, a large video by its size and ends), towns offline (60 km, German country names), albums by time
     (8 h on another day) and distance (50 km after an hour) named after the town, a named folder as one album (a year: its first photo of that
     year, none: the name as it is), screenshots per month, files without a date apart, the album of the day the library has, a photo the
@@ -134,7 +136,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     crop, the full size kept while zoomed and never over the before view, wheel and zoom limits, the looks redrawn, a read-only library,
     "Nur das Foto" folding the menu, a photo whose size the index did not know; a star given while the next photo loads stays with its photo,
     a photo that cannot be read does not stop the develop of the next, zoomed out (or the full size failing) the change shows, back from a form
-    opened while cropping, a library switch from the tray or the form takes the view away, a crop started before the size is known, V while
+    opened while cropping, a library switch from the tray or the form takes the view away, a star, a keyword or a title of the grid of the library before never going into the one opened meanwhile, a crop started before the size is known, V while
     cropping, the before picture never beside another crop, turn or mirror, the zoom kept within the rounding of a preview, a change of the
     display scaling, an upright ratio on a panorama, Strg+← → turning in the grid; the saves one after the other – an undo while a save runs is
     written after it, a late save never lands on the next photo –, a full size that fails while newer settings wait, a saved narrow strip of a
@@ -387,7 +389,11 @@ src/MatPhoto.Core     (no UI) models, business layer (static classes), library f
                        (SetStatusWhileOpen, under the gate Close takes before it closes the index) – work that ends after a close or the
                        opening of another library (an opening, a scan, the watch loop) changes nothing; a scan reports its progress on its own
                        thread (ScanProgress, not Progress<T>: a posted report came after the scan's last status and said Scanning again);
-                       two openings at once close the one that lost), LibrarySession (the open library; ChangeOneByOneAsync serialises marks
+                       two openings at once close the one that lost; work is bound to the library it started in – BindTo (AsyncLocal) in the
+                       import, the AI (also its background queue, per batch), the copies, the regions of faces, the timer of rejected photos;
+                       RunInAsync for the UI (PhotosPage: every change runs in the library its grid shows) –: two libraries have the same ids,
+                       so inside bound work RequireSession/Session answer only that library and end with LibraryClosedException once another
+                       opened; long-lived workers (the watching, faces, sync) Unbind), LibrarySession (the open library; ChangeOneByOneAsync serialises marks
                        changes; ScanGate: one scan after the other, per library; Stopping stays readable after the close),
                        CatalogService (query, marks – a change of marks stamps the rejection: PhotoMarks.RejectionFrom –, WebUrl of a photo: MatPhoto's viewer `/Photos#m<id>`) + TrashService (TrashRejectedAsync "Alle in den Papierkorb"; TrashOutdatedRejectedAsync the timer of a folder library: one after the other with the changes of marks, the sidecar asked first, a reject without its moment never, one photo after the other – a photo another computer took meanwhile is passed over; RestoreAsync: a rejected photo whose time was up brought back is rejected from now on), ExploreService (Entdecken:
                        Explore – the cards of the index –, People – the 12 with the most photos –, TitleOf/SubtitleOf for the grid), AlbumService (albums inside albums: MoveAsync, RenameAsync = name +

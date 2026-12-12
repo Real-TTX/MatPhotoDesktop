@@ -317,6 +317,7 @@ public static class CloudSyncService
 
     private static async Task RunAsync(CancellationToken stopToken)
     {
+        LibraryService.Unbind(); // the sync of every library: started from the work of one, it never stays with it
         var delay = TimeSpan.FromSeconds(2);
         while (!stopToken.IsCancellationRequested)
         {

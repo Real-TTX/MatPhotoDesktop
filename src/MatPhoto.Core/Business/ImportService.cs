@@ -48,6 +48,7 @@ public static class ImportService
     public static async Task<ImportPlan> AnalyzeAsync(string sourceFolder, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
+        LibraryService.BindTo(session);
         if (!Directory.Exists(sourceFolder))
         {
             throw new BusinessException("Diesen Ordner gibt es nicht (ist die Karte noch eingesteckt?).", "Folder");
@@ -277,6 +278,7 @@ public static class ImportService
     public static async Task<ImportResult> RunAsync(ImportPlan plan, bool move, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
+        LibraryService.BindTo(session);
         session.EnsureWritable();
         var chosen = plan.Groups.Where(group => group.Items.Any(group.Imports)).ToList();
         var discarding = plan.Groups.SelectMany(group => group.Items.Where(group.Discards)).ToList();

@@ -59,6 +59,9 @@ public sealed class PhotosPage : UserControl
     private PhotoQuery _query = new() { Scope = PhotoScope.All };
     private bool _isLoading;
     private int _loadVersion;
+
+    /// <summary>The library the grid's photos are of: their ids mean other photos in another library, so a change of them runs only in this one.</summary>
+    private Guid? _shownLibrary;
     private DevelopSettings? _copied;
 
     /// <summary>
@@ -291,7 +294,7 @@ public sealed class PhotosPage : UserControl
     /// <summary>Reads the view again (after a change of the library; keeps the chosen photos).</summary>
     public void Reload()
     {
-        if (LibraryService.Current is null)
+        if (LibraryService.Current is not { } open)
         {
             ShowNoLibrary();
             return;
@@ -304,9 +307,17 @@ public sealed class PhotosPage : UserControl
 
         // the search by meaning (KI): the closest first; the plain search finds the words as they are
         var byMeaning = _aiSearch.IsVisible && _aiSearch.IsChecked == true && query.Filter.Search.Length > 0;
-        var load = byMeaning ? Task.Run(() => AiService.SearchAsync(query)) : Task.Run(() => CatalogService.Query(query).Items);
+        var library = open.Id;
+        var load = Task.Run(async () =>
+        {
+            // read in the library of now only: when another one opened meanwhile, its reload shows its photos
+            IReadOnlyList<PhotoRecord> found = [];
+            await LibraryService.RunInAsync(library, async () => found = byMeaning ? await AiService.SearchAsync(query) : CatalogService.Query(query).Items);
+            return found;
+        });
         _ = load.ContinueWith(task =>
         {
+            _ = task.Exception; // observed: a load of a library closed meanwhile ends with LibraryClosedException, never an error
             if (version != _loadVersion)
             {
                 return;
@@ -325,6 +336,7 @@ public sealed class PhotosPage : UserControl
             Ui.Post(() =>
             {
                 _isAiSearch = byMeaning;
+                _shownLibrary = library;
                 Show(task.Result);
             });
         }, TaskScheduler.Default);
@@ -445,6 +457,7 @@ public sealed class PhotosPage : UserControl
 
     private void ShowNoLibrary()
     {
+        _shownLibrary = null;
         _frame.TitleText.Text = "Willkommen bei MatPhoto";
         _frame.Subtitle = "";
 
@@ -483,18 +496,27 @@ public sealed class PhotosPage : UserControl
 
     // ---------------------------------------------------------------------------------------------------------------- actions
 
-    /// <summary>Runs a change of the business layer; its error shows above the grid.</summary>
+    /// <summary>
+    /// Runs a change of the business layer in the library the grid shows (never in another one opened meanwhile: the ids of its photos mean other photos
+    /// there – <see cref="LibraryService.RunInAsync"/>); its error shows above the grid.
+    /// </summary>
     internal async Task RunAsync(Func<Task> action, string? success = null)
     {
         _frame.Message.Hide();
         var ids = _grid.SelectedIds.ToList();
+        var library = _shownLibrary;
         try
         {
-            await action();
+            await (library is { } shown ? LibraryService.RunInAsync(shown, action) : action());
             if (success is not null)
             {
                 ShowMessage(success, InfoSeverity.Success);
             }
+        }
+        catch (LibraryClosedException)
+        {
+            // another library was opened: the grid follows it, nothing of this change went there
+            return;
         }
         catch (BusinessException exception)
         {
@@ -543,7 +565,7 @@ public sealed class PhotosPage : UserControl
         }
 
         var ids = _grid.SelectedIds.ToList();
-        if (ids.Count == 0)
+        if (ids.Count == 0 || _shownLibrary is not { } library)
         {
             return;
         }
@@ -560,8 +582,15 @@ public sealed class PhotosPage : UserControl
         });
         try
         {
-            var result = await AiService.DescribeAsync(ids, progress, _describing.Token);
-            ShowMessage(DescribedText(result), result.Failed > 0 ? InfoSeverity.Warning : InfoSeverity.Success);
+            AiDescribeResult? result = null;
+            var token = _describing.Token;
+            await LibraryService.RunInAsync(library, async () => result = await AiService.DescribeAsync(ids, progress, token));
+            ShowMessage(DescribedText(result!), result!.Failed > 0 ? InfoSeverity.Warning : InfoSeverity.Success);
+        }
+        catch (LibraryClosedException)
+        {
+            // another library was opened: what the AI answered afterwards went nowhere
+            _frame.Message.Hide();
         }
         catch (OperationCanceledException)
         {

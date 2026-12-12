@@ -275,6 +275,7 @@ public static class TrashService
 
     internal static async Task<int> TrashOutdatedRejectedAsync(LibrarySession session, CancellationToken cancellationToken)
     {
+        LibraryService.BindTo(session);
         if (!session.Source.CanWrite || AccessPolicy.IsDeleteDisabled)
         {
             return 0;
@@ -341,6 +342,7 @@ public static class TrashService
     /// </summary>
     private static async Task RenewRejectionsAsync(LibrarySession session, IReadOnlyList<TrashEntry> entries, CancellationToken cancellationToken)
     {
+        LibraryService.BindTo(session);
         var setting = await session.Source.ReadRejectedTrashAsync(cancellationToken);
         if (setting.IsSetInMatPhoto || !setting.IsOn)
         {
