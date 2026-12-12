@@ -366,6 +366,10 @@ jobs:
           }
           JSON
           python3 -m json.tool matphoto-update.json
+          # ThixPhoto (the old name, until the rename) still asks thixphoto-update.json: the same manifest under that name lets its updater install
+          # this version (it takes the setup by "setup"/"packages" and, on macOS, any *.app of the zip); the program then takes over the old
+          # installation (LegacyInstallation, MatDesktop's MatLegacyInstall).
+          cp matphoto-update.json thixphoto-update.json
           ls -l
 
       - uses: actions/upload-artifact@v4
@@ -393,7 +397,7 @@ jobs:
               --notes "Neuester Build des Kanals ${channel}. Windows: MatPhotoSetup.exe installiert oder aktualisiert MatPhoto. macOS: MatPhoto-macOS-arm64.dmg (Apple Silicon) bzw. -x64.dmg (Intel) öffnen und MatPhoto in „Programme“ ziehen. Installierte Versionen aktualisieren sich von hier aus selbst."
           fi
           gh release upload "$tag" artifacts/MatPhotoSetup.exe artifacts/MatPhoto-macOS-*.zip artifacts/MatPhoto-macOS-*.dmg --clobber
-          gh release upload "$tag" artifacts/matphoto-update.json --clobber
+          gh release upload "$tag" artifacts/matphoto-update.json artifacts/thixphoto-update.json --clobber
           gh release edit "$tag" --title "$title – $version"
           echo "Published $version to $tag"
 

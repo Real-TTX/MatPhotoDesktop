@@ -15,7 +15,7 @@ every device. **Local AI** (like IMatch's AutoTagger): a model in Ollama / LM St
 (title, description, keywords into the XMP) and makes the search by meaning possible (text embeddings, cosine). UI language German;
 code, comments and identifiers English.
 
-Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.5.1** (the desktop toolkit of MatDesign, branch `dev`: the ribbon line, the window placement and the macOS fixes of 0.5), SQLite
+Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.5.2** (the desktop toolkit of MatDesign, branch `dev`: the ribbon line, the window placement, the macOS fixes of 0.5 and MatLegacyInstall of 0.5.2), SQLite
 (Microsoft.Data.Sqlite), **SkiaSharp 2.88** (decode, develop, encode – use the 2.88 APIs), **Magick.NET-Q8** (HEIC, TIFF, RAW via
 LibRaw, EXIF writing; optional at run time: `MagickSupport.IsAvailable` – Magick.NET 15 has no native library for Intel Macs, there
 MatPhoto reads only what Skia reads, the sample photos have no EXIF and `[MagickFact]` tests are skipped), **MetadataExtractor** (EXIF, XMP, QuickTime),
@@ -453,7 +453,7 @@ src/MatPhoto.Core     (no UI) models, business layer (static classes), library f
                        FacePictureAsync (192 px from the undeveloped photo, kept in libraries/<id>/faces), WantedRegions + WriteRegionsAsync:
                        every write is a change of marks (CatalogService.ChangeMarksOfEachAsync: sidecar, journal, index); a MatPhoto library is
                        named in MatPhoto – its `marks.faces` are read only here)
-src/MatPhoto          the app (Avalonia): App (start, single instance, setup, tray), TrayBehavior ("Anwendung ins Tray minimieren" =
+src/MatPhoto          the app (Avalonia): App (start, single instance, setup, tray), LegacyInstallation (MatPhoto was ThixPhoto until 0.1.105: CI writes thixphoto-update.json as a copy of matphoto-update.json, the old updater installs MatPhoto; at the start of the installed MatPhoto ThixPhoto.app is renamed on macOS, ThixPhoto ends, its data folder moves here once – thixphoto.db as matphoto.db –, its autostart, shortcuts, uninstall entry, program folder or bundle go; the first install keeps its autostart and desktop shortcut; TokenStore reads ThixPhoto's DPAPI entropy and Keychain service), TrayBehavior ("Anwendung ins Tray minimieren" =
                        AppSettings.MinimizeToTray, OFF by default; installer.json minimizeToTray, --minimize-to-tray=yes|no – ThixLauncher asks it
                        and passes it –, the setup's switch "tray", Einstellungen › Allgemein: its words, the tray icon shown / hidden – the TrayIcon
                        stays for the notifications –, the Dock on macOS; Program sets ShowInDock from it), MainWindow (closing it: CloseToTrayOrExit –
