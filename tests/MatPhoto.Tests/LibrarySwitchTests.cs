@@ -33,7 +33,7 @@ public sealed class LibrarySwitchTests : IDisposable
         await Settle(describing);
 
         AssertUntouched(secondFolder);
-        Assert.Equal(id, TestData.Photo("IMG_2047.JPG").Id); // the same id in both: the reason it went into the wrong one
+        Assert.NotNull(CatalogService.Find(id)); // the id is a photo here too (which one, the order of the scan says): the reason it went into the wrong one
     }
 
     [Fact]
@@ -77,7 +77,7 @@ public sealed class LibrarySwitchTests : IDisposable
 
         // in the library it belongs to, the same change is written
         await LibraryService.RunInAsync(second.Id, () => CatalogService.AddKeywordAsync(ids, "Richtig"));
-        Assert.Contains("Richtig", TestData.Photo("IMG_2047.JPG").Marks.Keywords);
+        Assert.Contains("Richtig", CatalogService.Find(ids.Single())!.Marks.Keywords);
     }
 
     [Fact]
