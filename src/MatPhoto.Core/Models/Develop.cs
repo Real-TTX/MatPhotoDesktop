@@ -370,7 +370,7 @@ public sealed record Look(string Key, string Name, string Group, string Descript
 /// <summary>What the analysis of a photo found: the brightness in steps (sRGB, 0 to 1), the shares of very dark and of burnt-out pixels, the mean colourfulness and the share of sky.</summary>
 public sealed record ImageStatistics(double Median, double P01, double P10, double P90, double P99, double DarkShare, double BrightShare, double Saturation, double SkyShare);
 
-/// <summary>A develop preset: a named look (tone and colour) to put on photos with one click. Kept on this computer and in the ThixCloud.</summary>
+/// <summary>A develop preset: a named look (tone and colour) to put on photos with one click. Kept on this computer and in the MatCloud.</summary>
 public sealed record DevelopPreset
 {
     public Guid Id { get; init; } = Guid.NewGuid();
@@ -406,7 +406,7 @@ public enum VideoExportMode
     ServerMp4 = 2,
 }
 
-/// <summary>An export preset: format, size, quality and the names of the files (Exportieren, the ThixCloud).</summary>
+/// <summary>An export preset: format, size, quality and the names of the files (Exportieren, the MatCloud).</summary>
 public sealed record ExportPreset
 {
     public Guid Id { get; init; } = Guid.NewGuid();

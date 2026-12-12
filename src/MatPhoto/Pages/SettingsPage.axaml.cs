@@ -614,7 +614,7 @@ public partial class SettingsPage : UserControl
             if (await CloudSyncService.ConnectInBrowserAsync(ServerUrlBox.Text ?? "", DeviceNameBox.Text ?? "", start => Ui.Post(() => ShowBrowserCode(start)),
                     Ui.OpenExternal, _browserSignIn.Token))
             {
-                CloudMessage.Show("Verbunden. Deine Bibliotheken und Vorgaben werden jetzt mit der ThixCloud abgeglichen.", InfoSeverity.Success);
+                CloudMessage.Show("Verbunden. Deine Bibliotheken und Vorgaben werden jetzt mit der MatCloud abgeglichen.", InfoSeverity.Success);
             }
         }
         catch (BusinessException exception)
@@ -688,7 +688,7 @@ public partial class SettingsPage : UserControl
             FormErrors.ShowError(this, null, "");
             await CloudSyncService.ConnectAsync(ServerUrlBox.Text ?? "", UserNameBox.Text ?? "", PasswordBox.Text ?? "", DeviceNameBox.Text ?? "");
             PasswordBox.Text = "";
-            CloudMessage.Show("Verbunden. Deine Bibliotheken und Vorgaben werden jetzt mit der ThixCloud abgeglichen.", InfoSeverity.Success);
+            CloudMessage.Show("Verbunden. Deine Bibliotheken und Vorgaben werden jetzt mit der MatCloud abgeglichen.", InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {

@@ -310,7 +310,7 @@ Sekunde gelöscht), kommt das Album nach `trash/<Zeitpunkt> (2)/…`.
 
 Im Datenordner (`%LocalAppData%\MatPhoto`, macOS `~/Library/Application Support/MatPhoto`): die Liste der Bibliotheken und
 Vorgaben (`matphoto.db`), Passwörter und Anmeldungen (geschützt mit DPAPI bzw. Schlüsselbund), die Einstellungen und je
-Bibliothek ihr Index (`libraries/<id>/index.db`) und die großen Vorschauen. Mit der ThixCloud sind Bibliotheken (ohne Passwörter)
+Bibliothek ihr Index (`libraries/<id>/index.db`) und die großen Vorschauen. Mit der MatCloud sind Bibliotheken (ohne Passwörter)
 und Vorgaben auf allen Computern gleich.
 
 Die **Vektoren der Suche nach Bedeutung** (KI) stehen im Index (Tabelle `Embedding`: Foto, Modell, Prüfsumme des Textes, Vektor) – sie

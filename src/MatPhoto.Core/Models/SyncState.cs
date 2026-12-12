@@ -1,6 +1,6 @@
 namespace MatPhoto.Core.Models;
 
-/// <summary>Whether a library or a preset of this computer is in the ThixCloud.</summary>
+/// <summary>Whether a library or a preset of this computer is in the MatCloud.</summary>
 public enum SyncState
 {
     Synced = 0,

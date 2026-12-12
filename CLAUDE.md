@@ -9,7 +9,7 @@ Adobe Lightroom without a catalog only one computer can read. A **library** is a
 (`2024/2024.07.14 Sommer am See`) with an **XMP sidecar** beside each photo (rating, flag, colour label, keywords, title, caption,
 non-destructive development) and `.thixphoto/` (manifest, collections, per-device journals, shared thumbnails, trash) –
 [docs/FORMAT.md](docs/FORMAT.md). A library lives in a **folder** here, on an **SMB share** (several computers open the same NAS
-library at once) or in **MatPhoto** (its app API: [docs/MATPHOTO-API.md](docs/MATPHOTO-API.md)). **ThixCloud** = MatCloud
+library at once) or in **MatPhoto** (its app API: [docs/MATPHOTO-API.md](docs/MATPHOTO-API.md)). **MatCloud**
 (sibling repository `../MatCloud`, app id `photo`, the general sync) keeps libraries (never passwords or tokens) and presets the same on
 every device. **Local AI** (like IMatch's AutoTagger): a model in Ollama / LM Studio / any OpenAI-compatible service describes photos
 (title, description, keywords into the XMP) and makes the search by meaning possible (text embeddings, cosine). UI language German;
@@ -62,7 +62,7 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     path another one leaves; `Round4CoreTests`: `developRead` false and an unreachable MatPhoto copy nothing, the answer for one photo moves
     a moved photo and never brings back one moved or trashed while it was under way, an undeveloped stand-in picture is never kept; the fake
     speaks `developRead`, `X-MatPhoto-Picture: undeveloped`, `albums/rename` into another folder, `albums/trash`, MatPhoto's `CleanPath` of a path an
-    app sends, an album trashed by another device or found by its scan, holds a single-photo GET and can be down), ThixCloud against `FakeCloud` (`CloudSyncTests`),
+    app sends, an album trashed by another device or found by its scan, holds a single-photo GET and can be down), MatCloud against `FakeCloud` (`CloudSyncTests`),
     the AI against `FakeAi` (`AiTests`: OpenAI API with a chat that answers per album and concept vectors – the UI tests link it too;
     `RealAiTests` only with `MATPHOTO_REAL_AI=http://localhost:11434/v1`: a real model describes the samples, a report shows the
     similarities of nine searches – run it after changing the prompt, the embedding prefixes or the cut),

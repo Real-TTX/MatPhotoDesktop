@@ -76,7 +76,7 @@ internal static class MatPhotoSetup
         {
             MatSetupMode.Uninstall =>
             [
-                MatSetupStep.Uninstall("Programm, Startmenü-Eintrag, Desktop-Verknüpfung und Autostart werden entfernt. Deine Fotos bleiben, wo sie sind; Bibliotheken und Vorgaben in der ThixCloud bleiben in der Cloud."),
+                MatSetupStep.Uninstall("Programm, Startmenü-Eintrag, Desktop-Verknüpfung und Autostart werden entfernt. Deine Fotos bleiben, wo sie sind; Bibliotheken und Vorgaben in der MatCloud bleiben in der Cloud."),
             ],
             MatSetupMode.Update =>
             [

@@ -5,7 +5,7 @@ using MatPhoto.Core.Models;
 namespace MatPhoto.Core.Infrastructure;
 
 /// <summary>
-/// The libraries, develop presets and export presets of this computer (SQLite, matphoto.db) with their state in the ThixCloud. Only the business layer
+/// The libraries, develop presets and export presets of this computer (SQLite, matphoto.db) with their state in the MatCloud. Only the business layer
 /// uses this class; the UI never sees a query.
 ///
 /// Tables follow the relational rules of the project: PascalCase names, a 64-bit key "Id", the audit columns CreateDate/CreateUserId/UpdateDate/UpdateUserId

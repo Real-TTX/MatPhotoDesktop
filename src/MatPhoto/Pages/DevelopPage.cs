@@ -260,7 +260,7 @@ public sealed class DevelopPage : UserControl
             _ = LeaveAsync();
         };
 
-        // a preset saved from here ("Als Vorgabe speichern …"), in the presets page or by ThixCloud shows among the looks
+        // a preset saved from here ("Als Vorgabe speichern …"), in the presets page or by MatCloud shows among the looks
         Ui.WhileShown(this, () => PresetService.Changed += OnPresetsChanged, () => PresetService.Changed -= OnPresetsChanged, LooksChanged);
 
         // a development the library could not confirm is read again when the library changed or is back
@@ -1099,7 +1099,7 @@ public sealed class DevelopPage : UserControl
     {
         _savePreset.IsEnabled = _doubt is null;
         ToolTip.SetTip(_savePreset, _doubt is null
-            ? "Die Entwicklung dieses Fotos als eigene Vorgabe speichern (ohne Zuschnitt) – sie steht dann bei den Looks und in der ThixCloud"
+            ? "Die Entwicklung dieses Fotos als eigene Vorgabe speichern (ohne Zuschnitt) – sie steht dann bei den Looks und in der MatCloud"
             : $"{_doubt} Als Vorgabe geht sie, sobald sie vollständig gelesen ist.");
     }
 
