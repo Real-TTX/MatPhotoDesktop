@@ -245,6 +245,21 @@ internal static class Snapshot
         }
     }
 
+    /// <summary>The stock photos of the snapshots (src/MatPhoto/SnapshotPhotos of the repository the program runs from), or null: the drawn samples.</summary>
+    private static string? StockPhotosFolder()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            var folder = Path.Combine(directory.FullName, "src", "MatPhoto", "SnapshotPhotos");
+            if (Directory.Exists(folder))
+            {
+                return folder;
+            }
+        }
+
+        return null;
+    }
+
     /// <summary>The sample library "Familienfotos" (opened, read, its thumbnails made), two collections and two libraries that stay closed.</summary>
     private static void CreateSamples()
     {
@@ -253,7 +268,7 @@ internal static class Snapshot
         // the local AI as it is usually set up: Ollama with a model that sees pictures and one for the search by meaning
         AiService.Save(new AiSettings { IsEnabled = true, VisionModel = "gemma3:12b", EmbeddingModel = "embeddinggemma", DescribesImports = true });
         var folder = Path.Combine(AppPaths.DataDirectory, "Familienfotos");
-        SamplePhotos.Write(folder, withPeople: true, withVideo: true);
+        SamplePhotos.Write(folder, withPeople: true, withVideo: true, stockPhotos: StockPhotosFolder());
         Wait(SamplePhotos.CreateLibraryAsync(folder, "Familienfotos"));
         Wait(FaceService.WaitForBackgroundAsync());
         LibraryService.Save(new LibraryInput { Name = "Archiv auf der NAS", Kind = LibraryKind.NetworkShare, ShareAddress = @"\\nas\fotos\Archiv", UserName = "anna" });

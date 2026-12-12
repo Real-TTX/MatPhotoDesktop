@@ -40,9 +40,11 @@ public static class SamplePhotos
     /// Writes the sample library into <paramref name="folder"/> (which may exist; the photos there are replaced). <paramref name="withPeople"/>: drawn people on the
     /// photos of the wedding, Christmas and Lisbon, named in their sidecars as MWG face regions (Lena, Tom, Oma Hilde) – the snapshots of the pages Personen.
     /// <paramref name="withVideo"/>: <see cref="VideoName"/> (3 s of H.263 + AMR, synthetic) in the hike in the Harz – the snapshots of the video view and the
-    /// UI tests of videos; the other tests count 17 photos.
+    /// UI tests of videos; the other tests count 17 photos. <paramref name="stockPhotos"/> (only the snapshots): a folder of stock photos
+    /// (`picsum-&lt;id&gt;.jpg`, <see cref="StockIds"/>) in place of the drawn scenes – the same names, EXIF, marks and developments; the people are
+    /// then the faces on those photos (<see cref="StockPeopleOf"/>).
     /// </summary>
-    public static void Write(string folder, int width = 1500, bool withPeople = false, bool withVideo = false)
+    public static void Write(string folder, int width = 1500, bool withPeople = false, bool withVideo = false, string? stockPhotos = null)
     {
         if (withVideo)
         {
@@ -57,10 +59,23 @@ public static class SamplePhotos
             Directory.CreateDirectory(album);
             var path = Path.Combine(album, scene.Name);
             var (w, h) = scene.Portrait ? (width * 2 / 3, width) : (width, width * 2 / 3);
-            using var bitmap = Draw(scene, w, h, index);
-            // the regions are 1.25 times as high as wide on the photo, whichever way it stands
-            var people = withPeople ? PeopleOf(index).Select(face => face with { Height = Math.Round(face.Width * 1.25 * w / h, 4) }).ToList() : [];
-            DrawPeople(bitmap, people);
+            var stock = stockPhotos is null ? null : Path.Combine(stockPhotos, $"picsum-{StockIds[index]}.jpg");
+            List<FaceRegion> people;
+            SKBitmap drawn;
+            if (stock is not null && File.Exists(stock))
+            {
+                drawn = Cover(stock, w, h);
+                people = withPeople ? [.. StockPeopleOf(index)] : [];
+            }
+            else
+            {
+                drawn = Draw(scene, w, h, index);
+                // the regions are 1.25 times as high as wide on the photo, whichever way it stands
+                people = withPeople ? PeopleOf(index).Select(face => face with { Height = Math.Round(face.Width * 1.25 * w / h, 4) }).ToList() : [];
+                DrawPeople(drawn, people);
+            }
+
+            using var bitmap = drawn;
             WriteJpeg(path, bitmap, scene);
             File.SetLastWriteTime(path, scene.Taken);
             var marks = MarksOf(index) with { Faces = people };
@@ -137,6 +152,37 @@ public static class SamplePhotos
             15 => [Face("Lena", 0.4, 0.38, 0.13)],
             _ => [],
         };
+    }
+
+    /// <summary>The stock photo of each scene for the snapshots (picsum.photos ids, Unsplash License; the files are src/MatPhoto/SnapshotPhotos).</summary>
+    public static readonly int[] StockIds = [434, 1011, 1005, 399, 1025, 755, 659, 916, 823, 873, 839, 129, 1027, 64, 437, 670, 838];
+
+    /// <summary>The faces on the stock photos, as their regions (left, top, width, height as shares of the photo).</summary>
+    private static IReadOnlyList<FaceRegion> StockPeopleOf(int index)
+    {
+        static FaceRegion Face(string name, double x, double y, double width, double height) => new() { Name = name, X = x, Y = y, Width = width, Height = height };
+        return index switch
+        {
+            12 => [Face("Lena", 0.37, 0.3, 0.37, 0.44)],
+            13 => [Face("Sonja", 0.48, 0.34, 0.145, 0.28)],
+            16 => [Face("Maya", 0.5, 0.32, 0.1, 0.125), Face("Mia", 0.44, 0.37, 0.063, 0.094)],
+            _ => [],
+        };
+    }
+
+    /// <summary>A photo scaled to cover <paramref name="width"/> × <paramref name="height"/>, cut in the middle.</summary>
+    private static SKBitmap Cover(string path, int width, int height)
+    {
+        using var source = SKBitmap.Decode(path) ?? throw new InvalidDataException(path);
+        var scale = Math.Max(width / (float)source.Width, height / (float)source.Height);
+        var cutWidth = width / scale;
+        var cutHeight = height / scale;
+        var cut = SKRect.Create((source.Width - cutWidth) / 2, (source.Height - cutHeight) / 2, cutWidth, cutHeight);
+        var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        using var canvas = new SKCanvas(bitmap);
+        using var paint = new SKPaint { FilterQuality = SKFilterQuality.High, IsAntialias = true };
+        canvas.DrawBitmap(source, cut, SKRect.Create(0, 0, width, height), paint);
+        return bitmap;
     }
 
     /// <summary>Draws a person under every face region: a head with hair, eyes and a smile, the shoulders below.</summary>

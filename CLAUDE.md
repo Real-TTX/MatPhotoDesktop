@@ -182,7 +182,9 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
   import-review,import-cleanup,libraries,library-form,library-connection,library-import,develop-looks,develop-compare,develop-crop,viewer,video,presets,presets-export,preset-form,export-preset-form,trash,rejected,settings-<tab>,about,folded}`
   (`main-video`: the sample video paused on its first frame, drawn by the engine without a sound device – skipped without the natives, so run the
   snapshots after `scripts/video-natives.sh`),
-  `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`).
+  `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`). The snapshots show stock photos instead of the drawn scenes
+  (`src/MatPhoto/SnapshotPhotos`, Unsplash License via picsum.photos, `SamplePhotos.StockIds`; faces Lena, Sonja, Maya, Mia: `StockPeopleOf`) –
+  tests and the self test keep the drawn samples.
 - `MatPhoto.exe --self-test <report>` checks the published (trimmed) program (JSON, SQLite, Skia, Magick, EXIF, XMP, develop,
   export, ONNX Runtime and a name of an MWG region becoming a person, token store, shortcuts, the video engine – FFmpeg 63 and LGPL, the licence
   texts, the embedded sample probed, a frame and its sound decoded, its poster, the video view with the real player, OpenAL's device or "kein
