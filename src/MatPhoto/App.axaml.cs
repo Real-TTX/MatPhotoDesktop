@@ -88,6 +88,13 @@ public partial class App : Application
             return;
         }
 
+        // the program of the old name (Thix*) leaves its data, autostart and installation: taken over before anything reads the data folder
+        if (!LegacyInstallation.TakeOver(ExecutablePath))
+        {
+            EndProcess(0);
+            return;
+        }
+
         Start(args);
     }
 
@@ -338,7 +345,7 @@ public partial class App : Application
             var exitCode = 0;
             try
             {
-                InstallService.Install(ExecutablePath, request.Choices, Log.Info);
+                InstallService.Install(ExecutablePath, LegacyInstallation.ChoicesForFirstInstall(request.Choices), Log.Info);
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidOperationException
                                                   or System.Runtime.InteropServices.COMException or System.Security.SecurityException)
