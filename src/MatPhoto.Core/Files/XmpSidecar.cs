@@ -55,7 +55,18 @@ public static class XmpSidecar
     public static readonly XNamespace Dc = "http://purl.org/dc/elements/1.1/";
     public static readonly XNamespace Lr = "http://ns.adobe.com/lightroom/1.0/";
     public static readonly XNamespace Crs = "http://ns.adobe.com/camera-raw-settings/1.0/";
-    public static readonly XNamespace Thix = "https://matphoto.de/ns/1.0/";
+    /// <summary>
+    /// MatPhoto's own properties (prefix <c>thixphoto</c>). It keeps the old product name for good (Matthix.Apps docs/NAMING.md): sidecars are read by
+    /// every MatPhoto – the desktop app and the server – and by the files of years.
+    /// </summary>
+    public static readonly XNamespace Thix = "https://thixphoto.de/ns/1.0/";
+
+    /// <summary>
+    /// What MatPhoto 0.1.108 (and the nightlies of 11 December 2026) wrote by mistake in place of <see cref="Thix"/>. <see cref="Parse"/> reads it as
+    /// <see cref="Thix"/> (it wins over the old value: only those versions wrote it, after the old one), so the next write puts the right namespace back.
+    /// Never written.
+    /// </summary>
+    public static readonly XNamespace MisnamedThix = "https://matphoto.de/ns/1.0/";
     public static readonly XNamespace MwgRs = "http://www.metadataworkinggroup.com/schemas/regions/";
     public static readonly XNamespace StArea = "http://ns.adobe.com/xmp/sType/Area#";
     public static readonly XNamespace StDim = "http://ns.adobe.com/xap/1.0/sType/Dimensions#";
@@ -190,7 +201,57 @@ public static class XmpSidecar
     public static XDocument Parse(string text)
     {
         var start = text.IndexOf('<');
-        return XDocument.Parse(start > 0 ? text[start..] : text, LoadOptions.PreserveWhitespace);
+        var document = XDocument.Parse(start > 0 ? text[start..] : text, LoadOptions.PreserveWhitespace);
+        AdoptMisnamedNamespace(document);
+        return document;
+    }
+
+    /// <summary>Turns every name in <see cref="MisnamedThix"/> into the same name in <see cref="Thix"/>; its value replaces an old one of that name.</summary>
+    private static void AdoptMisnamedNamespace(XDocument document)
+    {
+        if (document.Root is not { } root)
+        {
+            return;
+        }
+
+        foreach (var element in root.DescendantsAndSelf().ToList())
+        {
+            foreach (var attribute in element.Attributes().ToList())
+            {
+                if (attribute.IsNamespaceDeclaration)
+                {
+                    if (attribute.Value == MisnamedThix.NamespaceName)
+                    {
+                        var prefix = attribute.Name.LocalName;
+                        attribute.Remove();
+                        if (prefix == "thixphoto")
+                        {
+                            element.SetAttributeValue(XNamespace.Xmlns + prefix, Thix.NamespaceName);
+                        }
+                    }
+
+                    continue;
+                }
+
+                if (attribute.Name.Namespace == MisnamedThix)
+                {
+                    var value = attribute.Value;
+                    attribute.Remove();
+                    element.SetAttributeValue(Thix + attribute.Name.LocalName, value);
+                }
+            }
+
+            if (element.Name.Namespace == MisnamedThix)
+            {
+                var name = Thix + element.Name.LocalName;
+                foreach (var old in element.Parent?.Elements(name).ToList() ?? [])
+                {
+                    old.Remove();
+                }
+
+                element.Name = name;
+            }
+        }
     }
 
     public static PhotoMarks ReadMarks(XDocument document)

@@ -83,7 +83,7 @@ public sealed class VideoFormatTests : IDisposable
                 File.WriteAllText(LibraryLayout.SidecarOf(media), $"""
                     <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
                     <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmlns:crs="http://ns.adobe.com/camera-raw-settings/1.0/"
-                      xmlns:thixphoto="https://matphoto.de/ns/1.0/" xmlns:mwg-rs="http://www.metadataworkinggroup.com/schemas/regions/"
+                      xmlns:thixphoto="https://thixphoto.de/ns/1.0/" xmlns:mwg-rs="http://www.metadataworkinggroup.com/schemas/regions/"
                       xmlns:stArea="http://ns.adobe.com/xmp/sType/Area#"
                       xmp:Rating="{escaped}" crs:Exposure2012="{escaped}" crs:Contrast2012="{escaped}" thixphoto:Rotation="{escaped}"
                       thixphoto:CropLeft="{escaped}" thixphoto:Angle="{escaped}" thixphoto:TrimStart="{escaped}" thixphoto:TrimEnd="{escaped}"
@@ -161,7 +161,7 @@ public sealed class VideoFormatTests : IDisposable
         File.WriteAllText(LibraryLayout.SidecarOf(video), """
             <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
             <rdf:Description rdf:about="" xmlns:xmp="http://ns.adobe.com/xap/1.0/" xmp:Rating="2"/>
-            <rdf:Description rdf:about="" xmlns:thixphoto="https://matphoto.de/ns/1.0/">
+            <rdf:Description rdf:about="" xmlns:thixphoto="https://thixphoto.de/ns/1.0/">
               <thixphoto:TrimStart>0.5</thixphoto:TrimStart><thixphoto:TrimEnd>1,5</thixphoto:TrimEnd><thixphoto:Mute>true</thixphoto:Mute>
             </rdf:Description></rdf:RDF></x:xmpmeta>
             """);
@@ -184,7 +184,7 @@ public sealed class VideoFormatTests : IDisposable
         File.WriteAllBytes(photo, [0]);
         File.WriteAllText(LibraryLayout.SidecarOf(photo), """
             <x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-            <rdf:Description rdf:about="" xmlns:thixphoto="https://matphoto.de/ns/1.0/" thixphoto:TrimStart="2" thixphoto:Mute="True"/>
+            <rdf:Description rdf:about="" xmlns:thixphoto="https://thixphoto.de/ns/1.0/" thixphoto:TrimStart="2" thixphoto:Mute="True"/>
             </rdf:RDF></x:xmpmeta>
             """);
 

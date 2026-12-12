@@ -113,7 +113,10 @@ atomar (temporäre Datei, dann umbenennen), damit ein anderer Computer nie eine 
 | Ausrichten | `thixphoto:Angle` | −45° … +45° |
 | Zuschnitt | `thixphoto:CropLeft`, `CropTop`, `CropRight`, `CropBottom` | Anteile 0…1 des gedrehten Fotos |
 
-Namensraum `matphoto`: `https://matphoto.de/ns/1.0/`. Die Entwicklung nutzt die Namen von Adobe Camera Raw, damit Lightroom die
+Namensraum `thixphoto`: `https://thixphoto.de/ns/1.0/` – er bleibt beim alten Produktnamen (Matthix.Apps docs/NAMING.md), denn Sidecars
+liest jedes MatPhoto, Desktop wie Server. MatPhoto 0.1.108 (und die Nightlies vom 11.12.2026) schrieb versehentlich
+`https://matphoto.de/ns/1.0/`: Gelesen wird dieser Namensraum wie `thixphoto` (sein Wert gilt vor einem älteren gleichen Namens), geschrieben
+wird er nie – das nächste Speichern stellt die Datei um. Die Entwicklung nutzt die Namen von Adobe Camera Raw, damit Lightroom die
 Grundwerte versteht; die Bildberechnung ist ThixPhotos eigene (die Ergebnisse sehen ähnlich aus, nicht gleich).
 
 ### Abgelehnt: `thixphoto:RejectedAt`
