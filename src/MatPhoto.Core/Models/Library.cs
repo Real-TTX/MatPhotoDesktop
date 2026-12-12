@@ -16,7 +16,7 @@ public enum LibraryKind
 /// <summary>
 /// A photo library: a place where photos live in album folders with human readable names (<c>2023/2023.11.09 Hochzeit Julius/IMG_0001.JPG</c>) and the
 /// library's own data in <c>.thixphoto/</c> beside them (see docs/FORMAT.md). Every computer that opens the same place sees the same library; the
-/// definition travels through the ThixCloud (without the password, which stays protected on each computer).
+/// definition travels through the MatCloud (without the password, which stays protected on each computer).
 /// </summary>
 public sealed record Library
 {

@@ -4,7 +4,7 @@ using MatPhoto.Core.Models;
 namespace MatPhoto.Core.Business;
 
 /// <summary>
-/// Develop presets (a look with one click) and export presets (format, size, names). Kept on this computer and in the ThixCloud, so every computer of the
+/// Develop presets (a look with one click) and export presets (format, size, names). Kept on this computer and in the MatCloud, so every computer of the
 /// person has the same. The first start adds a few that are useful at once.
 /// </summary>
 public static class PresetService

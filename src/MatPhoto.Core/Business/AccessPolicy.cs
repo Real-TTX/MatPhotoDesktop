@@ -16,7 +16,7 @@ namespace MatPhoto.Core.Business;
 ///   macOS:   a configuration profile for the domain info.schmoldt.matphoto.desktop (/Library/Managed Preferences)
 /// Policies:
 ///   LockConfiguration   settings, libraries and presets are read-only (the libraries can still be used)
-///   DisableCloud        no connection to the ThixCloud (libraries and presets are not synced)
+///   DisableCloud        no connection to the MatCloud (libraries and presets are not synced)
 ///   DisableUpdates      no update check, no update installation
 ///   DisableDelete       nothing goes into the trash and the trash is never emptied
 ///   DisableMatPhoto     no library on a MatPhoto server

@@ -75,7 +75,7 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - **Mehrere Computer, eine Bibliothek**: Jeder Computer schreibt sein eigenes Änderungsprotokoll in die Bibliothek; was am PC
   bewertet wird, steht Sekunden später auf dem Laptop – ohne Datenbank auf der NAS. Das Format ist offen:
   [docs/FORMAT.md](docs/FORMAT.md).
-- **ThixCloud** (MatCloud): Bibliotheken (ohne Passwörter) und Vorgaben sind auf allen deinen Computern gleich.
+- **MatCloud**: Bibliotheken (ohne Passwörter) und Vorgaben sind auf allen deinen Computern gleich.
 - Startet auf Wunsch mit der Anmeldung im Infobereich / in der Menüleiste und hält die Bibliothek aktuell; **Updates** kommen von
   selbst (OTA), auf Wunsch vollautomatisch.
 

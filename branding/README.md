@@ -14,7 +14,7 @@ MatPhoto zeichnet dieselbe Blende mit seinem `scripts/logo.js` (eine Portierung 
 | `logo-icon.svg` | App-Symbol ab 48 px (Windows, macOS-Dock, Startmenü) | Kachel mit Verlauf, feine Lamellen |
 | `logo-small.svg` | Favicon / kleine Symbole 16–32 px | volle Kachel im Akzent, größere Blende, breitere Schnitte |
 | `logo-tray.svg` | Infobereich / Menüleiste | einfarbige Blende (macOS-Vorlage: schwarz auf transparent) |
-| `logo-cloud.svg` | Eintrag in ThixCloud / ThixLauncher | Kachel ohne Rand für runde Masken |
+| `logo-cloud.svg` | Eintrag in MatCloud / ThixLauncher | Kachel ohne Rand für runde Masken |
 | `logo-ios.svg` | App-Symbol der iOS-App (MatMobile) | randlos, ohne Ecken, 1024 px ohne Alpha (`png/matphoto-ios-1024.png`) |
 | `logo-maskable.svg` | maskierbares Symbol (PWA, Android) | randlos, das Zeichen im sicheren Kreis von 80 % (`png/matphoto-maskable-512.png`) |
 

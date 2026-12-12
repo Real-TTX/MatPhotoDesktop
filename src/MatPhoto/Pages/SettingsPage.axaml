@@ -165,7 +165,7 @@
           <TabItem x:Name="CloudTabItem" Header="Cloud">
             <StackPanel>
               <TextBlock Theme="{StaticResource MatText.Muted}" Margin="0,0,0,16"
-                         Text="Mit der ThixCloud (MatCloud) hat jeder deiner Computer dieselben Bibliotheken (ohne Passwörter) und dieselben Entwicklungs- und Exportvorgaben. Die Fotos selbst bleiben in der Bibliothek – auf der NAS, im Ordner oder in MatPhoto." />
+                         Text="Mit der MatCloud hat jeder deiner Computer dieselben Bibliotheken (ohne Passwörter) und dieselben Entwicklungs- und Exportvorgaben. Die Fotos selbst bleiben in der Bibliothek – auf der NAS, im Ordner oder in MatPhoto." />
               <controls:InfoBar x:Name="CloudMessage" />
 
               <!-- Not connected: sign in, in the browser (every account, also MatIdentity) or with user name and password -->

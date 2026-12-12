@@ -106,7 +106,7 @@ public partial class App : Application
         if (await Task.Run(() => CloudSyncService.ConnectFromLauncherAsync()) is { } account)
         {
             Ui.Post(() => _trayIcon?.ShowNotification("Mit der MatCloud verbunden",
-                $"MatPhoto gleicht deine Bibliotheken und Vorgaben jetzt mit der ThixCloud ab (Konto {account}, angemeldet von ThixLauncher)."));
+                $"MatPhoto gleicht deine Bibliotheken und Vorgaben jetzt mit der MatCloud ab (Konto {account}, angemeldet von ThixLauncher)."));
         }
     }
 

@@ -5,7 +5,7 @@ using MatPhoto.Core.Models;
 namespace MatPhoto.Tests;
 
 /// <summary>
-/// ThixCloud (MatCloud, app "photo"): the libraries and presets of one computer appear on the other – never a password or token – and a deletion is a tombstone.
+/// MatCloud (app "photo"): the libraries and presets of one computer appear on the other – never a password or token – and a deletion is a tombstone.
 /// Against <see cref="FakeCloud"/>.
 /// </summary>
 public sealed class CloudSyncTests : IDisposable

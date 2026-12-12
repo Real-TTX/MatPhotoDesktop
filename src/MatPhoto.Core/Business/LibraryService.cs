@@ -56,7 +56,7 @@ public sealed record LibraryInput
 /// <summary>
 /// The libraries of this computer and the one that is open. Opening a library connects to its place, brings the index up to date (scan) and then looks for
 /// changes of other computers every few seconds (<see cref="AppSettings.WatchIntervalSeconds"/>) and scans the whole library again every 15 minutes.
-/// The definitions travel through the ThixCloud (without passwords and tokens).
+/// The definitions travel through the MatCloud (without passwords and tokens).
 /// </summary>
 public static class LibraryService
 {

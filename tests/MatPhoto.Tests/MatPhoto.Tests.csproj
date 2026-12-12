@@ -2,7 +2,7 @@
 
   <!--
     Tests of the core (no UI): the library format (album names, XMP sidecars, journals), folder libraries read and changed by two
-    computers, albums, collections, trash, import, export, the development, MatPhoto against a fake server, the sync with ThixCloud
+    computers, albums, collections, trash, import, export, the development, MatPhoto against a fake server, the sync with MatCloud
     against an in-memory cloud, setup, autostart and updates. The UI is tested in MatPhoto.UiTests.
   -->
   <PropertyGroup>
