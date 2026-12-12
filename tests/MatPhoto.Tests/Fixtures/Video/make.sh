@@ -51,6 +51,10 @@ cat a.ts b.ts > ac3-layout-change.mts
 rm a.ts b.ts
 # 15 H.264 + AAC MOV with a date and a place (QuickTime metadata) and a keyframe every 12 frames (the lossless copy keeps them)
 $F -f lavfi -i testsrc2=s=320x180:r=25:d=2 -f lavfi -i "sine=f=440:sample_rate=48000:d=2" -c:v libx264 -preset veryfast -crf 32 -pix_fmt yuv420p -g 12 -keyint_min 12 -sc_threshold 0 -c:a aac -b:a 32k -ac 1 -metadata creation_time=2007-05-01T12:34:56Z -metadata location=+52.5200+013.4050/ -movflags +faststart h264-meta.mov
+# 16 H.263 + AAC 3GP of a phone (mono 22 kHz), a steady 440 Hz: the sound is heard, not only decoded (SoundTests)
+$F -f lavfi -i "testsrc2=s=176x144:r=15:d=3" -f lavfi -i "sine=frequency=440:sample_rate=22050:duration=3" -c:v h263 -b:v 80k -c:a aac -ac 1 -ar 22050 -b:a 32k -shortest h263-aac.3gp
+# 17 MPEG-4 Part 2 + AMR-NB 3GP, 320x240 at 30 fps, a steady 880 Hz
+$F -f lavfi -i "testsrc2=s=320x240:r=30:d=3" -f lavfi -i "sine=frequency=880:sample_rate=16000:duration=3" -c:v mpeg4 -b:v 200k -c:a libopencore_amrnb -ar 8000 -ac 1 -b:a 12.2k -shortest mpeg4-amr.3gp
 chmod 644 *
 sha256sum $(ls | grep -v make.sh | grep -v SHA256SUMS | grep -v probe.txt) > SHA256SUMS
 for f in *.3gp *.avi *.mov *.mp4 *.wmv *.mts *.webm; do

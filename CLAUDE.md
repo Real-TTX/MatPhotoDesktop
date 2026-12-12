@@ -116,6 +116,8 @@ snapshots, CI) comes from ThixSync; the app follows MatDesign's rules DESK, TRAY
     longer than the idle timeout; with `[VideoFact]` a large original read through ranges by the engine – a frame and a seek), the player (`PlayerTests`, `ManualClock` + `NullAudioOutput`, the clock moved only after the player's thread turned on its last time – `FfmpegVideoPlayer.Turns` –, so a busy runner makes them slower, never different; real time only in waits for a state, 10 s at most: frames in order by the
     sound's clock, the range and its end, the loop, frame steps also with VFR, a seek while playing and a keyframe seek while dragging, fifty openings and
     stops, a stop from its own event, a stop while a read hangs, no sound device, sound only, OpenAL through its `null` driver – `ALSOFT_DRIVERS=null`);
+    the sound itself (`SoundTests`: what the player hands its output recorded and its tone measured – the 3GPs of phones with AMR-NB and AAC, mono at
+    8 and 22 kHz, `h263-aac.3gp` and `mpeg4-amr.3gp` beside the others; a missing decoder or a resampler making silence or noise fails there);
     `VideoSyncReport` only with `MATPHOTO_VIDEO_SYNC=<folder>` and alone (OpenAL's `wave` driver records what is played; the report compares the
     flash frames of `h263-amr.3gp` handed to the view with its beeps – run it after changing the player; `MATPHOTO_VIDEO_SAMPLE=<file>` plays one more; `MATPHOTO_VIDEO_DEVICE=<file>` plays a file through this computer's real sound device and
     writes `<file>.device-report.txt`). The **shared video fixtures** are in `tests/MatPhoto.Tests/Fixtures/Video` with

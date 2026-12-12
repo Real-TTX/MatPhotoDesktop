@@ -17,6 +17,18 @@ public sealed class VideoFactAttribute : FactAttribute
     }
 }
 
+/// <summary>A theory that needs the video engine: skipped like <see cref="VideoFactAttribute"/>.</summary>
+public sealed class VideoTheoryAttribute : TheoryAttribute
+{
+    public VideoTheoryAttribute()
+    {
+        if (!VideoSupport.IsAvailable && Environment.GetEnvironmentVariable("MATPHOTO_REQUIRE_VIDEO") != "1")
+        {
+            Skip = $"No video engine on this computer ({VideoSupport.Error}); MATPHOTO_VIDEO_LIBS=<folder> or scripts/video-natives.sh";
+        }
+    }
+}
+
 /// <summary>The shared video fixtures (<c>Fixtures/Video</c>, the same bytes in MatPhoto – SHA256SUMS).</summary>
 internal static class VideoFixtures
 {
