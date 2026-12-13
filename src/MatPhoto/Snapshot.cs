@@ -16,7 +16,7 @@ namespace MatPhoto;
 /// <summary>
 /// "MatPhoto --snapshot &lt;folder&gt;": draws the windows of MatPhoto into PNG files without a screen (Avalonia headless with Skia, the
 /// real windows, themes and fonts of the machine), in light and dark, at 1x and their natural size – the pictures of docs/images and of
-/// ThixLauncher's store, in MatDesktop's look. It works in a temporary data folder (Program sets it) with the drawn sample photos of
+/// MatLauncher's store, in MatDesktop's look. It works in a temporary data folder (Program sets it) with the drawn sample photos of
 /// <see cref="SamplePhotos"/> (five albums, marks, developments, two collections) and two more libraries that are not opened (a share of
 /// the NAS, MatPhoto), with a pinned clock, version 1.0.0 on the release channel and a fixed computer name. No real drive, tray icon,
 /// registry value, network or update check is touched.
