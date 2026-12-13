@@ -11,8 +11,8 @@
 //   ios        logo-ios.svg       (full bleed without corners: the iOS app, 1024 px without alpha)
 //   maskable   logo-maskable.svg  (full bleed, the mark in the safe circle: MatPhoto's PWA)
 // Output:
-//   branding/png/*                         every size as PNG (the macOS packaging script builds the .icns from them; MatMobile takes
-//                                          matphoto-ios-1024.png as its AppIcon.png)
+//   branding/png/*                         every size as PNG (the macOS packaging script builds the .icns from them; MatPhotoMobile
+//                                          takes matphoto-ios-1024.png as its AppIcon.png)
 //   src/MatPhoto/Assets/matphoto.ico     Windows program and window icon (16-256)
 //   src/MatPhoto/Assets/*.png             window logo, tray icons
 'use strict';

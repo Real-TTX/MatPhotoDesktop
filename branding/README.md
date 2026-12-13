@@ -5,8 +5,8 @@ Lamellen, jede von der darüber schattiert, die Schnitte und die Öffnung dunkel
 ein feiner Ring – auf einer Kachel im Verlauf von warmem Abendorange zur Orchidee des Akzents **#B81F8A**. Klein (16–32 px) und im Tray
 eine flache Blende in einer Farbe. Wortmarke: „Thix“ in der Textfarbe, „Photo“ im Akzent (Segoe UI Semibold).
 
-MatPhoto zeichnet dieselbe Blende mit seinem `scripts/logo.js` (eine Portierung dieser Datei: beide zusammen ändern); MatMobile nimmt
-`png/matphoto-ios-1024.png` als `AppIcon.png`.
+MatPhoto zeichnet dieselbe Blende mit seinem `scripts/logo.js` (eine Portierung dieser Datei: beide zusammen ändern); MatPhoto für iPhone und iPad
+(Repository MatPhotoMobile, `ios/`) nimmt `png/matphoto-ios-1024.png` als `AppIcon.png`.
 
 | Datei | Wofür | Detail |
 |---|---|---|
@@ -15,7 +15,7 @@ MatPhoto zeichnet dieselbe Blende mit seinem `scripts/logo.js` (eine Portierung 
 | `logo-small.svg` | Favicon / kleine Symbole 16–32 px | volle Kachel im Akzent, größere Blende, breitere Schnitte |
 | `logo-tray.svg` | Infobereich / Menüleiste | einfarbige Blende (macOS-Vorlage: schwarz auf transparent) |
 | `logo-cloud.svg` | Eintrag in MatCloud / MatLauncher | Kachel ohne Rand für runde Masken |
-| `logo-ios.svg` | App-Symbol der iOS-App (MatMobile) | randlos, ohne Ecken, 1024 px ohne Alpha (`png/matphoto-ios-1024.png`) |
+| `logo-ios.svg` | App-Symbol von MatPhoto für iPhone und iPad (MatPhotoMobile) | randlos, ohne Ecken, 1024 px ohne Alpha (`png/matphoto-ios-1024.png`) |
 | `logo-maskable.svg` | maskierbares Symbol (PWA, Android) | randlos, das Zeichen im sicheren Kreis von 80 % (`png/matphoto-maskable-512.png`) |
 
 Erzeugt von `tools/logo.js`; `tools/render-icons.js` rendert mit **resvg** (ohne Browser – kein Edge) alle Größen nach `png/`
