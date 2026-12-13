@@ -76,7 +76,7 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   bewertet wird, steht Sekunden später auf dem Laptop – ohne Datenbank auf der NAS. Das Format ist offen:
   [docs/FORMAT.md](docs/FORMAT.md).
 - **MatCloud**: Bibliotheken (ohne Passwörter) und Vorgaben sind auf allen deinen Computern gleich.
-- **Schließen** beendet MatPhoto. Mit „Anwendung ins Tray minimieren“ (Einstellungen › Allgemein, Setup, ThixLauncher; standardmäßig aus)
+- **Schließen** beendet MatPhoto. Mit „Anwendung ins Tray minimieren“ (Einstellungen › Allgemein, Setup, MatLauncher; standardmäßig aus)
   läuft es stattdessen im Infobereich / in der Menüleiste weiter und hält die Bibliothek aktuell, auf dem Mac nur mit offenem Fenster im
   Dock. Startet auf Wunsch mit der Anmeldung (mit der Tray-Option still im Infobereich); **Updates** kommen von selbst (OTA), auf Wunsch
   vollautomatisch.
