@@ -240,8 +240,8 @@ the value reads it as off, an autostart already set up stays).
   "MatPhoto beenden" (⌘Q) is `ExitApplication` like "Beenden" of the menu bar icon (the window only hides on closing).
 - Icons: `cd tools && npm install && node logo.js && node render-icons.js` renders `branding/*.svg` into `branding/png` and
   `src/MatPhoto/Assets` with resvg (never a browser: a headless Edge with a fresh profile locks the Windows account). The aperture is the ONE
-  mark of the photo family (accent `#B81F8A`): MatPhoto draws it with its `scripts/logo.js` (a port – change both together), MatMobile takes
-  `branding/png/matphoto-ios-1024.png` (no alpha) as its `AppIcon.png`.
+  mark of the photo family (accent `#B81F8A`): MatPhoto draws it with its `scripts/logo.js` (a port – change both together), MatPhoto for iOS
+  (repository MatPhotoMobile, `ios/`) takes `branding/png/matphoto-ios-1024.png` (no alpha) as its `AppIcon.png`.
 - **Video natives:** FFmpeg n9.1 (avcodec-63, avformat-63, avutil-61, avfilter-12 for bwdif, swscale-10, swresample-7) and OpenAL Soft 1.25.2 (+ static
   zlib) – seven libraries per RID (win-x64, osx-x64, osx-arm64) – come from OUR OWN LGPL build: `.github/workflows/video-natives.yml` runs
   `natives/build.sh` (a minimal configure, unmodified source tarballs) and publishes the GitHub release `video-natives-<ffmpeg>-<run>` with the zips,
