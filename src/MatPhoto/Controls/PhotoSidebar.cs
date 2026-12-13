@@ -114,11 +114,13 @@ public sealed class PhotoSidebar : Border
         _fold.Themed("MatButton.Icon");
         _fold.Click += (_, _) => IsFolded = !IsFolded;
         var versionRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _version, Ui.Cell(_fold, 0, 1) } };
-        var foot = new StackPanel { Children = { _bottom, _foot, _update, versionRow } };
+        var foot = new StackPanel { Children = { _foot, _update, versionRow } };
 
+        // Importieren … Einstellungen follow right below the views, albums and collections: a short menu leaves its room below them, above the
+        // state and the version – never between Sammlungen and Importieren; a long one scrolls and they stay on screen
         var dock = new DockPanel { Margin = new Thickness(12, 14, 12, 12) };
         dock.Children.Add(Ui.Docked(foot, Dock.Bottom));
-        dock.Children.Add(scroll);
+        dock.Children.Add(new MenuPanel { Children = { scroll, new StackPanel { Children = { Line(), _bottom } } } });
         Child = dock;
         AutomationProperties.SetName(this, "Menü");
         Refresh();
@@ -520,6 +522,29 @@ public sealed class PhotoSidebar : Border
     }
 
     private static Border Line() => new Border { Height = 1, Margin = new Thickness(12, 8, 12, 8) }.Use(Border.BackgroundProperty, "Mat.Border");
+
+    /// <summary>
+    /// The scrolled part (child 0) as tall as its content but at most the room the part below it (child 1) leaves; the part below right after it.
+    /// </summary>
+    private sealed class MenuPanel : Panel
+    {
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var (scrolled, below) = (Children[0], Children[1]);
+            below.Measure(availableSize.WithHeight(double.PositiveInfinity));
+            scrolled.Measure(availableSize.WithHeight(Math.Max(0, availableSize.Height - below.DesiredSize.Height)));
+            return new Size(Math.Max(scrolled.DesiredSize.Width, below.DesiredSize.Width), scrolled.DesiredSize.Height + below.DesiredSize.Height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var (scrolled, below) = (Children[0], Children[1]);
+            var height = Math.Min(scrolled.DesiredSize.Height, Math.Max(0, finalSize.Height - below.DesiredSize.Height));
+            scrolled.Arrange(new Rect(0, 0, finalSize.Width, height));
+            below.Arrange(new Rect(0, height, finalSize.Width, below.DesiredSize.Height));
+            return finalSize;
+        }
+    }
 
     private sealed class Node(string name, string path)
     {
