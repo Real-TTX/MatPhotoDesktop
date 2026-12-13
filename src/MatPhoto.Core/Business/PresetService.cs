@@ -106,10 +106,21 @@ public static class PresetService
         Saved();
     }
 
-    /// <summary>The presets of the first start (only when there are none, e.g. not after the cloud brought some).</summary>
+    /// <summary>The group of the presets of the first start.</summary>
+    public const string DefaultGroup = "MatPhoto";
+
+    /// <summary>
+    /// The presets of the first start (only when there are none, e.g. not after the cloud brought some). Presets of the first start of an
+    /// older version keep their place but get the new group name (ThixPhoto → MatPhoto).
+    /// </summary>
     public static void EnsureDefaults()
     {
         var now = AppClock.Now;
+        foreach (var old in ListDevelop().Where(preset => preset.Group == "ThixPhoto"))
+        {
+            AppStore.SaveDevelopPreset(old with { Group = DefaultGroup, UpdateDate = now });
+        }
+
         if (ListDevelop().Count == 0)
         {
             foreach (var (name, settings) in new (string, DevelopSettings)[]
@@ -122,7 +133,7 @@ public static class PresetService
                 ("Schwarzweiß weich", new DevelopSettings { Grayscale = true, Contrast = -10, Shadows = 25 }),
             })
             {
-                AppStore.SaveDevelopPreset(new DevelopPreset { Name = name, Group = "ThixPhoto", Settings = settings, CreateDate = now, UpdateDate = now });
+                AppStore.SaveDevelopPreset(new DevelopPreset { Name = name, Group = DefaultGroup, Settings = settings, CreateDate = now, UpdateDate = now });
             }
         }
 
