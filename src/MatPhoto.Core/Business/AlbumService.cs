@@ -21,7 +21,7 @@ public static class AlbumService
 
     /// <summary>
     /// Every album, newest first – also one that holds only albums (whatever its name), or nothing yet. Left out without photos of their own: the top of the
-    /// library and the year folders (<see cref="LibraryLayout.IsYearFolder"/>; no album gets such a name: <see cref="EnsureNoYearFolder"/>) that hold albums. An
+    /// library and the year folders (<see cref="LibraryLayout.IsYearFolder"/>; no album gets such a name: <see cref="EnsureNoReservedFolder"/>) that hold albums. An
     /// empty year folder shows, in every library, so it can be deleted: the ones a move or a delete leaves empty go by themselves (<see cref="RemoveIfEmptyYearAsync"/>),
     /// but not one with a file of another program in it, one its own photos left, one emptied in Explorer.
     /// </summary>
@@ -36,6 +36,7 @@ public static class AlbumService
         var albums = session.Store.Albums();
         var parents = albums.Select(album => LibraryLayout.ParentOf(album.Path)).Where(path => path.Length > 0).ToHashSet(StringComparer.OrdinalIgnoreCase);
         return [.. albums
+            .Where(album => !LibraryLayout.IsImportsPath(album.Path))
             .Where(album => album.PhotoCount > 0 || (album.Path.Length > 0 && !(LibraryLayout.IsYearFolder(album.Path) && parents.Contains(album.Path))))
             .OrderByDescending(album => album.Date ?? DateOnly.MinValue)
             .ThenBy(album => album.Name, StringComparer.CurrentCultureIgnoreCase)];
@@ -164,7 +165,7 @@ public static class AlbumService
         }
 
         var path = PlannedPath(null, date, title, parent);
-        EnsureNoYearFolder(path, "Title");
+        EnsureNoReservedFolder(path, "Title");
         EnsureNamesTaken(session, path, "Title");
         if (IsTaken(session, path))
         {
@@ -199,22 +200,22 @@ public static class AlbumService
     /// <summary>
     /// The album an import puts a group into when it makes a new one: <paramref name="date"/> and <paramref name="title"/> at the place <paramref name="into"/>
     /// (checked before: <see cref="EnsureImportPlaceAsync"/>). An album of that name there already takes the photos (a second import of the same day); a new
-    /// one is made. Returns its path.
+    /// one is made. Returns its path and whether it was made now.
     /// </summary>
-    public static async Task<string> OpenOrCreateForImportAsync(DateOnly? date, string title, string into, CancellationToken cancellationToken = default)
+    public static async Task<(string Path, bool Created)> OpenOrCreateForImportAsync(DateOnly? date, string title, string into, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
         var path = PlannedPath(null, date, title, into);
+        EnsureNoReservedFolder(path, "Title");
         if (Find(path) is not null || (session.Source.Root is { } root && Directory.Exists(LibraryLayout.ToLocal(root, path))))
         {
-            return path;
+            return (path, false);
         }
 
-        EnsureNoYearFolder(path, "Title");
         EnsureNamesTaken(session, path, "Title");
         await session.Source.CreateAlbumAsync(session.Store, path, cancellationToken);
-        return path;
+        return (path, true);
     }
 
     /// <summary>
@@ -346,7 +347,7 @@ public static class AlbumService
             return path;
         }
 
-        EnsureNoYearFolder(newPath, field);
+        EnsureNoReservedFolder(newPath, field);
         EnsureNamesTaken(session, newPath, field);
         if (newPath.Equals(path, StringComparison.OrdinalIgnoreCase) ? IsOtherSpellingThere(session, path, newPath) : IsTaken(session, newPath))
         {
@@ -441,7 +442,7 @@ public static class AlbumService
     /// </summary>
     private static async Task EnsureFolderAsync(LibrarySession session, string folder, CancellationToken cancellationToken)
     {
-        if (folder.Split('/').Any(part => part.Length == 0 || !MediaFormats.IsScanned(part)))
+        if (folder.Split('/').Any(part => part.Length == 0 || !MediaFormats.IsScanned(part)) || LibraryLayout.IsImportsPath(folder))
         {
             throw new BusinessException(F("In „{0}“ können keine Alben liegen.", "“{0}” can’t hold albums.", LibraryLayout.NameOf(folder)), "Parent");
         }
@@ -503,7 +504,7 @@ public static class AlbumService
         {
             for (var folder = album.Path; folder.Length > 0; folder = LibraryLayout.ParentOf(folder))
             {
-                if (folder.Split('/').All(MediaFormats.IsScanned))
+                if (folder.Split('/').All(MediaFormats.IsScanned) && !LibraryLayout.IsImportsPath(folder))
                 {
                     folders.Add(folder);
                 }
@@ -518,13 +519,20 @@ public static class AlbumService
 
     /// <summary>
     /// A folder at the top named like a year IS a year folder – in every library, also one without year folders, whose folders found on the NAS may be years: no
-    /// album goes there (holding albums it would vanish among them from the lists, and as a year folder it can neither be renamed nor moved).
+    /// album goes there (holding albums it would vanish among them from the lists, and as a year folder it can neither be renamed nor moved). Nor the import
+    /// folder (<see cref="LibraryLayout.ImportsFolder"/>): what waits there is no part of the library.
     /// </summary>
-    private static void EnsureNoYearFolder(string path, string field)
+    private static void EnsureNoReservedFolder(string path, string field)
     {
         if (LibraryLayout.IsYearFolder(path))
         {
             throw new BusinessException(F("Ganz oben in der Bibliothek wäre „{0}“ ein Jahresordner – gib dem Album ein Datum oder einen anderen Titel.", "At the top of the library “{0}” would be a year folder – give the album a date or another title.", path), field);
+        }
+
+        // the import folder is no album and holds none (LibraryLayout.ImportsFolder)
+        if (LibraryLayout.IsImportsPath(path))
+        {
+            throw new BusinessException($"„{LibraryLayout.ImportsFolder}“ ist der Importordner der Bibliothek – gib dem Album einen anderen Namen.", field);
         }
     }
 }

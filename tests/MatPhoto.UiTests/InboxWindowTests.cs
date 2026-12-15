@@ -1,7 +1,9 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.VisualTree;
 using MatPhoto.Core.Business;
 using MatPhoto.Core.Files;
 using MatPhoto.Core.Models;
@@ -12,8 +14,10 @@ using MatPhoto.Tests;
 namespace MatPhoto.UiTests;
 
 /// <summary>
-/// Step 3 of MatPhoto's docs/INBOX-RULES.md in the window: the tab "Import" of the library form with the rules of the inbox (added, filled, saved into
-/// <c>.thixphoto/inbox-rules.json</c>), and the import review with "Was passiert" per album, a fate per photo and the folded "Aufräumen?" with "Alle verwerfen".
+/// The import in the window: the tab "Import" of the library form with the import rules (added, filled, saved into <c>.thixphoto/inbox-rules.json</c>); the
+/// review with "Aktion" per album, a fate per photo and the folded "Aussortieren" with "Alle verwerfen"; photos chosen with Ctrl and Shift, a new album of them,
+/// a photo dropped on another album, albums merged and skipped – "Dateien" staying as chosen –; "Wartet auf dich" with the import folder of the library sorted
+/// within it, and a review dropped when another library is opened.
 /// </summary>
 public sealed class InboxWindowTests : IDisposable
 {
@@ -84,11 +88,11 @@ public sealed class InboxWindowTests : IDisposable
         await page.PicturesLoaded;
         await TestData.SettleAsync();
 
-        // "Aufräumen?" folded with its files by reason; every album has "Was passiert"
+        // "Aussortieren" folded with its files by reason; every album has "Aktion" with its four choices
         var cleanup = page.Cleanup!;
-        Assert.Equal("Aufräumen?", AutomationProperties.GetName(cleanup));
+        Assert.Equal("Aussortieren", AutomationProperties.GetName(cleanup));
         Assert.False(cleanup.IsExpanded);
-        Assert.Equal(page.GroupFields.Count, page.GroupFates.Count);
+        Assert.All(page.Cards, card => Assert.Equal(["Importieren", "Importieren und ablehnen", "Verwerfen", "Überspringen"], card.Action.Items.Cast<string>()));
         Assert.Equal(3, page.Plan!.Cleanup.Count);
 
         // a photo of the day rejected by itself (its menu); "Alle verwerfen" discards the screenshot too
@@ -98,7 +102,7 @@ public sealed class InboxWindowTests : IDisposable
         await TestData.SettleAsync();
         Assert.All(page.Groups.SelectMany(group => group.Items).Where(item => item.IsCleanup), item => Assert.Equal(ImportFate.Discard, item.Fate));
 
-        // one receipt taken back out: it leaves "Aufräumen?"
+        // one receipt taken back out: it leaves "Aussortieren"
         var receipt = page.Groups.SelectMany(group => group.Items).Single(item => item.FileName == "IMG-20250503-WA0002.jpg");
         page.SetFate(receipt.SourcePath, null, dismissed: true);
         await TestData.SettleAsync();
@@ -114,4 +118,128 @@ public sealed class InboxWindowTests : IDisposable
         window.IsExiting = true;
         window.Close();
     }
+
+    [AvaloniaFact]
+    public async Task The_review_moves_photos_makes_and_merges_albums_and_skips_without_losing_what_was_chosen()
+    {
+        var library = Path.Combine(_data.Folder, "Neu");
+        Directory.CreateDirectory(library);
+        var created = LibraryService.Save(new LibraryInput { Name = "Neu", Kind = LibraryKind.Folder, FolderPath = library });
+        await LibraryService.OpenAsync(created.Id);
+        await LibraryService.ScanAsync();
+        var card = InboxCard.Write(Path.Combine(_data.Folder, "Handy"));
+
+        var window = await TestData.WindowAsync();
+        window.ShowImport();
+        var page = window.ImportPage;
+        await page.AnalyzeAsync(card);
+        await page.PicturesLoaded;
+        await TestData.SettleAsync();
+        page.ModeBox.SelectedIndex = (int)ImportMode.Move;
+
+        // the cards are headed by their names: the day (no place), the screenshots
+        Assert.Equal(["3. Mai 2025", "Bildschirmfotos"], page.Cards.Select(card => card.Heading.Text));
+        var (day, screenshots) = (page.Cards[0].Key, page.Cards[1].Key);
+        string Key(string name) => page.Groups.SelectMany(group => group.Items).Single(item => item.FileName == name).SourcePath;
+
+        // two receipts chosen (a click, a Ctrl-click; Shift from the first chooses everything between): the bar, then a new album of them right after the day
+        page.Select(Key("IMG-20250503-WA0001.jpg"), KeyModifiers.None);
+        page.Select(Key("IMG_20250503_120000.jpg"), KeyModifiers.Shift);
+        Assert.Equal(3, page.Selection.Count);
+        page.Select(Key("IMG-20250503-WA0001.jpg"), KeyModifiers.None);
+        page.Select(Key("IMG-20250503-WA0002.jpg"), KeyModifiers.Control);
+        await TestData.SettleAsync();
+        Assert.True(page.SelectionBar.IsVisible);
+        Assert.True(Shows(page, "2 ausgewählt"));
+        page.NewAlbumFrom([.. page.Selection]);
+        await TestData.SettleAsync();
+        Assert.Empty(page.Selection);
+        Assert.False(page.SelectionBar.IsVisible);
+        Assert.Equal([day, "manual:1", screenshots], page.Cards.Select(card => card.Key));
+        page.Cards[1].Title.Text = "Belege";
+        await TestData.SettleAsync();
+        Assert.Equal(("Belege", true), (page.Cards[1].Heading.Text, page.Groups[1].TitleEdited));
+
+        // a photo dropped on the screenshots; the screenshots merged into the day; the receipts skipped as an album, one photo by itself
+        page.DropFiles(screenshots, [Key("IMG_20250503_121500.jpg")]);
+        Assert.Equal(2, page.Groups.Single(group => group.Key == screenshots).Items.Count);
+        page.MergeInto(screenshots, day);
+        await TestData.SettleAsync();
+        Assert.Equal([day, "manual:1"], page.Cards.Select(card => card.Key));
+        Assert.Equal(3, page.Groups[0].Items.Count);
+        page.SetGroupFate("manual:1", ImportFate.Skip);
+        page.SetFates([Key("IMG_20250503_120000.jpg")], ImportFate.Skip);
+        await TestData.SettleAsync();
+        Assert.Equal(0, page.Groups[1].ImportCount);
+        Assert.Equal("wird übersprungen", AutomationProperties.GetHelpText(page.Cards[0].Strip.Children.Single(tile => AutomationProperties.GetName(tile) == "IMG_20250503_120000.jpg")));
+        Assert.Equal((int)ImportMode.Move, page.ModeBox.SelectedIndex);
+
+        page.ImportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => CatalogService.Count(PhotoScope.Everything) == 2, "2 photos imported");
+        await TestData.UntilAsync(() => Shows(page, "2 importiert · 3 übersprungen"), "the result");
+        Assert.True(File.Exists(Path.Combine(card, "IMG_20250503_120000.jpg")), "skipped: it stays");
+        Assert.True(File.Exists(Path.Combine(card, "WhatsApp Images", "IMG-20250503-WA0001.jpg")));
+        Assert.False(File.Exists(Path.Combine(card, "Screenshot_20250504-091500.png")), "moved");
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Wartet_auf_dich_sorts_the_import_folder_within_the_library_and_a_review_of_another_library_is_dropped()
+    {
+        var library = Path.Combine(_data.Folder, "NAS");
+        var device = Path.Combine(library, "Imports", "Backup Anna iPhone");
+        InboxCard.Write(Path.Combine(device, "2025", "2025.05"));
+        var nas = LibraryService.Save(new LibraryInput { Name = "NAS", Kind = LibraryKind.Folder, FolderPath = library });
+        var other = Path.Combine(_data.Folder, "Andere");
+        Directory.CreateDirectory(other);
+        var second = LibraryService.Save(new LibraryInput { Name = "Andere", Kind = LibraryKind.Folder, FolderPath = other });
+        await LibraryService.OpenAsync(nas.Id);
+        await LibraryService.ScanAsync();
+
+        var window = await TestData.WindowAsync();
+        window.ShowImport();
+        var page = window.ImportPage;
+        await page.WaitingLoaded;
+        await TestData.SettleAsync();
+        var row = Assert.Single(page.Waiting);
+        Assert.Equal(("Backup Anna iPhone", 5), (row.Name, row.Count));
+        Assert.True(Shows(page, "Wartet auf dich"));
+        var sort = page.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Backup Anna iPhone einsortieren");
+
+        // a review of this library is dropped when another one is opened
+        sort.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => page.Plan is not null, "the review");
+        await LibraryService.OpenAsync(second.Id);
+        await TestData.UntilAsync(() => page.Plan is null, "the review dropped");
+        await page.WaitingLoaded;
+        Assert.Empty(page.Waiting);
+
+        await LibraryService.OpenAsync(nas.Id);
+        await TestData.UntilAsync(() => page.Waiting.Count == 1, "what waits");
+        await TestData.SettleAsync();
+        page.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Backup Anna iPhone einsortieren").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => page.Plan is not null, "the review");
+        await page.PicturesLoaded;
+        await TestData.SettleAsync();
+
+        // within the library: always moved (no "Dateien"), the folders of the backup name no album
+        Assert.True(page.Plan!.InPlace);
+        Assert.DoesNotContain(page.ModeBox, page.GetVisualDescendants());
+        Assert.DoesNotContain(page.Groups, group => group.Reason == ImportReason.Folder);
+        page.ImportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => CatalogService.Count(PhotoScope.Everything) == 5, "5 photos sorted");
+        await TestData.UntilAsync(() => Shows(page, "5 importiert"), "the result");
+        Assert.False(Directory.Exists(Path.Combine(device, "2025")));
+        Assert.True(Directory.Exists(device));
+        Assert.DoesNotContain(CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items, photo => LibraryLayout.IsImportsPath(photo.Path));
+
+        page.ShowSources();
+        await page.WaitingLoaded;
+        Assert.Empty(page.Waiting);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    private static bool Shows(Control page, string text) => page.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == text && block.IsEffectivelyVisible);
 }

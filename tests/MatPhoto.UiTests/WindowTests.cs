@@ -2442,22 +2442,22 @@ public sealed class WindowTests : IDisposable
         await TestData.SettleAsync();
 
         // an album per day of the samples, each with its thumbnails – the first ones loaded –, its places and its fields
-        Assert.Equal(5, page.GroupFields.Count);
-        var firstStrip = page.GroupFields[0].Strip;
+        Assert.Equal(5, page.Cards.Count);
+        var firstStrip = page.Cards[0].Strip;
         Assert.All(firstStrip.Children.Take(4).Select(tile => tile.GetVisualDescendants().OfType<Image>().Single()), image => Assert.NotNull(image.Source));
-        Assert.Equal("Hamburg", page.GroupFields[0].Title.Text);
+        Assert.Equal(("Hamburg", "Hamburg"), (page.Cards[0].Title.Text, page.Cards[0].Heading.Text));
         Assert.True(Shows(page, "Hamburg"));
-        Assert.True(Shows(page, "Kein Ort in den Fotos (sie haben keine GPS-Position)"));
+        Assert.True(Shows(page, "Kein Ort"));
 
         // the new albums into "Reisen"; Christmas into "Reisen" itself (its name follows); the wedding not
         page.IntoBox.SelectedItem = page.IntoBox.Items.OfType<AlbumPlace>().Single(place => place.Path == trips);
-        page.GroupFields[1].Album.SelectedItem = trips;
+        page.Cards[1].Album.SelectedItem = trips;
         await TestData.SettleAsync();
-        Assert.Equal(("Reisen", false), (page.GroupFields[1].Title.Text, page.GroupFields[1].Title.IsEnabled));
-        page.GroupFields[3].Include.IsChecked = false;
+        Assert.Equal(("Reisen", false, "Reisen"), (page.Cards[1].Title.Text, page.Cards[1].Title.IsEnabled, page.Cards[1].Heading.Text));
+        page.Cards[3].Action.SelectedIndex = (int)ImportFate.Skip;
         await TestData.SettleAsync();
         Assert.Equal(trips, page.Groups[1].ExistingAlbumPath);
-        Assert.Equal(0, page.Groups[3].SelectedCount);
+        Assert.Equal(0, page.Groups[3].ImportCount);
 
         page.ImportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await TestData.UntilAsync(() => CatalogService.Count(PhotoScope.All) == 14, "14 photos imported");
@@ -2473,8 +2473,8 @@ public sealed class WindowTests : IDisposable
         await page.AnalyzeAsync(card);
         await TestData.SettleAsync();
         Assert.Equal(14, page.Plan!.Duplicates.Count);
-        Assert.Single(page.GroupFields);
-        Assert.Contains(page.GetVisualDescendants().OfType<Expander>(), expander => AutomationProperties.GetName(expander)?.StartsWith("14 Dateien bleiben draußen", StringComparison.Ordinal) == true);
+        Assert.Single(page.Cards);
+        Assert.Contains(page.GetVisualDescendants().OfType<Expander>(), expander => AutomationProperties.GetName(expander) == "14 schon vorhanden");
         window.IsExiting = true;
         window.Close();
     }

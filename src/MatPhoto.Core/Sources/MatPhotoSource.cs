@@ -639,6 +639,12 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         return _client.EmptyTrashAsync(RemoteId, cancellationToken);
     }
 
+    /// <summary>MatPhoto keeps no file of an import of this computer in its trash: the import uses the system's trash where there surely is one.</summary>
+    public Task<bool> TrashImportFileAsync(string sourcePath, string trashPath, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    /// <summary>MatPhoto's import folders are not asked yet (<c>GET import/waiting</c>): nothing waits here.</summary>
+    public Task<IReadOnlyList<WaitingImport>> ListWaitingAsync(CancellationToken cancellationToken) => Task.FromResult<IReadOnlyList<WaitingImport>>([]);
+
     public async Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken)
     {
         EnsureWritable();

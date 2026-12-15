@@ -35,7 +35,10 @@ public enum ImportReason
     NoDate = 4,
 }
 
-/// <summary>What becomes of a group or a file of the review (MatPhoto's docs/INBOX-RULES.md): imported, imported but rejected, or not imported (discarded).</summary>
+/// <summary>
+/// What becomes of a group or a file of the review (MatPhoto's docs/INBOX-RULES.md, its <c>ImportFate</c>): imported, imported but rejected, not imported
+/// (discarded), or skipped – left where it is for now.
+/// </summary>
 public enum ImportFate
 {
     Import = 0,
@@ -43,8 +46,11 @@ public enum ImportFate
     /// <summary>Imported into its album with the flag "Abgelehnt": out of the memories, the timer of the library counts.</summary>
     Reject = 1,
 
-    /// <summary>Not imported; when the import moves, the file goes into the trash of the system.</summary>
+    /// <summary>Not imported; when the import moves, the file goes into a trash (a folder library: its own), never deleted for good.</summary>
     Discard = 2,
+
+    /// <summary>Not imported now: the file stays where it is (in the import folder it waits again under "Wartet auf dich").</summary>
+    Skip = 3,
 }
 
 /// <summary>A file the import found in the source (a memory card, a folder, a phone).</summary>
@@ -98,9 +104,6 @@ public sealed record ImportItem
     /// <summary>The library has this file already: <see cref="DuplicateOf"/> names the photo.</summary>
     public bool IsDuplicate => DuplicateOf.Length > 0;
 
-    /// <summary>Chosen for the import.</summary>
-    public bool IsSelected { get; init; } = true;
-
     /// <summary>The size as shown (the EXIF turn applied), 0 when unknown: the shapes of the rules of the inbox.</summary>
     public int Width { get; init; }
 
@@ -108,6 +111,9 @@ public sealed record ImportItem
 
     /// <summary>A fate of its own (null: as its group), given in the review or by a rule of the inbox.</summary>
     public ImportFate? Fate { get; init; }
+
+    /// <summary>The person gave <see cref="Fate"/> in the review (not a rule): it holds also in a group that is skipped.</summary>
+    public bool FateChosen { get; init; }
 
     /// <summary>The rule of the inbox that fits it (its place in <see cref="ImportPlan.Rules"/>), or null: the file is in "Aufräumen?" unless <see cref="RuleDismissed"/>.</summary>
     public int? RuleIndex { get; init; }
@@ -127,9 +133,13 @@ public sealed record ImportItem
     public float[]? Embedding { get; init; }
 }
 
-/// <summary>One album the import suggests: files close in time and place, a folder a person named, the screenshots of a month or the files without a date.</summary>
+/// <summary>
+/// One album the import suggests: files close in time and place, a folder a person named, the screenshots of a month or the files without a date – or one the
+/// person made in the review (<c>ImportService.NewGroup</c>: the key <c>manual:&lt;n&gt;</c>).
+/// </summary>
 public sealed record ImportGroup
 {
+    /// <summary>What names the group in the review, also after files moved in or out (<c>time:…</c>, <c>folder:…</c>, <c>manual:2</c>, a server's group id).</summary>
     public string Key { get; init; } = "";
 
     public ImportReason Reason { get; init; }
@@ -140,6 +150,9 @@ public sealed record ImportGroup
     /// <summary>The title of the album name (empty: only the date).</summary>
     public string Title { get; init; } = "";
 
+    /// <summary>The person typed <see cref="Title"/> (or chose an album): a change of its files keeps it instead of naming the group again.</summary>
+    public bool TitleEdited { get; init; }
+
     /// <summary>The town (or country) most of its photos were taken in, or null.</summary>
     public string? Place { get; init; }
 
@@ -148,19 +161,26 @@ public sealed record ImportGroup
 
     public IReadOnlyList<ImportItem> Items { get; init; } = [];
 
-    /// <summary>What becomes of its files (a file may have a fate of its own); switched off: none of its files is selected.</summary>
+    /// <summary>What becomes of its files (a file may have a fate of its own); <see cref="ImportFate.Skip"/>: the group is skipped.</summary>
     public ImportFate Fate { get; init; }
 
-    /// <summary>What becomes of a file of this group: its own fate, else the group's.</summary>
-    public ImportFate FateOf(ImportItem item) => item.Fate ?? Fate;
+    /// <summary>
+    /// What becomes of a file of this group: its own fate, else the group's. In a group that is skipped only a fate the person gave the file holds – a rule's
+    /// rejection or discard waits with the group.
+    /// </summary>
+    public ImportFate FateOf(ImportItem item) => item.Fate is { } own && (item.FateChosen || Fate != ImportFate.Skip) ? own : Fate;
 
-    /// <summary>A file discarded: one of its own, or a file chosen of a group discarded.</summary>
-    public bool Discards(ImportItem item) => item.Fate == ImportFate.Discard || (item.IsSelected && item.Fate is null && Fate == ImportFate.Discard);
+    /// <summary>A file not imported and, when the import moves, put into a trash.</summary>
+    public bool Discards(ImportItem item) => FateOf(item) == ImportFate.Discard;
 
     /// <summary>A file that comes into the library (with the fate import or reject).</summary>
-    public bool Imports(ImportItem item) => item.IsSelected && FateOf(item) != ImportFate.Discard;
+    public bool Imports(ImportItem item) => FateOf(item) is ImportFate.Import or ImportFate.Reject;
 
-    public int SelectedCount => Items.Count(item => item.IsSelected);
+    /// <summary>A file left where it is for now.</summary>
+    public bool Skips(ImportItem item) => FateOf(item) == ImportFate.Skip;
+
+    /// <summary>How many of its files come into the library.</summary>
+    public int ImportCount => Items.Count(Imports);
 
     /// <summary>The towns (else countries) of its photos, the one with the most photos first – the place line of an album of the review.</summary>
     public IReadOnlyList<string> Places => [.. Items.Select(item => item.Place ?? item.Country).OfType<string>().GroupBy(place => place).OrderByDescending(group => group.Count()).Select(group => group.Key)];
@@ -172,7 +192,16 @@ public sealed record ImportGroup
 /// <summary>What the import found and suggests.</summary>
 public sealed record ImportPlan
 {
+    /// <summary>The library the plan was made for: a review of another library is dropped, never imported into the one opened meanwhile.</summary>
+    public Guid LibraryId { get; init; }
+
     public string SourceFolder { get; init; } = "";
+
+    /// <summary>
+    /// The source lies in the import folder of the library (<see cref="Files.LibraryLayout.ImportsFolder"/>): the files are moved within the library, never
+    /// copied; what is skipped waits there, what the library has already goes into its trash after the run.
+    /// </summary>
+    public bool InPlace { get; init; }
 
     /// <summary>
     /// Where the new albums go – a place of <c>AlbumService.MoveTargets</c>: "" "Oberste Ebene" (the year folder of an album's date), "/" the top of a
@@ -194,7 +223,7 @@ public sealed record ImportPlan
     /// <summary>The files the library has already or that came twice (in the albums too when they are not skipped).</summary>
     public int DuplicateCount => Duplicates.Count + Groups.Sum(group => group.Items.Count(item => item.IsDuplicate || item.TwinOf.Length > 0));
 
-    public long SelectedBytes => Groups.Sum(group => group.Items.Where(item => item.IsSelected).Sum(item => item.Size));
+    public long SelectedBytes => Groups.Sum(group => group.Items.Where(group.Imports).Sum(item => item.Size));
 
     /// <summary>The rules of the inbox the analysis applied (the library's, or the default).</summary>
     public IReadOnlyList<Files.InboxRule> Rules { get; init; } = [];
@@ -218,8 +247,47 @@ public sealed record ImportResult(int Imported, int Skipped, int Failed, IReadOn
     /// <summary>Of <see cref="Imported"/>, the files imported rejected (the fate Ablehnen).</summary>
     public int Rejected { get; init; }
 
-    /// <summary>Files not imported because they were discarded (moved: into the trash of the system).</summary>
+    /// <summary>Files not imported because they were discarded (moved: into a trash).</summary>
     public int Discarded { get; init; }
+
+    /// <summary>Of <see cref="Skipped"/>, the files the review skipped: they stay where they are (in the import folder they wait again).</summary>
+    public int Waiting { get; init; }
+
+    /// <summary>Files the library had already that went into its trash after an import within the library.</summary>
+    public int Cleaned { get; init; }
+}
+
+/// <summary>
+/// A folder that waits to be sorted ("Wartet auf dich" on the import page): a folder below the import folder of a folder library
+/// (<c>Imports/Backup Anna iPhone</c>), or a row of MatPhoto's <c>GET import/waiting</c> for the open library.
+/// </summary>
+public sealed record WaitingImport
+{
+    /// <summary>What names the row (a folder library: the path of the folder; MatPhoto: its storage and path).</summary>
+    public string Key { get; init; } = "";
+
+    /// <summary>The name shown ("Backup Anna iPhone").</summary>
+    public string Name { get; init; } = "";
+
+    /// <summary>The photos and videos that wait in it.</summary>
+    public int Count { get; init; }
+
+    public long Bytes { get; init; }
+
+    /// <summary>The folder on this computer (a folder library): "Einsortieren" analyses it here. Null when the server sorts it (MatPhoto).</summary>
+    public string? LocalPath { get; init; }
+
+    /// <summary>The path of the folder in the library or its storage (<c>Imports/Backup Anna iPhone</c>).</summary>
+    public string Path { get; init; } = "";
+
+    /// <summary>The storage of the folder in MatPhoto (its id); null for a folder library.</summary>
+    public string? Storage { get; init; }
+
+    /// <summary>An open review that holds files of this folder (MatPhoto's token): "Weiter prüfen" opens it. Null: none.</summary>
+    public string? Review { get; init; }
+
+    /// <summary>The files that review holds.</summary>
+    public int Held { get; init; }
 }
 
 /// <summary>

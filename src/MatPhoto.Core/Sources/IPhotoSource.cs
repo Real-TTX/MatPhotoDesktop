@@ -181,6 +181,20 @@ internal interface IPhotoSource : IDisposable
     /// </summary>
     Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Puts a file an import discards (with its sidecar) into the trash of the library under <paramref name="trashPath"/> – a path of the import folder, so
+    /// brought back it waits there again. False when the library keeps no files of an import in a trash (MatPhoto): the import then uses the system's trash
+    /// where there surely is one, else leaves the file.
+    /// </summary>
+    Task<bool> TrashImportFileAsync(string sourcePath, string trashPath, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// What waits to be sorted ("Wartet auf dich"), source-independent: a folder library lists the folders below its import folder with their photos and videos
+    /// (<see cref="WaitingImport.LocalPath"/>: analysed on this computer); MatPhoto answers its <c>GET import/waiting</c> for this library (rows with
+    /// <see cref="WaitingImport.Storage"/>, <see cref="WaitingImport.Review"/> – sorted on the server).
+    /// </summary>
+    Task<IReadOnlyList<WaitingImport>> ListWaitingAsync(CancellationToken cancellationToken);
+
     Task<IReadOnlyList<PhotoCollection>> LoadCollectionsAsync(CancellationToken cancellationToken);
 
     Task SaveCollectionAsync(PhotoCollection collection, CancellationToken cancellationToken);

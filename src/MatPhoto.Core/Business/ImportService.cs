@@ -13,9 +13,12 @@ namespace MatPhoto.Core.Business;
 /// with every photo) –, so a file the library has already is found under any name, and one that came twice comes in once. The rest is suggested as albums
 /// (<see cref="Suggest"/>, MatPhoto's thresholds): a folder a person named is ONE album; the other photos make a new album where more than
 /// <see cref="GapHours"/> hours on another day or more than <see cref="DistanceKm"/> km lie between two of them, named after the date and the town most were
-/// taken in; screenshots are an album per month, files without a date one of their own. The person checks the names, switches albums off, puts one into an
+/// taken in; screenshots are an album per month, files without a date one of their own. The person checks the names, skips groups or files
+/// (<see cref="ImportFate.Skip"/>), moves files between groups (<see cref="MoveItems"/>, <see cref="NewGroup"/>, <see cref="Merge"/>), puts a group into an
 /// album the library has, chooses where the new albums go (<see cref="ImportPlan.Into"/>: also inside an album); then the files are copied (or moved, which
-/// empties the card) with their sidecars and file times. Each import is kept in this computer's history (<see cref="History"/>).
+/// empties the card) with their sidecars and file times. A folder of the library's import folder (<see cref="LibraryLayout.ImportsFolder"/>, "Wartet auf dich":
+/// <see cref="WaitingAsync"/>) is sorted within the library (<see cref="ImportPlan.InPlace"/>): grouped by time and place, its files moved. Each import is kept
+/// in this computer's history (<see cref="History"/>).
 /// </summary>
 public static class ImportService
 {
@@ -45,18 +48,42 @@ public static class ImportService
     private static readonly ConcurrentDictionary<string, byte[]> Thumbnails = new(StringComparer.Ordinal);
     private static readonly SemaphoreSlim ThumbnailGate = new(Math.Clamp(Environment.ProcessorCount / 2, 1, 3));
 
+    /// <summary>The words of the progress while the library's photos of the sizes of the import are read for their content.</summary>
+    public static string DuplicatesProgress => T("Suche Duplikate", "Looking for duplicates");
+
+    /// <summary>The words of the progress while the image model looks at the photos of the import.</summary>
+    public static string ImageModelProgress => T("Bildmodell", "Image model");
+
+    /// <summary>
+    /// Reads the files of a folder and suggests albums. A folder of the library is taken only in its import folder (sorted within the library:
+    /// <see cref="ImportPlan.InPlace"/> – grouped by time and place, the folder names there name no album); a folder the library lies in is refused.
+    /// </summary>
     public static async Task<ImportPlan> AnalyzeAsync(string sourceFolder, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
         LibraryService.BindTo(session);
         if (!Directory.Exists(sourceFolder))
         {
-            throw new BusinessException(T("Diesen Ordner gibt es nicht (ist die Karte noch eingesteckt?).", "This folder doesn’t exist (is the card still inserted?)."), "Folder");
+            throw new BusinessException(T("Diesen Ordner gibt es nicht.", "This folder doesn’t exist."), "Folder");
         }
 
-        if (session.Source.Root is { } root && Path.GetFullPath(sourceFolder).StartsWith(Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase))
+        var inPlace = false;
+        if (session.Source.Root is { } root)
         {
-            throw new BusinessException(T("Der Ordner liegt schon in der Bibliothek.", "The folder is already in the library."), "Folder");
+            if (LibraryLayout.IsSameOrInsideLocal(root, sourceFolder))
+            {
+                // the whole library would be read and its own photos imported again
+                throw new BusinessException(T("In diesem Ordner liegt die Bibliothek.", "The library lies in this folder."), "Folder");
+            }
+
+            if (LibraryLayout.IsSameOrInsideLocal(sourceFolder, root))
+            {
+                inPlace = LibraryLayout.IsImportsPath(LibraryLayout.ToLibrary(root, Path.GetFullPath(sourceFolder)));
+                if (!inPlace)
+                {
+                    throw new BusinessException(T("Der Ordner liegt schon in der Bibliothek.", "The folder is already in the library."), "Folder");
+                }
+            }
         }
 
         var skipDuplicates = SettingsService.Get().ImportSkipsDuplicates;
@@ -80,7 +107,7 @@ public static class ImportService
             var readable = items.Except(unreadable).ToList();
 
             // twice on the card comes in once, always; what the library has stays out unless the settings say to import it again
-            var leftOut = readable.Where(item => item.TwinOf.Length > 0 || (skipDuplicates && item.IsDuplicate)).Select(item => item with { IsSelected = false }).ToList();
+            var leftOut = readable.Where(item => item.TwinOf.Length > 0 || (skipDuplicates && item.IsDuplicate)).ToList();
             var grouped = readable.Where(item => !(item.TwinOf.Length > 0 || (skipDuplicates && item.IsDuplicate))).ToList();
             // step 4: the image model looks at the photos of the import when a rule asks for it (and it works on this computer)
             InboxContext? context = null;
@@ -92,7 +119,7 @@ public static class ImportService
                     cancellationToken.ThrowIfCancellationRequested();
                     if (grouped[index].Kind == MediaKind.Photo)
                     {
-                        progress?.Report(new WorkProgress(index, grouped.Count, F("Bildmodell: {0}", "Image model: {0}", grouped[index].FileName)));
+                        progress?.Report(new WorkProgress(index, grouped.Count, $"{ImageModelProgress}: {grouped[index].FileName}"));
                         grouped[index] = grouped[index] with { Embedding = ImageModelService.EmbedFile(grouped[index].SourcePath) };
                     }
                 }
@@ -100,8 +127,10 @@ public static class ImportService
 
             return new ImportPlan
             {
+                LibraryId = session.Library.Id,
                 SourceFolder = sourceFolder,
-                Groups = ApplyRules(Suggest(grouped, AlbumService.List()), rules, context),
+                InPlace = inPlace,
+                Groups = ApplyRules(Suggest(grouped, AlbumService.List(), folderAlbums: !inPlace), rules, context),
                 Duplicates = leftOut,
                 Unreadable = unreadable,
                 Rules = rules,
@@ -134,8 +163,7 @@ public static class ImportService
         session.EnsureWritable();
         if (!(await session.Source.ReadInboxRulesAsync(cancellationToken)).CanChange)
         {
-            throw new BusinessException(T("Die Regeln dieser Bibliothek kannst du hier nicht ändern (in MatPhoto: nur wer die Bibliothek bearbeiten darf, und ab der MatPhoto-Version mit den Regeln).",
-                "You can’t change the rules of this library here (in MatPhoto: only someone who may edit the library, and from the MatPhoto version with the rules on)."));
+            throw new BusinessException(T("Du darfst die Importregeln dieser Bibliothek nicht ändern.", "You may not change the import rules of this library."));
         }
 
         if (rules is not null)
@@ -182,12 +210,13 @@ public static class ImportService
     /// or a camera), ordered by their time, become albums: a new one starts when more than <see cref="GapHours"/> hours lie between two photos on different
     /// days, or when two photos in a row were taken more than <see cref="DistanceKm"/> km and <see cref="DistanceGapHours"/> hour apart; each is named after the
     /// date of its first photo and the town most of them were taken in. Of those, screenshots become an album per month, files without a date of their own one
-    /// album (named after today). An album the library has for a suggestion is found (<see cref="WithExisting"/>).
+    /// album (named after today). An album the library has for a suggestion is found (<see cref="WithExisting"/>). <paramref name="folderAlbums"/> false: no
+    /// folder names an album (the import folder: <c>Backup iPhone/2026/2026.12</c> are the folders of a backup, not albums).
     /// </summary>
-    public static IReadOnlyList<ImportGroup> Suggest(IReadOnlyList<ImportItem> items, IReadOnlyList<AlbumRecord> albums)
+    public static IReadOnlyList<ImportGroup> Suggest(IReadOnlyList<ImportItem> items, IReadOnlyList<AlbumRecord> albums, bool folderAlbums = true)
     {
         var groups = new List<ImportGroup>();
-        var foldered = items.Select(item => (Item: item, Folder: AlbumNames.AlbumFolderOf(item.SourceFolder))).Where(pair => pair.Folder is not null).ToList();
+        var foldered = items.Select(item => (Item: item, Folder: folderAlbums ? AlbumNames.AlbumFolderOf(item.SourceFolder) : null)).Where(pair => pair.Folder is not null).ToList();
         foreach (var folder in foldered.GroupBy(pair => pair.Folder!, StringComparer.OrdinalIgnoreCase))
         {
             var list = folder.Select(pair => pair.Item).OrderBy(item => item.TakenDate).ThenBy(item => item.FileName, StringComparer.OrdinalIgnoreCase).ToList();
@@ -266,24 +295,34 @@ public static class ImportService
     /// </summary>
     public static IReadOnlyList<AlbumRecord> AlbumChoices(DateOnly? near) =>
         [.. AlbumService.List()
-            .Where(album => !LibraryLayout.IsYearFolder(album.Path))
+            .Where(album => !LibraryLayout.IsYearFolder(album.Path) && !LibraryLayout.IsImportsPath(album.Path))
             .OrderBy(album => album.Date is { } date && near is { } day ? Math.Abs(date.DayNumber - day.DayNumber) : int.MaxValue)
             .ThenByDescending(album => album.Date ?? DateOnly.MinValue)
             .ThenBy(album => album.Path, StringComparer.CurrentCultureIgnoreCase)];
 
     /// <summary>
-    /// Copies (or moves) the chosen files into their albums: an album of the library a group was put into, else a new album at <see cref="ImportPlan.Into"/>
-    /// (one of that name there already takes them). Moving empties the card: the files and their sidecars go, and the folders they left with nothing else in
-    /// them. Every import goes into this computer's history, also one stopped halfway.
+    /// Copies (or moves) the files the review imports into their albums: an album of the library a group was put into, else a new album at
+    /// <see cref="ImportPlan.Into"/> (one of that name there already takes them). Moving empties the card: the files and their sidecars go, and the folders they
+    /// left with nothing else in them. Discarded files go into a trash, never deleted for good (<see cref="DiscardAsync"/>); skipped files stay where they are.
+    /// Within the library (<see cref="ImportPlan.InPlace"/>) the files are always moved, the files the library had already go into its trash after the run, and
+    /// the folder of the device stays. <paramref name="handled"/> takes the source path of every file the run imported or discarded as it goes – a run stopped
+    /// halfway leaves the rest to <see cref="Remaining"/>. Every import goes into this computer's history, also one stopped halfway.
     /// </summary>
-    public static async Task<ImportResult> RunAsync(ImportPlan plan, bool move, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default)
+    public static async Task<ImportResult> RunAsync(ImportPlan plan, bool move, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default,
+        ISet<string>? handled = null)
     {
         var session = LibraryService.RequireSession();
         LibraryService.BindTo(session);
         session.EnsureWritable();
+        if (plan.LibraryId != Guid.Empty && plan.LibraryId != session.Library.Id)
+        {
+            throw new BusinessException("Diese Prüfung gehört zu einer anderen Bibliothek. Lies die Quelle noch einmal ein.");
+        }
+
+        move |= plan.InPlace;
         var chosen = plan.Groups.Where(group => group.Items.Any(group.Imports)).ToList();
         var discarding = plan.Groups.SelectMany(group => group.Items.Where(group.Discards)).ToList();
-        if (chosen.Count == 0 && discarding.Count == 0)
+        if (chosen.Count == 0 && discarding.Count == 0 && !(plan.InPlace && plan.Duplicates.Any(item => item.IsDuplicate)))
         {
             throw new BusinessException(T("Es ist nichts zum Importieren ausgewählt.", "Nothing is selected to import."));
         }
@@ -306,29 +345,31 @@ public static class ImportService
         var imported = 0;
         var rejected = 0;
         var discarded = 0;
+        var cleaned = 0;
         var alreadyThere = 0;
         var failed = 0;
         var errors = new List<string>();
         var albums = new List<string>();
         var photoIds = new List<long>();
         var left = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cameIn = new HashSet<string>(StringComparer.Ordinal);
         var cancelled = true;
         try
         {
-            // discarded: not imported; moving, the file and its sidecars go into the trash of the system (the card is emptied as with an import)
+            // discarded: not imported; moving, the file and its sidecars go into a trash (the card is emptied as with an import)
             foreach (var item in discarding)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 progress?.Report(new WorkProgress(done, total, item.FileName));
                 try
                 {
-                    if (move)
+                    if (move && await DiscardAsync(session, plan, item, cancellationToken))
                     {
-                        DiscardFile(item.SourcePath);
                         left.Add(Path.GetDirectoryName(item.SourcePath)!);
                     }
 
                     discarded++;
+                    handled?.Add(item.SourcePath);
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -342,6 +383,7 @@ public static class ImportService
             foreach (var group in chosen)
             {
                 string albumPath;
+                var created = false;
                 if (group.ExistingAlbumPath.Length > 0)
                 {
                     albumPath = group.ExistingAlbumPath;
@@ -352,58 +394,71 @@ public static class ImportService
                 }
                 else
                 {
-                    albumPath = await AlbumService.OpenOrCreateForImportAsync(group.Date, group.Title, plan.Into, cancellationToken);
+                    (albumPath, created) = await AlbumService.OpenOrCreateForImportAsync(group.Date, group.Title, plan.Into, cancellationToken);
                 }
 
                 var importedHere = 0;
                 var rejectHere = new List<long>();
-                foreach (var item in group.Items.Where(group.Imports))
+                try
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    progress?.Report(new WorkProgress(done, total, item.FileName));
-                    try
+                    foreach (var item in group.Items.Where(group.Imports))
                     {
-                        var file = await session.Source.ImportFileAsync(session.Store, item.SourcePath, albumPath, move, item.IsDuplicate || item.TwinOf.Length > 0, cancellationToken);
-                        if (file.AlreadyThere)
+                        cancellationToken.ThrowIfCancellationRequested();
+                        progress?.Report(new WorkProgress(done, total, item.FileName));
+                        try
                         {
-                            alreadyThere++;
-                        }
-                        else
-                        {
-                            imported++;
-                            importedHere++;
-                            if (move)
+                            var file = await session.Source.ImportFileAsync(session.Store, item.SourcePath, albumPath, move, item.IsDuplicate || item.TwinOf.Length > 0, cancellationToken);
+                            handled?.Add(item.SourcePath);
+                            if (file.AlreadyThere)
                             {
-                                left.Add(Path.GetDirectoryName(item.SourcePath)!);
+                                alreadyThere++;
                             }
-                        }
-
-                        if (session.Store.FindByPath(file.Path) is { } photo)
-                        {
-                            // the hash is known: the next import finds this file without reading it again
-                            if (photo.ContentHash is null && item.ContentHash.Length > 0 && photo.Size == item.Size)
+                            else
                             {
-                                session.Store.SetContentHash(photo.Id, item.ContentHash, photo.Size, photo.Modified);
+                                imported++;
+                                importedHere++;
+                                cameIn.Add(item.SourcePath);
+                                if (move)
+                                {
+                                    left.Add(Path.GetDirectoryName(item.SourcePath)!);
+                                }
                             }
 
-                            if (!file.AlreadyThere && photo.Kind == MediaKind.Photo)
+                            if (session.Store.FindByPath(file.Path) is { } photo)
                             {
-                                photoIds.Add(photo.Id);
-                            }
+                                // the hash is known: the next import finds this file without reading it again
+                                if (photo.ContentHash is null && item.ContentHash.Length > 0 && photo.Size == item.Size)
+                                {
+                                    session.Store.SetContentHash(photo.Id, item.ContentHash, photo.Size, photo.Modified);
+                                }
 
-                            if (!file.AlreadyThere && group.FateOf(item) == ImportFate.Reject)
-                            {
-                                rejectHere.Add(photo.Id);
+                                if (!file.AlreadyThere && photo.Kind == MediaKind.Photo)
+                                {
+                                    photoIds.Add(photo.Id);
+                                }
+
+                                if (!file.AlreadyThere && group.FateOf(item) == ImportFate.Reject)
+                                {
+                                    rejectHere.Add(photo.Id);
+                                }
                             }
                         }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or HttpRequestException)
+                        {
+                            failed++;
+                            errors.Add($"{item.FileName}: {ex.Message}");
+                        }
+
+                        done++;
                     }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or HttpRequestException)
+                }
+                finally
+                {
+                    // an album this run made that took nothing (stopped at its first file, every file failed) goes again
+                    if (created && importedHere == 0)
                     {
-                        failed++;
-                        errors.Add($"{item.FileName}: {ex.Message}");
+                        await RemoveEmptyAlbumAsync(session, albumPath);
                     }
-
-                    done++;
                 }
 
                 // the fate Ablehnen: in the album with the flag "Abgelehnt" and its moment (sidecar, journal, index – MatPhoto: its marks)
@@ -420,12 +475,33 @@ public static class ImportService
                     }
                 }
 
-                if (importedHere > 0 || group.ExistingAlbumPath.Length == 0)
+                if (importedHere > 0 || (group.ExistingAlbumPath.Length == 0 && !created))
                 {
                     albums.Add(albumPath);
                 }
 
                 LibraryService.RaiseChanged();
+            }
+
+            // within the library: what the library has already goes into its trash (a twin only when its first came in)
+            if (plan.InPlace)
+            {
+                foreach (var item in plan.Duplicates.Where(item => item.IsDuplicate || cameIn.Contains(item.TwinOf)))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        if (await session.Source.TrashImportFileAsync(item.SourcePath, TrashPathOf(session, plan, item), cancellationToken))
+                        {
+                            cleaned++;
+                            left.Add(Path.GetDirectoryName(item.SourcePath)!);
+                        }
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                    {
+                        errors.Add($"{item.FileName}: {ex.Message}");
+                    }
+                }
             }
 
             cancelled = false;
@@ -434,10 +510,10 @@ public static class ImportService
         {
             if (left.Count > 0)
             {
-                RemoveEmptyFolders(plan.SourceFolder, left);
+                RemoveEmptyFolders(KeptFolderOf(session, plan), left, keepChildren: plan.InPlace);
             }
 
-            if (imported + failed + alreadyThere > 0 || !cancelled)
+            if (imported + failed + alreadyThere + discarded > 0 || !cancelled)
             {
                 AppStore.AddImportRun(new ImportRun
                 {
@@ -465,16 +541,241 @@ public static class ImportService
 
         errors.AddRange(plan.Unreadable.Select(item => $"{item.FileName}: {item.Error}"));
         return new ImportResult(imported, plan.FileCount - plan.Unreadable.Count - imported - failed - discarded, failed + plan.Unreadable.Count,
-            [.. albums.Distinct(StringComparer.OrdinalIgnoreCase)], errors, describedLater, alreadyThere) { Rejected = rejected, Discarded = discarded };
+            [.. albums.Distinct(StringComparer.OrdinalIgnoreCase)], errors, describedLater, alreadyThere)
+        {
+            Rejected = rejected,
+            Discarded = discarded,
+            Waiting = plan.Groups.Sum(group => group.Items.Count(group.Skips)),
+            Cleaned = cleaned,
+        };
     }
 
-    /// <summary>A file discarded by a moving import: it and its sidecars (ours and Adobe's of its name, when no other file shares it) into the trash of the system.</summary>
-    private static void DiscardFile(string path)
+    /// <summary>
+    /// What is left of a review after a run that stopped halfway (cancelled, failed): the files <paramref name="handled"/> names are gone from their groups, groups
+    /// left empty go – a second run imports nothing twice.
+    /// </summary>
+    public static ImportPlan Remaining(ImportPlan plan, IReadOnlySet<string> handled) => handled.Count == 0 ? plan : plan with
     {
-        foreach (var file in new[] { path, path + ".xmp", path + ".XMP" }.Distinct(StringComparer.OrdinalIgnoreCase).Where(File.Exists))
+        Groups = [.. plan.Groups
+            .Select(group => group.Items.Any(item => handled.Contains(item.SourcePath)) ? group with { Items = [.. group.Items.Where(item => !handled.Contains(item.SourcePath))] } : group)
+            .Where(group => group.Items.Count > 0)],
+    };
+
+    /// <summary>
+    /// A file discarded by a moving import goes into a trash, never deleted for good: the library's own (a folder library – brought back it waits in the import
+    /// folder), else the system's where there surely is one (a local drive, Finder's trash); else it stays where it is. True when it left its folder.
+    /// </summary>
+    private static async Task<bool> DiscardAsync(LibrarySession session, ImportPlan plan, ImportItem item, CancellationToken cancellationToken)
+    {
+        if (await session.Source.TrashImportFileAsync(item.SourcePath, TrashPathOf(session, plan, item), cancellationToken))
         {
-            Platform.FileSystemActions.Delete(file, useTrash: true);
+            return true;
         }
+
+        if (!Platform.FileSystemActions.TryTrash(item.SourcePath))
+        {
+            Log.Info($"Import: {item.FileName} was discarded and stays where it is (no trash there)");
+            return false;
+        }
+
+        // its sidecars follow it (Adobe's only when no other file of that name shares it)
+        var own = LibraryLayout.SidecarOf(item.SourcePath);
+        var adobe = LibraryLayout.AdobeSidecarOf(item.SourcePath);
+        if (File.Exists(own))
+        {
+            Platform.FileSystemActions.TryTrash(own);
+        }
+
+        if (File.Exists(adobe) && !Directory.EnumerateFiles(Path.GetDirectoryName(item.SourcePath)!, Path.GetFileNameWithoutExtension(item.SourcePath) + ".*")
+                .Any(file => MediaFormats.IsMedia(Path.GetFileName(file))))
+        {
+            Platform.FileSystemActions.TryTrash(adobe);
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// Where a discarded file lies in the library's trash: a file of the import folder at its own path, a file of a card or folder under
+    /// <c>Imports/&lt;its folder's name&gt;/…</c> – brought back, both wait in the import folder.
+    /// </summary>
+    private static string TrashPathOf(LibrarySession session, ImportPlan plan, ImportItem item)
+    {
+        if (plan.InPlace && session.Source.Root is { } root)
+        {
+            return LibraryLayout.ToLibrary(root, item.SourcePath);
+        }
+
+        var name = Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(plan.SourceFolder)));
+        var relative = Path.GetRelativePath(plan.SourceFolder, item.SourcePath).Replace('\\', '/');
+        return LibraryLayout.Join(LibraryLayout.Join(LibraryLayout.ImportsFolder, name.Length > 0 ? name : "Import"), relative);
+    }
+
+    /// <summary>
+    /// The folder a moving import never removes: the source (a card, a folder is used again); within the library the import folder, whose folders of the devices
+    /// stay too (<c>Imports/Backup Anna iPhone</c>, only the month folders emptied below it go).
+    /// </summary>
+    private static string KeptFolderOf(LibrarySession session, ImportPlan plan) =>
+        plan.InPlace && session.Source.Root is { } root ? LibraryLayout.ToLocal(root, ImportsFolderOf(root, plan.SourceFolder)) : plan.SourceFolder;
+
+    /// <summary>The import folder as it is spelled on disk (<c>imports</c> is it too), from a folder inside it.</summary>
+    private static string ImportsFolderOf(string root, string folder) => LibraryLayout.ToLibrary(root, Path.GetFullPath(folder)).Split('/')[0];
+
+    /// <summary>An album the run made and that took nothing goes again (only while nothing is in it).</summary>
+    private static async Task RemoveEmptyAlbumAsync(LibrarySession session, string albumPath)
+    {
+        try
+        {
+            await session.Source.RemoveEmptyFolderAsync(session.Store, albumPath, CancellationToken.None);
+            var parent = LibraryLayout.ParentOf(albumPath);
+            if (LibraryLayout.IsYearFolder(parent) && !session.Store.Albums().Any(album => LibraryLayout.IsSameOrInside(album.Path, parent) && (album.PhotoCount > 0 || album.Path != parent)))
+            {
+                // the year folder made for it, when nothing else is in it now
+                await session.Source.RemoveEmptyFolderAsync(session.Store, parent, CancellationToken.None);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or HttpRequestException)
+        {
+            Log.Info($"Import: the empty album {albumPath} stays ({ex.GetType().Name})");
+        }
+    }
+
+    /// <summary>"Wartet auf dich": what waits to be sorted in the open library (<see cref="Sources.IPhotoSource.ListWaitingAsync"/>); nothing when it cannot tell now.</summary>
+    public static async Task<IReadOnlyList<WaitingImport>> WaitingAsync(CancellationToken cancellationToken = default)
+    {
+        if (LibraryService.Session is not { } session)
+        {
+            return [];
+        }
+
+        try
+        {
+            return await session.Source.ListWaitingAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or HttpRequestException)
+        {
+            Log.Info($"Import: what waits could not be read ({ex.GetType().Name})");
+            return [];
+        }
+    }
+
+    /// <summary>
+    /// Moves files of the review into another group (<paramref name="targetKey"/>). Every group touched is described again – its date, place and why – while a
+    /// name the person gave (<see cref="ImportGroup.TitleEdited"/>) or an album of the library it goes into stays; a group left empty goes. A moved file keeps its
+    /// own fate and rule; one without follows its new group.
+    /// </summary>
+    public static IReadOnlyList<ImportGroup> MoveItems(IReadOnlyList<ImportGroup> groups, IReadOnlyCollection<string> keys, string targetKey)
+    {
+        var target = groups.FirstOrDefault(group => group.Key == targetKey) ?? throw new BusinessException("Dieses Album gibt es in der Prüfung nicht mehr.", "Group");
+        var there = target.Items.Select(item => item.SourcePath).ToHashSet(StringComparer.Ordinal);
+        var moving = Pick(groups, keys).Where(item => !there.Contains(item.SourcePath)).ToList();
+        if (moving.Count == 0)
+        {
+            return groups;
+        }
+
+        var paths = moving.Select(item => item.SourcePath).ToHashSet(StringComparer.Ordinal);
+        return [.. groups
+            .Select(group => group.Key == targetKey ? Redescribe(group, [.. group.Items, .. moving])
+                : group.Items.Any(item => paths.Contains(item.SourcePath)) ? Redescribe(group, [.. group.Items.Where(item => !paths.Contains(item.SourcePath))])
+                : group)
+            .Where(group => group.Items.Count > 0)];
+    }
+
+    /// <summary>
+    /// A new group of these files (a new album), right after the group of the first of them: named <paramref name="title"/> (kept as the person's), else after
+    /// the date and place of its files. The groups they leave are described again; one left empty goes.
+    /// </summary>
+    public static IReadOnlyList<ImportGroup> NewGroup(IReadOnlyList<ImportGroup> groups, IReadOnlyCollection<string> keys, string? title = null)
+    {
+        var moving = Pick(groups, keys);
+        if (moving.Count == 0)
+        {
+            throw new BusinessException("Wähle mindestens eine Datei.", "Items");
+        }
+
+        var number = groups.Select(group => group.Key.StartsWith(ManualKey, StringComparison.Ordinal) && int.TryParse(group.Key[ManualKey.Length..], out var n) ? n : 0)
+            .DefaultIfEmpty(0).Max() + 1;
+        var created = Describe([.. Ordered(moving)], ImportReason.Time, ManualKey + number);
+        if (title is { Length: > 0 } name)
+        {
+            created = created with { Title = AlbumNames.Clean(name), TitleEdited = true };
+        }
+
+        var paths = moving.Select(item => item.SourcePath).ToHashSet(StringComparer.Ordinal);
+        var first = groups.First(group => group.Items.Any(item => paths.Contains(item.SourcePath))).Key;
+        var result = new List<ImportGroup>();
+        foreach (var group in groups)
+        {
+            var kept = group.Items.Any(item => paths.Contains(item.SourcePath)) ? Redescribe(group, [.. group.Items.Where(item => !paths.Contains(item.SourcePath))]) : group;
+            if (kept.Items.Count > 0)
+            {
+                result.Add(kept);
+            }
+
+            if (group.Key == first)
+            {
+                result.Add(created);
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Every file of group <paramref name="fromKey"/> into group <paramref name="intoKey"/> (<see cref="MoveItems"/>); the first group goes.</summary>
+    public static IReadOnlyList<ImportGroup> Merge(IReadOnlyList<ImportGroup> groups, string fromKey, string intoKey)
+    {
+        if (fromKey == intoKey)
+        {
+            throw new BusinessException("Ein Album kann nicht mit sich selbst zusammengeführt werden.", "Group");
+        }
+
+        var from = groups.FirstOrDefault(group => group.Key == fromKey) ?? throw new BusinessException("Dieses Album gibt es in der Prüfung nicht mehr.", "Group");
+        return MoveItems(groups, [.. from.Items.Select(item => item.SourcePath)], intoKey);
+    }
+
+    /// <summary>The key of a group the person made (<see cref="NewGroup"/>): <c>manual:1</c>, <c>manual:2</c> …</summary>
+    private const string ManualKey = "manual:";
+
+    /// <summary>The files of the groups these keys name, in the order of the groups.</summary>
+    private static List<ImportItem> Pick(IReadOnlyList<ImportGroup> groups, IReadOnlyCollection<string> keys)
+    {
+        var wanted = keys.ToHashSet(StringComparer.Ordinal);
+        return [.. groups.SelectMany(group => group.Items).Where(item => wanted.Contains(item.SourcePath))];
+    }
+
+    private static IEnumerable<ImportItem> Ordered(IEnumerable<ImportItem> items) =>
+        items.OrderBy(item => item.TakenDate).ThenBy(item => item.FileName, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// A group with other files, described again: a group of times its date, place and why (a title the person gave, an album of the library stay); a folder
+    /// keeps its name, the screenshots of a month and the files without a date their date and title.
+    /// </summary>
+    private static ImportGroup Redescribe(ImportGroup group, List<ImportItem> items)
+    {
+        if (items.Count == 0)
+        {
+            return group with { Items = [] };
+        }
+
+        var ordered = Ordered(items).ToList();
+        var kept = group.TitleEdited || group.ExistingAlbumPath.Length > 0;
+        var described = group.Reason switch
+        {
+            ImportReason.Folder when group.Key.StartsWith("folder:", StringComparison.Ordinal) => DescribeFolder(ordered, group.Key["folder:".Length..]),
+            ImportReason.Screenshots or ImportReason.NoDate => group with { Place = Describe(ordered, group.Reason, group.Key).Place },
+            _ => Describe(ordered, ImportReason.Time, group.Key),
+        };
+        return described with
+        {
+            Key = group.Key,
+            Date = kept ? group.Date : described.Date,
+            Title = kept ? group.Title : described.Title,
+            TitleEdited = group.TitleEdited,
+            ExistingAlbumPath = group.ExistingAlbumPath,
+            Fate = group.Fate,
+            Items = ordered,
+        };
     }
 
     /// <summary>The imports of this computer into the open library, the newest first.</summary>
@@ -568,7 +869,7 @@ public static class ImportService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return item with { Error = ex.Message, IsSelected = false };
+            return item with { Error = ex.Message };
         }
 
         var folderDate = AlbumNames.Parse(LibraryLayout.NameOf(folder)).Date;
@@ -601,7 +902,8 @@ public static class ImportService
     private static async Task<List<ImportItem>> FindDuplicatesAsync(LibrarySession session, List<ImportItem> items, IProgress<WorkProgress>? progress, CancellationToken cancellationToken)
     {
         var readable = items.Where(item => item.Error.Length == 0).ToList();
-        var candidates = session.Store.WithSizes([.. readable.Select(item => item.Size).Distinct()]);
+        // never a file of the import folder (an index of before may still hold it): it is no photo of the library
+        var candidates = session.Store.WithSizes([.. readable.Select(item => item.Size).Distinct()]).Where(photo => !LibraryLayout.IsImportsPath(photo.Path)).ToList();
         var known = new Dictionary<(string Hash, long Size), string>();
         var unhashed = new List<PhotoRecord>();
         for (var index = 0; index < candidates.Count; index++)
@@ -611,7 +913,7 @@ public static class ImportService
             if (hash is null)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report(new WorkProgress(index, candidates.Count, T("Vergleiche mit ", "Comparing with ") + photo.FileName));
+                progress?.Report(new WorkProgress(index, candidates.Count, $"{DuplicatesProgress}: {photo.FileName}"));
                 try
                 {
                     var original = await session.Source.GetOriginalAsync(photo, cancellationToken);
@@ -731,11 +1033,12 @@ public static class ImportService
 
     /// <summary>
     /// After a move: the folders below the source the files left that hold nothing else now (only what a system leaves: <c>.DS_Store</c>, <c>Thumbs.db</c> …) are
-    /// removed, the deepest first, so their parents can follow. The source folder itself stays (a card, an inbox is used again).
+    /// removed, the deepest first, so their parents can follow. <paramref name="keptFolder"/> itself stays (a card, an inbox is used again), with
+    /// <paramref name="keepChildren"/> the folders right in it too (the folders of the devices in the import folder).
     /// </summary>
-    private static void RemoveEmptyFolders(string sourceFolder, IEnumerable<string> left)
+    private static void RemoveEmptyFolders(string keptFolder, IEnumerable<string> left, bool keepChildren)
     {
-        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(sourceFolder));
+        var root = Path.TrimEndingDirectorySeparator(Path.GetFullPath(keptFolder));
         var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in left)
         {
@@ -743,7 +1046,10 @@ public static class ImportService
                  path.Length > root.Length && path.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
                  path = Path.GetDirectoryName(path)!)
             {
-                candidates.Add(path);
+                if (!(keepChildren && string.Equals(Path.GetDirectoryName(path), root, StringComparison.OrdinalIgnoreCase)))
+                {
+                    candidates.Add(path);
+                }
             }
         }
 

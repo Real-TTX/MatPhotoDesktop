@@ -164,7 +164,7 @@ public sealed class ImportTests : IDisposable
         var known = Assert.Single(plan.Duplicates, item => item.IsDuplicate);
         Assert.Equal(("Urlaub.jpg", "2024/2024.07.14 Sommer am See/IMG_2041.JPG"), (known.FileName, known.DuplicateOf));
         var twin = Assert.Single(plan.Duplicates, item => item.TwinOf.Length > 0);
-        Assert.False(twin.IsSelected);
+        Assert.DoesNotContain(plan.Groups.SelectMany(group => group.Items), item => item.SourcePath == twin.SourcePath);
         var group = Assert.Single(plan.Groups);
         var harz = Assert.Single(group.Items);
         Assert.Equal(("Bad Harzburg", "2025/2025.05.03 Wanderung im Harz"), (group.Place, group.ExistingAlbumPath)); // the album of that day takes it
@@ -218,7 +218,7 @@ public sealed class ImportTests : IDisposable
             Groups = [.. plan.Groups.Select((group, index) => index switch
             {
                 1 => group with { ExistingAlbumPath = trips },
-                3 => group with { Items = [.. group.Items.Select(item => item with { IsSelected = false })] },
+                3 => group with { Fate = ImportFate.Skip },
                 _ => group,
             })],
         };
@@ -275,7 +275,7 @@ public sealed class ImportTests : IDisposable
 
         var plan = await ImportService.AnalyzeAsync(card);
         var lisbon = plan.Groups.Single(group => group.Title == "Lisbon");
-        var result = await ImportService.RunAsync(plan with { Groups = [.. plan.Groups.Select(group => group == lisbon ? group with { Items = [.. group.Items.Select(item => item with { IsSelected = false })] } : group)] }, move: true);
+        var result = await ImportService.RunAsync(plan with { Groups = [.. plan.Groups.Select(group => group == lisbon ? group with { Fate = ImportFate.Skip } : group)] }, move: true);
 
         Assert.Equal(14, result.Imported);
         Assert.False(File.Exists(Path.Combine(camera, "IMG_2041.JPG")));

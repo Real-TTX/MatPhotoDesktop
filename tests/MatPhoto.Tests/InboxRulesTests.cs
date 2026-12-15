@@ -154,7 +154,7 @@ public sealed class InboxRulesTests : IDisposable
     }
 
     [Fact]
-    public async Task Moving_puts_a_discarded_file_into_the_trash_of_the_system_and_a_group_can_be_discarded_whole()
+    public async Task Moving_puts_a_discarded_file_into_the_trash_of_the_library_and_a_group_can_be_discarded_whole()
     {
         var library = Path.Combine(_data.Folder, "Bibliothek");
         await TestData.OpenFolderAsync(library, "Familie");
@@ -167,31 +167,65 @@ public sealed class InboxRulesTests : IDisposable
         var screenshots = plan.Groups.Single(group => group.Reason == ImportReason.Screenshots);
         var result = await ImportService.RunAsync(plan with { Groups = [.. plan.Groups.Select(group => group == screenshots ? group with { Fate = ImportFate.Discard } : group)] }, move: true);
 
+        // never deleted for good: into the library's trash under the import folder (brought back, it waits there), with its sidecar; the system's trash unused
         Assert.Equal((2, 0, 3), (result.Imported, result.Rejected, result.Discarded));
-        Assert.Contains(("trash", receipt), _system);
-        Assert.Contains(("trash", LibraryLayout.SidecarOf(receipt)), _system);
-        Assert.Contains(("trash", Path.Combine(card, "Screenshot_20250504-091500.png")), _system);
+        Assert.Empty(_system);
         Assert.False(File.Exists(receipt));
-        Assert.Empty(Directory.GetFiles(library, "Screenshot_*", SearchOption.AllDirectories));
+        var trashed = Assert.Single(Directory.GetFiles(LibraryLayout.TrashDirectory(library), "IMG-20250503-WA0001.jpg", SearchOption.AllDirectories));
+        Assert.EndsWith(Path.Combine("Imports", "Handy", "WhatsApp Images", "IMG-20250503-WA0001.jpg"), trashed, StringComparison.Ordinal);
+        Assert.Equal(1, XmpSidecar.Read(trashed)!.Marks.Rating);
+        Assert.Single(Directory.GetFiles(LibraryLayout.TrashDirectory(library), "Screenshot_20250504-091500.png", SearchOption.AllDirectories));
+        Assert.Empty(Directory.GetFiles(library, "Screenshot_*", SearchOption.AllDirectories).Where(path => !path.StartsWith(LibraryLayout.DataDirectory(library), StringComparison.Ordinal)));
         Assert.Equal(2, ImportService.History()[0].Imported);
+
+        // brought back from the trash, it waits in the import folder – no photo of the library
+        var entry = (await TrashService.ListAsync()).Single(entry => entry.FileName == "IMG-20250503-WA0001.jpg");
+        Assert.Equal("Imports/Handy/WhatsApp Images/IMG-20250503-WA0001.jpg", entry.OriginalPath);
+        await TrashService.RestoreAsync([entry]);
+        Assert.True(File.Exists(Path.Combine(library, "Imports", "Handy", "WhatsApp Images", "IMG-20250503-WA0001.jpg")));
+        Assert.DoesNotContain(CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items, photo => photo.FileName == "IMG-20250503-WA0001.jpg");
+        Assert.Equal("Handy", Assert.Single(await ImportService.WaitingAsync()).Name);
     }
 
     [Fact]
-    public async Task A_discarded_file_of_an_album_switched_off_acts_and_nothing_chosen_is_refused()
+    public async Task A_skipped_album_waits_with_what_a_rule_discards_but_a_file_the_person_discarded_goes_and_nothing_chosen_is_refused()
     {
-        await TestData.OpenFolderAsync(Path.Combine(_data.Folder, "Bibliothek"), "Familie");
+        var library = Path.Combine(_data.Folder, "Bibliothek");
+        await TestData.OpenFolderAsync(library, "Familie");
+        await ImportService.SaveRulesAsync([new InboxRule { Name = "Kassenzettel", Sources = ["WhatsApp"], Aspects = ["tall"], Then = InboxRuleAction.Discard }]);
         var card = Card("Handy");
         var plan = await ImportService.AnalyzeAsync(card);
-        var off = plan with { Groups = [.. plan.Groups.Select(group => group with { Items = [.. group.Items.Select(item => item with { IsSelected = false })] })] };
+        var off = plan with { Groups = [.. plan.Groups.Select(group => group with { Fate = ImportFate.Skip })] };
+        Assert.All(off.Groups, group => Assert.All(group.Items, item => Assert.Equal(ImportFate.Skip, group.FateOf(item))));
         await Assert.ThrowsAsync<BusinessException>(() => ImportService.RunAsync(off, move: true));
 
         var one = off with
         {
-            Groups = [.. off.Groups.Select(group => group with { Items = [.. group.Items.Select(item => item.FileName == "IMG_20250503_120000.jpg" ? item with { Fate = ImportFate.Discard } : item)] })],
+            Groups = [.. off.Groups.Select(group => group with
+            {
+                Items = [.. group.Items.Select(item => item.FileName == "IMG_20250503_120000.jpg" ? item with { Fate = ImportFate.Discard, FateChosen = true } : item)],
+            })],
         };
         var result = await ImportService.RunAsync(one, move: true);
+        Assert.Equal((0, 1, 4), (result.Imported, result.Discarded, result.Waiting));
+        Assert.False(File.Exists(Path.Combine(card, "IMG_20250503_120000.jpg")));
+        Assert.True(File.Exists(Path.Combine(card, "WhatsApp Images", "IMG-20250503-WA0001.jpg")), "the rule's discard waits with its skipped album");
+        Assert.Empty(_system);
+    }
+
+    [Fact]
+    public async Task Into_matphoto_a_discarded_file_goes_into_the_systems_trash_only_where_there_is_one()
+    {
+        var server = new FakeMatPhoto();
+        MatPhotoClient.HandlerFactory = () => server;
+        await OpenMatPhotoAsync();
+        var card = Card("Handy");
+        var plan = await ImportService.AnalyzeAsync(card);
+        var screenshots = plan.Groups.Single(group => group.Reason == ImportReason.Screenshots);
+        var result = await ImportService.RunAsync(plan with { Groups = [.. plan.Groups.Select(group => group == screenshots ? group with { Fate = ImportFate.Discard } : group with { Fate = ImportFate.Skip })] }, move: true);
+
         Assert.Equal((0, 1), (result.Imported, result.Discarded));
-        Assert.Contains(("trash", Path.Combine(card, "IMG_20250503_120000.jpg")), _system);
+        Assert.Equal([("trash", Path.Combine(card, "Screenshot_20250504-091500.png"))], _system);
     }
 
     [Fact]

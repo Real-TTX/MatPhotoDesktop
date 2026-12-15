@@ -1,0 +1,1044 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Controls.Templates;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using MatDesktop;
+using MatPhoto.Controls;
+using MatPhoto.Core.Business;
+using MatPhoto.Core.Files;
+using MatPhoto.Core.Models;
+
+namespace MatPhoto.Pages;
+
+/// <summary>The fields of one album of the review, in the order of the albums (the UI tests change them).</summary>
+internal sealed record ImportCardFields(string Key, TextBlock Heading, CalendarDatePicker Date, TextBox Title, ComboBox Album, ComboBox Action, WrapPanel Strip, Button Menu);
+
+/// <summary>
+/// The review of an import: a card per album (keyed by its group, headed by its name) with its places, its thumbnails, Datum, Titel, Album and Aktion
+/// (Importieren · Importieren und ablehnen · Verwerfen · Überspringen) and a menu (Zusammenführen mit, Überspringen); a photo's menu (Importieren · Ablehnen ·
+/// Verwerfen · Überspringen · Verschieben nach · Wie das Album); several photos chosen with Ctrl/Shift and a bar for them; a photo or the chosen ones dragged
+/// onto another album; "Aussortieren" (what the import rules name), what the library has already and what cannot be read, folded.
+/// </summary>
+public sealed partial class ImportPage
+{
+    /// <summary>The format of dragged files of the review (their source paths, one per line).</summary>
+    internal static readonly DataFormat<string> ImportFilesFormat = DataFormat.CreateStringApplicationFormat("MatPhotoImportFiles");
+
+    /// <summary>"Aktion" of an album, in the order of <see cref="ImportFate"/>.</summary>
+    private static readonly string[] ActionNames = ["Importieren", "Importieren und ablehnen", "Verwerfen", "Überspringen"];
+
+    private readonly StackPanel _cardsPanel = new() { Spacing = 12 };
+    private readonly StackPanel _reviewPanel = new() { Spacing = 12 };
+    private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+    private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly ContentControl _cleanupHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly Dictionary<string, GroupCard> _cards = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Action> _cleanupTiles = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _selected = new(StringComparer.Ordinal);
+    private readonly Border _selectionBar = new() { IsVisible = false, Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(8) };
+    private readonly TextBlock _selectionCount = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
+    private readonly Button _moveSelection = Ui.Button("arrow-right", "Verschieben nach …");
+    private readonly Button _newFromSelection = Ui.Button("plus", "Neues Album aus Auswahl");
+    private readonly Button _skipSelection = Ui.Button("minus", "Überspringen");
+    private readonly Button _rejectSelection = Ui.Button("x-circle", "Ablehnen");
+    private readonly Button _discardSelection = Ui.Button("trash", "Verwerfen");
+    private readonly Button _clearSelection = Ui.Button("x", "Auswahl aufheben", "MatButton.Link");
+    private List<Task> _loads = [];
+    private string? _anchor;
+    private (Point Start, string Key, bool Narrow)? _press;
+
+    /// <summary>The fields of each album of the review, in order.</summary>
+    internal IReadOnlyList<ImportCardFields> Cards => [.. _groups.Where(group => _cards.ContainsKey(group.Key)).Select(group => _cards[group.Key].Fields)];
+
+    /// <summary>The group "Aussortieren" while the review shows one.</summary>
+    internal Expander? Cleanup => _cleanupHost.Content as Expander;
+
+    /// <summary>The chosen photos (their source paths).</summary>
+    internal IReadOnlyCollection<string> Selection => _selected;
+
+    /// <summary>The bar of the chosen photos ("{n} ausgewählt" …).</summary>
+    internal Border SelectionBar => _selectionBar;
+
+    private string Into => (_into.SelectedItem as AlbumPlace)?.Path ?? "";
+
+    /// <summary>
+    /// The fate of one file (MatPhoto's docs/INBOX-RULES.md): its own (null: as its album); <paramref name="dismissed"/> true takes it out of "Aussortieren",
+    /// false puts it back, null leaves it. Every tile of the file, its album, the summary and "Aussortieren" follow.
+    /// </summary>
+    internal void SetFate(string sourcePath, ImportFate? fate, bool? dismissed = null) => SetFates([sourcePath], fate, dismissed);
+
+    /// <summary>The same fate for several files (the menu of a chosen photo, the bar of the chosen ones).</summary>
+    internal void SetFates(IReadOnlyCollection<string> keys, ImportFate? fate, bool? dismissed = null) =>
+        ChangeItems(keys, item => item with
+        {
+            Fate = fate,
+            FateChosen = fate is not null,
+            RuleDismissed = dismissed is { } taken && item.RuleIndex is not null ? taken : item.RuleDismissed,
+        }, cleanupChanged: dismissed is not null);
+
+    /// <summary>
+    /// "Wie das Album": the files follow their album again. One a rule had given a fate leaves "Aussortieren" (it is no longer what the rule does), one a rule only
+    /// suggests stays there.
+    /// </summary>
+    internal void AsTheAlbum(IReadOnlyCollection<string> keys) =>
+        ChangeItems(keys, item => item with
+        {
+            Fate = null,
+            FateChosen = false,
+            RuleDismissed = item.RuleAction is InboxRuleAction.Reject or InboxRuleAction.Discard || (item.RuleIndex is null && item.RuleDismissed),
+        }, cleanupChanged: true);
+
+    /// <summary>"Alle verwerfen / ablehnen / behalten" of "Aussortieren" – in one pass, "Aussortieren" built once.</summary>
+    internal void SetCleanupFates(ImportFate? fate, bool keep)
+    {
+        var keys = _groups.SelectMany(group => group.Items).Where(item => item.IsCleanup).Select(item => item.SourcePath).ToList();
+        ChangeItems(keys, item => keep ? item with { Fate = null, FateChosen = false, RuleDismissed = true } : item with { Fate = fate, FateChosen = fate is not null }, cleanupChanged: true);
+    }
+
+    /// <summary>"Aktion" of an album.</summary>
+    internal void SetGroupFate(string key, ImportFate fate)
+    {
+        if (_cards.TryGetValue(key, out var card))
+        {
+            card.Fields.Action.SelectedIndex = (int)fate;
+        }
+    }
+
+    /// <summary>"Verschieben nach" an album of the review (also a drop on its card).</summary>
+    internal void MoveTo(IReadOnlyCollection<string> keys, string groupKey) => ApplyEdit(() => ImportService.MoveItems(_groups, keys, groupKey));
+
+    /// <summary>"Neues Album aus Auswahl": a new album of these files right after the album of the first; its title waits to be typed.</summary>
+    internal void NewAlbumFrom(IReadOnlyCollection<string> keys, string? title = null)
+    {
+        var first = keys.FirstOrDefault();
+        ApplyEdit(() => ImportService.NewGroup(_groups, keys, title));
+        if (first is not null && _groups.FirstOrDefault(group => group.Items.Any(item => item.SourcePath == first)) is { } created && _cards.TryGetValue(created.Key, out var card))
+        {
+            Dispatcher.UIThread.Post(() =>
+            {
+                card.View.BringIntoView();
+                card.Fields.Title.Focus();
+                card.Fields.Title.SelectAll();
+            }, DispatcherPriority.Loaded);
+        }
+    }
+
+    /// <summary>"Zusammenführen mit": every file of one album into another; the first goes.</summary>
+    internal void MergeInto(string fromKey, string intoKey) => ApplyEdit(() => ImportService.Merge(_groups, fromKey, intoKey));
+
+    /// <summary>A click on a photo: alone, Ctrl (Cmd) adds or takes it away, Shift chooses from the last one clicked to it.</summary>
+    internal void Select(string key, KeyModifiers modifiers)
+    {
+        var before = _selected.ToList();
+        if (modifiers.HasFlag(KeyModifiers.Shift) && _anchor is not null)
+        {
+            var order = _groups.SelectMany(group => group.Items).Select(item => item.SourcePath).ToList();
+            var (from, to) = (order.IndexOf(_anchor), order.IndexOf(key));
+            if (from >= 0 && to >= 0)
+            {
+                _selected.Clear();
+                _selected.UnionWith(order.Skip(Math.Min(from, to)).Take(Math.Abs(to - from) + 1));
+            }
+        }
+        else if (modifiers.HasFlag(CommandModifier))
+        {
+            if (!_selected.Remove(key))
+            {
+                _selected.Add(key);
+            }
+
+            _anchor = key;
+        }
+        else
+        {
+            _selected.Clear();
+            _selected.Add(key);
+            _anchor = key;
+        }
+
+        SelectionChanged(before);
+    }
+
+    internal void ClearSelection()
+    {
+        var before = _selected.ToList();
+        _selected.Clear();
+        _anchor = null;
+        SelectionChanged(before);
+    }
+
+    private static KeyModifiers CommandModifier => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+
+    private void SelectionChanged(IEnumerable<string> before)
+    {
+        RefreshTiles([.. before, .. _selected]);
+        UpdateSelectionBar();
+    }
+
+    /// <summary>The chosen photos in the order of the review.</summary>
+    private List<string> OrderedSelection() => [.. _groups.SelectMany(group => group.Items).Select(item => item.SourcePath).Where(_selected.Contains)];
+
+    private void BuildSelectionBar()
+    {
+        var buttons = new WrapPanel { Children = { _selectionCount, _moveSelection, _newFromSelection, _skipSelection, _rejectSelection, _discardSelection, _clearSelection } };
+        foreach (var button in buttons.Children.OfType<Button>())
+        {
+            button.Margin = new Thickness(0, 2, 8, 2);
+        }
+
+        _selectionBar.Child = buttons;
+        _selectionBar.Use(Border.BackgroundProperty, "Mat.AccentSoft");
+        AutomationProperties.SetName(_selectionBar, "Auswahl");
+        _moveSelection.Click += (_, _) =>
+        {
+            var flyout = new MenuFlyout();
+            foreach (var entry in MoveEntries(OrderedSelection()))
+            {
+                flyout.Items.Add(entry);
+            }
+
+            flyout.ShowAt(_moveSelection);
+        };
+        _newFromSelection.Click += (_, _) => NewAlbumFrom(OrderedSelection());
+        _skipSelection.Click += (_, _) => SetFates(OrderedSelection(), ImportFate.Skip);
+        _rejectSelection.Click += (_, _) => SetFates(OrderedSelection(), ImportFate.Reject);
+        _discardSelection.Click += (_, _) => SetFates(OrderedSelection(), ImportFate.Discard);
+        _clearSelection.Click += (_, _) => ClearSelection();
+    }
+
+    private void UpdateSelectionBar()
+    {
+        _selectionBar.IsVisible = _selected.Count > 0 && _plan is not null;
+        _selectionCount.Text = $"{Formats.Count(_selected.Count)} ausgewählt";
+    }
+
+    /// <summary>A new review: its albums, "Neue Alben in" at the place it names (else the first), "Dateien" as it is.</summary>
+    private void StartReview(ImportPlan plan)
+    {
+        ClearReview();
+        _plan = plan;
+        _groups = [.. plan.Groups];
+        var places = AlbumService.MoveTargets().ToList();
+        _into.ItemsSource = places;
+        _into.SelectedItem = places.FirstOrDefault(place => place.Path == plan.Into) ?? places.FirstOrDefault();
+        _into.IsEnabled = LibraryService.CanWrite;
+        ShowPlan();
+    }
+
+    /// <summary>Forgets the albums, tiles and choices of a review.</summary>
+    private void ClearReview()
+    {
+        _cards.Clear();
+        _cardsPanel.Children.Clear();
+        _cleanupTiles.Clear();
+        _cleanupHost.Content = null;
+        _selected.Clear();
+        _anchor = null;
+        _press = null;
+        UpdateSelectionBar();
+    }
+
+    /// <summary>The second step: the albums to check. Built again keeps "Dateien" and "Neue Alben in".</summary>
+    private void ShowPlan()
+    {
+        if (_plan is null)
+        {
+            return;
+        }
+
+        if (_plan.FileCount == 0)
+        {
+            var source = _plan.SourceFolder;
+            ShowSources();
+            _frame.Message.Show($"In „{source}“ sind keine Fotos oder Videos.", InfoSeverity.Info);
+            return;
+        }
+
+        _pictures?.Cancel();
+        _pictures = new CancellationTokenSource();
+        _loads = [];
+        _cards.Clear();
+        _cardsPanel.Children.Clear();
+        foreach (var group in _groups)
+        {
+            var card = BuildCard(group);
+            _cards[group.Key] = card;
+            _cardsPanel.Children.Add(card.View);
+        }
+
+        _reviewPanel.Children.Clear();
+        _reviewPanel.Children.Add(_cardsPanel);
+        ShowCleanup();
+        _reviewPanel.Children.Add(Loose(_cleanupHost));
+        if (_plan.Duplicates.Count > 0)
+        {
+            var list = ItemList("copy", $"{Formats.Count(_plan.Duplicates.Count)} schon vorhanden", _plan.Duplicates,
+                item => item.IsDuplicate ? $"schon vorhanden: {item.DuplicateOf}" : $"doppelt: {Path.GetFileName(item.TwinOf)}",
+                _plan.InPlace ? "Kommen nach dem Import in den Papierkorb der Bibliothek." : null);
+            _reviewPanel.Children.Add(list);
+        }
+
+        if (_plan.Unreadable.Count > 0)
+        {
+            _reviewPanel.Children.Add(ItemList("alert", $"{Formats.Count(_plan.Unreadable.Count)} nicht lesbar", _plan.Unreadable, item => item.Error, null));
+        }
+
+        ShowSummary();
+        var options = new WrapPanel
+        {
+            Children =
+            {
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 24, 8), Children = { Ui.Text("Neue Alben in", "MatText.Muted"), Loose(_into) } },
+            },
+        };
+        if (!_plan.InPlace)
+        {
+            // within the library the files are always moved
+            options.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 0, 8), Children = { Ui.Text("Dateien", "MatText.Muted"), Loose(_mode) } });
+        }
+
+        var top = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 12), Children = { Loose(_summary), options, Loose(_selectionBar) } };
+        _scroll.Content = _reviewPanel;
+        var body = new DockPanel();
+        body.Children.Add(Ui.Docked(top, Dock.Top));
+        body.Children.Add(Loose(_scroll));
+        _step.Content = body;
+        _frame.SetFooter(new ActionBar { Children = { Loose(_import), Loose(_other) } });
+        UpdateSelectionBar();
+        PicturesLoaded = Task.WhenAll(_loads.ToList());
+    }
+
+    /// <summary>
+    /// An edit of the albums (move, new, merge): only the cards of the albums it changed are built again, in place – the list keeps where it was scrolled to,
+    /// "Dateien" and "Neue Alben in" stay. The chosen photos are let go.
+    /// </summary>
+    private void ApplyEdit(Func<IReadOnlyList<ImportGroup>> edit)
+    {
+        IReadOnlyList<ImportGroup> after;
+        try
+        {
+            after = edit();
+        }
+        catch (BusinessException exception)
+        {
+            _frame.Message.Show(exception.Message, InfoSeverity.Error);
+            return;
+        }
+
+        var offset = _scroll.Offset;
+        var before = _groups.ToDictionary(group => group.Key, StringComparer.Ordinal);
+        _groups = [.. after];
+        foreach (var gone in _cards.Keys.Where(key => !_groups.Any(group => group.Key == key)).ToList())
+        {
+            _cards.Remove(gone);
+        }
+
+        foreach (var group in _groups.Where(group => !_cards.ContainsKey(group.Key) || !ReferenceEquals(before.GetValueOrDefault(group.Key), group)))
+        {
+            _cards[group.Key] = BuildCard(group);
+        }
+
+        var wanted = _groups.Select(group => (Control)_cards[group.Key].View).ToList();
+        var children = _cardsPanel.Children;
+        for (var index = 0; index < wanted.Count; index++)
+        {
+            if (index < children.Count && ReferenceEquals(children[index], wanted[index]))
+            {
+                continue;
+            }
+
+            children.Remove(wanted[index]);
+            children.Insert(index, wanted[index]);
+        }
+
+        while (children.Count > wanted.Count)
+        {
+            children.RemoveAt(children.Count - 1);
+        }
+
+        _selected.Clear();
+        _anchor = null;
+        UpdateSelectionBar();
+        ShowCleanup();
+        ShowSummary();
+        _frame.Message.Hide();
+        PicturesLoaded = Task.WhenAll(_loads.ToList());
+        _scroll.Offset = offset;
+        Dispatcher.UIThread.Post(() => _scroll.Offset = offset, DispatcherPriority.Loaded);
+    }
+
+    /// <summary>Changes files of the review: their albums' cards, their tiles, the summary follow; "Aussortieren" is built again when it changed.</summary>
+    private void ChangeItems(IReadOnlyCollection<string> keys, Func<ImportItem, ImportItem> change, bool cleanupChanged)
+    {
+        var wanted = keys.ToHashSet(StringComparer.Ordinal);
+        var touched = new List<string>();
+        for (var index = 0; index < _groups.Count; index++)
+        {
+            var group = _groups[index];
+            if (group.Items.Any(item => wanted.Contains(item.SourcePath)))
+            {
+                _groups[index] = group with { Items = [.. group.Items.Select(item => wanted.Contains(item.SourcePath) ? change(item) : item)] };
+                touched.Add(group.Key);
+            }
+        }
+
+        foreach (var key in touched)
+        {
+            if (_cards.TryGetValue(key, out var card))
+            {
+                card.Update();
+            }
+        }
+
+        RefreshTiles(wanted);
+        ShowSummary();
+        if (cleanupChanged)
+        {
+            ShowCleanup();
+        }
+    }
+
+    private void RefreshTiles(IEnumerable<string> keys)
+    {
+        foreach (var key in keys.Distinct(StringComparer.Ordinal))
+        {
+            foreach (var card in _cards.Values)
+            {
+                if (card.Tiles.TryGetValue(key, out var refresh))
+                {
+                    refresh();
+                }
+            }
+
+            if (_cleanupTiles.TryGetValue(key, out var cleanup))
+            {
+                cleanup();
+            }
+        }
+    }
+
+    private void UpdateCards()
+    {
+        foreach (var card in _cards.Values)
+        {
+            card.Update();
+        }
+    }
+
+    private void ShowSummary()
+    {
+        if (_plan is null)
+        {
+            return;
+        }
+
+        var imports = _groups.Sum(group => group.ImportCount);
+        var bytes = _groups.Sum(group => group.Items.Where(group.Imports).Sum(item => item.Size));
+        var albums = _groups.Count(group => group.ImportCount > 0);
+        var rejected = _groups.Sum(group => group.Items.Count(item => group.Imports(item) && group.FateOf(item) == ImportFate.Reject));
+        var discarded = _groups.Sum(group => group.Items.Count(group.Discards));
+        var skipped = _groups.Sum(group => group.Items.Count(group.Skips));
+        var source = _plan.InPlace ? Path.GetFileName(Path.TrimEndingDirectorySeparator(_plan.SourceFolder)) : _plan.SourceFolder;
+        var first = $"{Formats.Files(_plan.FileCount)} aus {source}" + (_plan.DuplicateCount > 0 ? $" · {Formats.Count(_plan.DuplicateCount)} schon vorhanden" : "");
+        var second = $"Zum Import: {Formats.Files(imports)} ({Formats.Bytes(bytes)}) in {Formats.Count(albums)} {(albums == 1 ? "Album" : "Alben")}"
+            + (rejected > 0 ? $" · {Formats.Count(rejected)} abgelehnt" : "")
+            + (discarded > 0 ? $" · {Formats.Count(discarded)} verworfen" : "")
+            + (skipped > 0 ? $" · {Formats.Count(skipped)} übersprungen" : "");
+        _summary.Text = $"{first}\n{second}";
+        var cleans = _plan.InPlace && _plan.Duplicates.Any(item => item.IsDuplicate);
+        _import.IsEnabled = (imports > 0 || discarded > 0 || cleans) && LibraryService.CanWrite;
+    }
+
+    /// <summary>The name of an album of the review: its title, else its date, else "Neues Album".</summary>
+    private static string HeadingOf(ImportGroup group) =>
+        group.Title.Length > 0 ? group.Title : group.Date is { } date ? date.ToString("d. MMMM yyyy", Formats.German) : NewAlbum;
+
+    /// <summary>An album in a menu: its name with its date, so two of one town tell apart.</summary>
+    private static string MenuLabelOf(ImportGroup group) =>
+        group.Title.Length > 0 && group.Date is { } date ? $"{group.Title} · {date.ToString("dd.MM.yyyy", Formats.German)}" : HeadingOf(group);
+
+    private ImportGroup? GroupOf(string key) => _groups.FirstOrDefault(group => group.Key == key);
+
+    private GroupCard BuildCard(ImportGroup group)
+    {
+        var key = group.Key;
+        var tiles = new Dictionary<string, Action>(StringComparer.Ordinal);
+        var name = HeadingOf(group);
+        var heading = new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = MatTokens.Type.FsMd, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        var date = new CalendarDatePicker { Width = 170, SelectedDate = group.Date?.ToDateTime(TimeOnly.MinValue), Watermark = "Ohne Datum" };
+        var title = new TextBox { Text = group.Title, Watermark = "Titel", MinWidth = 260 };
+        var album = new ComboBox { MinWidth = 280, MaxDropDownHeight = 360 };
+        var action = new ComboBox { MinWidth = 220, ItemsSource = ActionNames, SelectedIndex = (int)group.Fate };
+        var menu = new Button { Content = new MatIcon { Icon = "more-horizontal", Size = 16 }, Padding = new Thickness(8, 6), VerticalAlignment = VerticalAlignment.Center };
+        var target = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm };
+        var placeText = new TextBlock { FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
+        var place = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 6,
+            Children = { new MatIcon { Icon = "globe", Size = 14, VerticalAlignment = VerticalAlignment.Center }, placeText },
+        };
+        target.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+        place.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
+        AutomationProperties.SetName(date, $"Datum von {name}");
+        AutomationProperties.SetName(title, $"Titel von {name}");
+        AutomationProperties.SetName(album, $"Album von {name}");
+        AutomationProperties.SetName(action, $"Aktion für {name}");
+        AutomationProperties.SetName(menu, $"Weitere Aktionen für {name}");
+        ToolTip.SetTip(menu, "Weitere Aktionen");
+        ToolTip.SetTip(action, "Abgelehnte Fotos kommen ins Album, nicht in die Erinnerungen.");
+
+        // "Album": a new album, or one of the library – the ones of the dates nearest first
+        var choices = new List<object> { NewAlbum };
+        choices.AddRange(ImportService.AlbumChoices(group.Date ?? (group.Items.Count > 0 ? DateOnly.FromDateTime(group.Items[0].TakenDate) : null)).Select(record => record.Path));
+        if (group.ExistingAlbumPath.Length > 0 && !choices.Contains(group.ExistingAlbumPath))
+        {
+            choices.Insert(1, group.ExistingAlbumPath);
+        }
+
+        album.ItemsSource = choices;
+        album.SelectedItem = group.ExistingAlbumPath.Length > 0 ? group.ExistingAlbumPath : NewAlbum;
+        album.ItemTemplate = new FuncDataTemplate<object>((choice, _) => new TextBlock
+        {
+            Text = choice is string path && path != NewAlbum ? LibraryLayout.NameOf(path) : NewAlbum,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            [ToolTip.TipProperty] = choice as string,
+        }, supportsRecycling: false);
+
+        var strip = Strip(group.Items, _loads, tiles, selectable: true);
+
+        void Update()
+        {
+            if (GroupOf(key) is not { Items.Count: > 0 } current)
+            {
+                return;
+            }
+
+            heading.Text = HeadingOf(current);
+            var first = current.Items.Min(item => item.TakenDate);
+            var last = current.Items.Max(item => item.TakenDate);
+            var span = first.Date == last.Date ? first.ToString("d. MMMM yyyy", Formats.German) : $"{first:dd.MM.yyyy} – {last:dd.MM.yyyy}";
+            var duplicates = current.Items.Count(item => item.IsDuplicate);
+            string where;
+            if (current.Fate == ImportFate.Skip)
+            {
+                where = "wird übersprungen";
+            }
+            else if (current.Fate == ImportFate.Discard)
+            {
+                where = "wird verworfen";
+            }
+            else if (current.ExistingAlbumPath.Length > 0)
+            {
+                where = $"→ {current.ExistingAlbumPath}";
+            }
+            else if (LibraryService.Current is { } library && AlbumNames.Compose(current.Date, current.Title, library.AlbumDateFormat).Length > 0)
+            {
+                var path = AlbumService.PlannedPath(null, current.Date, current.Title, Into);
+                where = AlbumService.Find(path) is null ? $"→ {path} (neu)" : $"→ {path} (vorhanden)";
+            }
+            else
+            {
+                where = "Name oder Datum fehlt";
+            }
+
+            target.Text = $"{Formats.Files(current.Items.Count)} · {span}{(duplicates > 0 ? $" · {Formats.Count(duplicates)} schon vorhanden" : "")} · {where}";
+            var open = current.Fate is not (ImportFate.Skip or ImportFate.Discard);
+            date.IsEnabled = title.IsEnabled = open && current.ExistingAlbumPath.Length == 0;
+            album.IsEnabled = open;
+            var places = current.Places;
+            placeText.Text = places.Count == 0 ? "Kein Ort"
+                : string.Join(", ", places.Take(3)) + (places.Count > 3 ? $" und {places.Count - 3} weitere" : "")
+                  + (current.LocatedCount < current.Items.Count ? $" · {current.LocatedCount} von {current.Items.Count} mit Ort" : "");
+            foreach (var refresh in tiles.Values)
+            {
+                refresh();
+            }
+        }
+
+        void Change(Func<ImportGroup, ImportGroup> change)
+        {
+            var index = _groups.FindIndex(candidate => candidate.Key == key);
+            if (index >= 0)
+            {
+                _groups[index] = change(_groups[index]);
+                Update();
+                ShowSummary();
+            }
+        }
+
+        date.SelectedDateChanged += (_, _) => Change(current => current with { Date = date.SelectedDate is { } value ? DateOnly.FromDateTime(value) : null, TitleEdited = true });
+        title.TextChanged += (_, _) => Change(current => current with { Title = (title.Text ?? "").Trim(), TitleEdited = true });
+        action.SelectionChanged += (_, _) => Change(current => current with { Fate = (ImportFate)Math.Max(0, action.SelectedIndex) });
+        album.SelectionChanged += (_, _) =>
+        {
+            var chosen = album.SelectedItem as string is { } path && path != NewAlbum ? path : "";
+            Change(current => current with { ExistingAlbumPath = chosen });
+            if (chosen.Length > 0 && AlbumService.Find(chosen) is { } record)
+            {
+                // the name shows the album it goes into (and stays when "Neues Album" is chosen again)
+                date.SelectedDate = record.Date?.ToDateTime(TimeOnly.MinValue);
+                title.Text = record.Title;
+            }
+        };
+        menu.Click += (_, _) => ShowGroupMenu(key, menu);
+
+        // the head: the name, why these files are one album, the menu; the places; the thumbnails; the fields
+        var (icon, reason) = group.Reason switch
+        {
+            ImportReason.Folder => ("folder", $"Ordner: {LibraryLayout.NameOf(group.Key["folder:".Length..])}"),
+            ImportReason.Place => ("globe", "Zeit und Ort"),
+            ImportReason.Screenshots => ("monitor", ""),
+            ImportReason.NoDate => ("calendar", ""),
+            _ => ("clock", "Zeit"),
+        };
+        var headline = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = 10,
+            Children = { new MatIcon { Icon = icon, Size = 16, VerticalAlignment = VerticalAlignment.Center }, heading },
+        };
+        if (reason.Length > 0)
+        {
+            headline.Children.Add(new StatePill(reason, icon, Tone.Muted));
+        }
+
+        var head = new DockPanel { Children = { Ui.Docked(menu, Dock.Right), headline } };
+        var fields = new StackPanel
+        {
+            Spacing = 10,
+            Children =
+            {
+                head,
+                place,
+                strip,
+                new WrapPanel { Children = { Labeled("Datum", date), Labeled("Titel", title), Labeled("Album", album), Labeled("Aktion", action) } },
+                target,
+            },
+        };
+        var view = new Border { Padding = new Thickness(16, 12), Child = fields }.Themed("MatCard");
+        AcceptFiles(view, key);
+        var card = new GroupCard(key, view, new ImportCardFields(key, heading, date, title, album, action, strip, menu), Update, tiles);
+        Update();
+        return card;
+    }
+
+    /// <summary>A card takes photos dragged onto it (from another album of the review): they move into its album.</summary>
+    private void AcceptFiles(Border view, string key)
+    {
+        DragDrop.SetAllowDrop(view, true);
+        view.AddHandler(DragDrop.DragOverEvent, (_, e) =>
+        {
+            e.DragEffects = e.DataTransfer.Contains(ImportFilesFormat) ? DragDropEffects.Move : DragDropEffects.None;
+            e.Handled = true;
+        });
+        view.AddHandler(DragDrop.DragEnterEvent, (_, e) =>
+        {
+            if (e.DataTransfer.Contains(ImportFilesFormat))
+            {
+                view.Use(Border.BorderBrushProperty, "Mat.Accent");
+            }
+        });
+        view.AddHandler(DragDrop.DragLeaveEvent, (_, _) => view.ClearValue(Border.BorderBrushProperty));
+        view.AddHandler(DragDrop.DropEvent, (_, e) =>
+        {
+            view.ClearValue(Border.BorderBrushProperty);
+            if (e.DataTransfer.TryGetValue(ImportFilesFormat) is { } text)
+            {
+                e.Handled = true;
+                DropFiles(key, text.Split('\n', StringSplitOptions.RemoveEmptyEntries));
+            }
+        });
+    }
+
+    /// <summary>Photos dropped on an album's card: they move into it (the ones in it already stay where they are).</summary>
+    internal void DropFiles(string groupKey, IReadOnlyCollection<string> keys)
+    {
+        if (GroupOf(groupKey) is { } group && keys.Any(key => !group.Items.Any(item => item.SourcePath == key)))
+        {
+            MoveTo(keys, groupKey);
+        }
+    }
+
+    /// <summary>The menu of an album: "Zusammenführen mit" another album, "Überspringen" (or "Importieren" again).</summary>
+    private void ShowGroupMenu(string key, Control anchor)
+    {
+        if (GroupOf(key) is not { } group)
+        {
+            return;
+        }
+
+        var flyout = new MenuFlyout();
+        var merge = new MenuItem { Header = "Zusammenführen mit", Icon = new MatIcon { Icon = "merge-cells", Size = 16 } };
+        foreach (var other in _groups.Where(other => other.Key != key))
+        {
+            var into = other.Key;
+            merge.Items.Add(Choice(MenuLabelOf(other), "folder", () => MergeInto(key, into)));
+        }
+
+        merge.IsEnabled = merge.Items.Count > 0;
+        flyout.Items.Add(merge);
+        var skipped = group.Fate == ImportFate.Skip;
+        flyout.Items.Add(Choice(skipped ? "Importieren" : "Überspringen", skipped ? "check" : "minus", () => SetGroupFate(key, skipped ? ImportFate.Import : ImportFate.Skip)));
+        flyout.ShowAt(anchor);
+    }
+
+    /// <summary>"Verschieben nach": the other albums of the review by their names, then "Neues Album".</summary>
+    private List<Control> MoveEntries(IReadOnlyList<string> keys)
+    {
+        var wanted = keys.ToHashSet(StringComparer.Ordinal);
+        var from = _groups.Where(group => group.Items.Any(item => wanted.Contains(item.SourcePath))).Select(group => group.Key).ToList();
+        var entries = new List<Control>();
+        foreach (var group in _groups.Where(group => !(from.Count == 1 && from[0] == group.Key)))
+        {
+            var into = group.Key;
+            entries.Add(Choice(MenuLabelOf(group), "folder", () => MoveTo(keys, into)));
+        }
+
+        if (entries.Count > 0)
+        {
+            entries.Add(new Separator());
+        }
+
+        entries.Add(Choice(NewAlbum, "plus", () => NewAlbumFrom(keys)));
+        return entries;
+    }
+
+    /// <summary>The menu of a photo (of the chosen ones when it is one of them).</summary>
+    private List<Control> TileMenu(string key)
+    {
+        IReadOnlyList<string> keys = _selected.Contains(key) && _selected.Count > 1 ? OrderedSelection() : [key];
+        var move = new MenuItem { Header = "Verschieben nach", Icon = new MatIcon { Icon = "arrow-right", Size = 16 } };
+        foreach (var entry in MoveEntries(keys))
+        {
+            move.Items.Add(entry);
+        }
+
+        return
+        [
+            Choice("Importieren", "check", () => SetFates(keys, ImportFate.Import, dismissed: true)),
+            Choice("Ablehnen", "x-circle", () => SetFates(keys, ImportFate.Reject)),
+            Choice("Verwerfen", "trash", () => SetFates(keys, ImportFate.Discard)),
+            Choice("Überspringen", "minus", () => SetFates(keys, ImportFate.Skip)),
+            new Separator(),
+            move,
+            new Separator(),
+            Choice("Wie das Album", "undo", () => AsTheAlbum(keys)),
+        ];
+    }
+
+    private static MenuItem Choice(string header, string icon, Action act)
+    {
+        var entry = new MenuItem { Header = header, Icon = new MatIcon { Icon = icon, Size = 16 } };
+        entry.Click += (_, _) => act();
+        return entry;
+    }
+
+    /// <summary>The thumbnails of files: the first <see cref="StripShown"/>, the rest behind "+n".</summary>
+    private WrapPanel Strip(IReadOnlyList<ImportItem> items, List<Task>? loads, Dictionary<string, Action>? tiles, bool selectable = false)
+    {
+        var strip = new WrapPanel();
+        for (var index = 0; index < items.Count; index++)
+        {
+            var tile = Tile(items[index], loads, index < StripShown, tiles, selectable);
+            tile.IsVisible = index < StripShown;
+            strip.Children.Add(tile);
+        }
+
+        if (items.Count > StripShown)
+        {
+            var more = new Button { Content = $"+{items.Count - StripShown}", Width = 72, Height = 72, Margin = new Thickness(0, 0, 6, 6), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(more, $"Alle {items.Count} Dateien zeigen");
+            ToolTip.SetTip(more, $"Alle {items.Count} Dateien zeigen");
+            more.Click += (_, _) =>
+            {
+                strip.Children.Remove(more);
+                foreach (var child in strip.Children.Where(child => !child.IsVisible).ToList())
+                {
+                    child.IsVisible = true;
+                    if (child.Tag is Func<Task> load)
+                    {
+                        _ = load();
+                    }
+                }
+            };
+            strip.Children.Add(more);
+        }
+
+        return strip;
+    }
+
+    /// <summary>
+    /// One file of the review: its thumbnail (a video or a file Skia cannot read: an icon), what becomes of it (rejected, discarded, skipped), whether it is
+    /// chosen; the name, date, camera and place on the tooltip. With <paramref name="tiles"/> it has the menu of a photo; <paramref name="selectable"/> (the
+    /// tiles of an album): a click chooses it, a drag takes it (or the chosen ones) to another album.
+    /// </summary>
+    private Control Tile(ImportItem item, List<Task>? loads, bool loadNow, Dictionary<string, Action>? tiles, bool selectable)
+    {
+        var key = item.SourcePath;
+        var image = new Image { Stretch = Stretch.UniformToFill };
+        var mark = new MatIcon { Size = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+        var skipMark = new MatIcon { Icon = "minus", Size = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = false }
+            .Use(MatIcon.ForegroundProperty, "Mat.Text");
+        var veil = new Border { IsVisible = false };
+        var ring = new Border { BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(6), IsVisible = false }.Use(Border.BorderBrushProperty, "Mat.Accent");
+        var holder = new Border
+        {
+            Width = 72,
+            Height = 72,
+            Margin = new Thickness(0, 0, 6, 6),
+            CornerRadius = new CornerRadius(6),
+            ClipToBounds = true,
+            Child = new Panel
+            {
+                Children =
+                {
+                    new MatIcon { Icon = item.Kind == MediaKind.Video ? "play" : "image", Size = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
+                    image,
+                    veil,
+                    mark,
+                    skipMark,
+                    ring,
+                },
+            },
+        };
+        holder.Use(Border.BackgroundProperty, "Mat.Surface2");
+        var tip = string.Join(" · ", new[] { item.FileName, item.TakenDate.ToString("g", Formats.German), item.SourceFolder, item.CameraModel, item.Place ?? item.Country, item.RuleReason }
+            .Where(part => !string.IsNullOrEmpty(part)));
+        ToolTip.SetTip(holder, tip);
+        AutomationProperties.SetName(holder, item.FileName);
+        if (tiles is not null)
+        {
+            void Refresh()
+            {
+                var group = _groups.FirstOrDefault(candidate => candidate.Items.Any(file => file.SourcePath == key));
+                var current = group?.Items.First(file => file.SourcePath == key) ?? item;
+                var shown = group?.FateOf(current) ?? current.Fate ?? ImportFate.Import;
+                image.Opacity = shown == ImportFate.Skip ? 0.3 : 1;
+                skipMark.IsVisible = shown == ImportFate.Skip;
+                mark.Icon = shown switch { ImportFate.Reject => "x", ImportFate.Discard => "trash", _ => null };
+                mark.IsVisible = mark.Icon is not null;
+                veil.IsVisible = mark.IsVisible;
+                veil.Background = new SolidColorBrush(shown == ImportFate.Discard ? Color.FromArgb(130, 170, 25, 40) : Color.FromArgb(110, 0, 0, 0));
+                ring.IsVisible = selectable && _selected.Contains(key);
+                AutomationProperties.SetHelpText(holder, shown switch
+                {
+                    ImportFate.Reject => "wird abgelehnt",
+                    ImportFate.Discard => "wird verworfen",
+                    ImportFate.Skip => "wird übersprungen",
+                    _ => "",
+                });
+            }
+
+            var menu = new ContextMenu();
+            menu.Opening += (_, _) =>
+            {
+                menu.Items.Clear();
+                foreach (var entry in TileMenu(key))
+                {
+                    entry.IsEnabled = entry.IsEnabled && LibraryService.CanWrite;
+                    menu.Items.Add(entry);
+                }
+            };
+            holder.ContextMenu = menu;
+            tiles[key] = Refresh;
+            Refresh();
+        }
+
+        if (selectable)
+        {
+            holder.PointerPressed += (_, e) =>
+            {
+                if (!e.GetCurrentPoint(holder).Properties.IsLeftButtonPressed)
+                {
+                    return;
+                }
+
+                // a click on a chosen photo keeps the choice for a drag; let go without one, it chooses only this photo
+                var narrow = _selected.Contains(key) && (e.KeyModifiers & (KeyModifiers.Shift | CommandModifier)) == 0;
+                if (!narrow)
+                {
+                    Select(key, e.KeyModifiers);
+                }
+
+                _press = (e.GetPosition(this), key, narrow);
+                e.Handled = true;
+            };
+            holder.PointerReleased += (_, _) =>
+            {
+                if (_press is { Narrow: true } press && press.Key == key)
+                {
+                    Select(key, KeyModifiers.None);
+                }
+
+                _press = null;
+            };
+            holder.PointerMoved += async (_, e) =>
+            {
+                if (_press is not { } press || press.Key != key || !LibraryService.CanWrite)
+                {
+                    return;
+                }
+
+                var position = e.GetPosition(this);
+                if (Math.Abs(position.X - press.Start.X) < 8 && Math.Abs(position.Y - press.Start.Y) < 8)
+                {
+                    return;
+                }
+
+                _press = null;
+                var keys = _selected.Contains(key) ? OrderedSelection() : [key];
+                var data = new DataTransfer();
+                data.Add(DataTransferItem.Create(ImportFilesFormat, string.Join('\n', keys)));
+                await DragDrop.DoDragDropAsync(e, data, DragDropEffects.Move);
+            };
+        }
+
+        var token = _pictures?.Token ?? CancellationToken.None;
+        async Task LoadAsync()
+        {
+            try
+            {
+                var jpeg = await ImportService.ThumbnailAsync(item, token);
+                if (jpeg is not null && !token.IsCancellationRequested && await Task.Run(() => PhotoImages.Decode(jpeg), token) is { } bitmap)
+                {
+                    image.Source = bitmap;
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                // the review was left
+            }
+        }
+
+        holder.Tag = (Func<Task>)LoadAsync;
+        if (loadNow)
+        {
+            var load = LoadAsync();
+            loads?.Add(load);
+        }
+
+        return holder;
+    }
+
+    /// <summary>
+    /// "Aussortieren" (MatPhoto's docs/INBOX-RULES.md), folded below the albums: the files an import rule names, by reason, with what the rule does; "Alle
+    /// ablehnen", "Alle behalten", "Alle verwerfen". Built again when a file is taken out or put back.
+    /// </summary>
+    private void ShowCleanup()
+    {
+        _cleanupTiles.Clear();
+        var files = _groups.SelectMany(group => group.Items).Where(item => item.IsCleanup).ToList();
+        if (files.Count == 0)
+        {
+            _cleanupHost.Content = null;
+            _cleanupHost.IsVisible = false;
+            return;
+        }
+
+        var wasOpen = Cleanup?.IsExpanded == true;
+        var body = new StackPanel { Spacing = 10 };
+        foreach (var reason in files.GroupBy(item => (item.RuleReason, item.RuleAction)))
+        {
+            var (then, icon) = reason.Key.RuleAction switch
+            {
+                InboxRuleAction.Reject => ("ablehnen", "x"),
+                InboxRuleAction.Discard => ("verwerfen", "trash"),
+                _ => ("vorgeschlagen", "filter"),
+            };
+            body.Children.Add(new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 8,
+                Children =
+                {
+                    new TextBlock { Text = reason.Key.RuleReason, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center },
+                    new StatePill(then, icon, Tone.Muted),
+                    new TextBlock { Text = Formats.Files(reason.Count()), FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center }.Themed("MatText.Muted"),
+                },
+            });
+            body.Children.Add(Strip([.. reason], _loads, _cleanupTiles));
+        }
+
+        var discardAll = Ui.Button("trash", "Alle verwerfen", "MatButton.Danger");
+        var rejectAll = Ui.Button("x-circle", "Alle ablehnen");
+        var keepAll = Ui.Button("check", "Alle behalten");
+        discardAll.Click += (_, _) => SetCleanupFates(ImportFate.Discard, keep: false);
+        rejectAll.Click += (_, _) => SetCleanupFates(ImportFate.Reject, keep: false);
+        keepAll.Click += (_, _) => SetCleanupFates(null, keep: true);
+        var actions = new WrapPanel { Children = { rejectAll, keepAll, discardAll } };
+        foreach (var button in actions.Children)
+        {
+            button.Margin = new Thickness(0, 0, 8, 0);
+        }
+
+        if (Ui.MainOf(this) is not null && LibraryService.Current is { } library)
+        {
+            var rules = Ui.Button("sliders", "Importregeln …", "MatButton.Link");
+            rules.Click += (_, _) => Ui.MainOf(this)?.ShowLibraryForm(library.Id);
+            actions.Children.Add(rules);
+        }
+
+        body.Children.Add(actions);
+        var expander = new Expander
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            IsExpanded = wasOpen,
+            Header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "filter", Size = 16 }, new TextBlock { Text = $"Aussortieren · {Formats.Files(files.Count)}", FontWeight = FontWeight.SemiBold } } },
+            Content = body,
+        };
+        AutomationProperties.SetName(expander, "Aussortieren");
+        _cleanupHost.Content = expander;
+        _cleanupHost.IsVisible = true;
+    }
+
+    /// <summary>Files left out of the albums (the library has them, they cannot be read), folded: each with why.</summary>
+    private Control ItemList(string icon, string title, IReadOnlyList<ImportItem> items, Func<ImportItem, string> why, string? hint)
+    {
+        var rows = new StackPanel { Spacing = 6 };
+        foreach (var item in items.Take(200))
+        {
+            rows.Children.Add(new TextBlock { Text = $"{item.FileName} – {why(item)}", FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis }.Themed("MatText.Muted"));
+        }
+
+        if (items.Count > 200)
+        {
+            rows.Children.Add(new TextBlock { Text = $"… und {items.Count - 200} weitere", FontSize = MatTokens.Type.FsSm }.Themed("MatText.Faint"));
+        }
+
+        var body = new StackPanel { Spacing = 10 };
+        if (hint is not null)
+        {
+            body.Children.Add(new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm }.Themed("MatText.Muted"));
+        }
+
+        body.Children.Add(Strip(items, _loads, null));
+        body.Children.Add(rows);
+        var expander = new Expander
+        {
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = icon, Size = 16 }, new TextBlock { Text = title, FontWeight = FontWeight.SemiBold } } },
+            Content = body,
+        };
+        AutomationProperties.SetName(expander, title);
+        return expander;
+    }
+
+    /// <summary>The card of an album of the review: its view, its fields, how it shows the album now, and its tiles' refreshers (by source path).</summary>
+    private sealed class GroupCard(string key, Border view, ImportCardFields fields, Action update, Dictionary<string, Action> tiles)
+    {
+        public string Key { get; } = key;
+
+        public Border View { get; } = view;
+
+        public ImportCardFields Fields { get; } = fields;
+
+        public Action Update { get; } = update;
+
+        public Dictionary<string, Action> Tiles { get; } = tiles;
+    }
+}

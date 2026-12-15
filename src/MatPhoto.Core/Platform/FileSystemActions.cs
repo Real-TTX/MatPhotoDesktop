@@ -86,6 +86,52 @@ internal static class FileSystemActions
         return false;
     }
 
+    /// <summary>
+    /// Moves the path into the system's trash only where there surely is one – Windows: a local fixed drive (a share and a memory card have none, a delete there
+    /// is for good); macOS: Finder's trash. False leaves it as it is, never deleted for good.
+    /// </summary>
+    public static bool TryTrash(string path)
+    {
+        if (ForTests is { } test)
+        {
+            test("trash", path);
+            DeleteForGood(path);
+            return true;
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            if (!HasRecycleBin(path))
+            {
+                return false;
+            }
+
+            DeleteWindows(path, toRecycleBin: true);
+            return !File.Exists(path) && !Directory.Exists(path);
+        }
+
+        return OperatingSystem.IsMacOS() && MacTrash.MoveToTrash(path);
+    }
+
+    /// <summary>A path on a local fixed drive of Windows: its recycle bin takes it.</summary>
+    private static bool HasRecycleBin(string path)
+    {
+        var full = Path.GetFullPath(path);
+        if (full.StartsWith(@"\\", StringComparison.Ordinal) || Path.GetPathRoot(full) is not { Length: > 0 } drive)
+        {
+            return false;
+        }
+
+        try
+        {
+            return new DriveInfo(drive).DriveType == DriveType.Fixed;
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
     private static void DeleteForGood(string path)
     {
         if (Directory.Exists(path))

@@ -11,7 +11,8 @@ namespace MatPhoto.Core.Files;
 /// .thixphoto/cache/&lt;xx&gt;/&lt;key&gt;.jpg     thumbnails and previews, shared by every computer
 /// .thixphoto/trash/&lt;date&gt;/…           deleted photos (with their sidecars), until the trash is emptied
 /// </code>
-/// The marks and the development of each photo live beside it in its XMP sidecar (<c>IMG_0001.JPG.xmp</c>).
+/// The marks and the development of each photo live beside it in its XMP sidecar (<c>IMG_0001.JPG.xmp</c>). <c>Imports/</c> at the top is the import folder
+/// (<see cref="ImportsFolder"/>): what waits there to be sorted is no part of the library.
 /// </summary>
 public static class LibraryLayout
 {
@@ -98,6 +99,28 @@ public static class LibraryLayout
     /// <summary>Whether <paramref name="path"/> is <paramref name="folder"/> or lies inside it (without case, as the index compares; the top holds nothing this way).</summary>
     public static bool IsSameOrInside(string path, string folder) =>
         path.Equals(folder, StringComparison.OrdinalIgnoreCase) || path.StartsWith(folder + "/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The import folder at the top of the library (MatPhoto's <c>Storage.ImportPath</c>, the NAS backup of the iPhone writes <c>Imports/Backup &lt;device&gt;/…</c>):
+    /// what waits there to be sorted is no part of the library – never scanned, never an album, never a place albums or photos go to.
+    /// </summary>
+    public const string ImportsFolder = "Imports";
+
+    /// <summary>Whether a path of the library is the import folder or lies in it (without case: SMB and Windows ignore it).</summary>
+    public static bool IsImportsPath(string libraryPath) =>
+        libraryPath.Equals(ImportsFolder, StringComparison.OrdinalIgnoreCase) || libraryPath.StartsWith(ImportsFolder + "/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether a folder or file on this computer is <paramref name="folder"/> or lies inside it – by whole names (<c>D:\Fotos Handy</c> is not in <c>D:\Fotos</c>),
+    /// without case.
+    /// </summary>
+    public static bool IsSameOrInsideLocal(string path, string folder)
+    {
+        var inner = Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
+        var outer = Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
+        return inner.Equals(outer, StringComparison.OrdinalIgnoreCase)
+            || inner.StartsWith(outer.EndsWith(Path.DirectorySeparatorChar) ? outer : outer + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>
     /// A year folder: a folder at the top of the library whose name is a year (<c>2024</c>), where the albums of that year lie – in every library. No album gets
