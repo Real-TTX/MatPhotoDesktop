@@ -55,6 +55,8 @@ public partial class SettingsPage : UserControl
         });
         TrayRow.Description = TrayBehavior.Description;
         TraySwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { MinimizeToTray = TraySwitch.IsChecked == true }));
+        LanguageRow.LanguageChanged += (_, language) => Apply(() => SettingsService.Update(settings => settings with { Language = language }));
+        LanguageRow.RestartRequested += (_, _) => App.Instance.Restart();
         ThemeChoice.SelectionChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { Theme = (ThemeChoice)Math.Max(0, ThemeChoice.SelectedIndex) }));
         ScanOnStartSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { ScanOnStart = ScanOnStartSwitch.IsChecked == true }));
         WatchIntervalBox.ValueChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { WatchIntervalSeconds = Whole(WatchIntervalBox) }));
@@ -225,6 +227,7 @@ public partial class SettingsPage : UserControl
             TraySwitch.IsChecked = settings.MinimizeToTray;
             TraySwitch.IsEnabled = !locked;
             ThemeChoice.SelectedIndex = (int)settings.Theme;
+            LanguageRow.Show(settings.Language);
             ScanOnStartSwitch.IsChecked = settings.ScanOnStart;
             WatchIntervalBox.Value = settings.WatchIntervalSeconds;
             ShareThumbnailsSwitch.IsChecked = settings.ShareThumbnails;
@@ -236,7 +239,7 @@ public partial class SettingsPage : UserControl
             AutoInstallSwitch.IsChecked = settings.InstallUpdatesAutomatically;
             foreach (var control in new Control[]
                      {
-                         ThemeChoice, ScanOnStartSwitch, WatchIntervalBox, ShareThumbnailsSwitch, ImportModeChoice, SkipDuplicatesSwitch, ResetButton,
+                         ThemeChoice, LanguageRow, ScanOnStartSwitch, WatchIntervalBox, ShareThumbnailsSwitch, ImportModeChoice, SkipDuplicatesSwitch, ResetButton,
                      })
             {
                 control.IsEnabled = !locked;

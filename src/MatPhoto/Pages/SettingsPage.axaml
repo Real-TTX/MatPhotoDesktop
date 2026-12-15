@@ -25,6 +25,7 @@
                   <ComboBoxItem Content="Dunkel" />
                 </ComboBox>
               </mat:MatSettingRow>
+              <mat:MatLanguageRow x:Name="LanguageRow" />
               <mat:MatSettingRow Title="Bei der Anmeldung starten" Description="MatPhoto startet mit seinem Fenster und hält die Bibliothek auf dem neuesten Stand (neue Fotos, Änderungen anderer Computer) – bei „Anwendung ins Tray minimieren“ unsichtbar im Infobereich / in der Menüleiste.">
                 <ToggleSwitch x:Name="AutostartSwitch" OnContent="" OffContent="" AutomationProperties.Name="Bei der Anmeldung starten" />
               </mat:MatSettingRow>
