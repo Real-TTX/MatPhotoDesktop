@@ -51,11 +51,13 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - **Importieren** von Speicherkarte oder Ordner wie in MatPhoto: MatPhoto schlägt die Alben vor – Fotos, die zeitlich und
   örtlich nah sind, zusammen, benannt nach dem Ort (offline, Orte von GeoNames), ein benannter Ordner als ein Album, Bildschirmfotos
   je Monat – mit Vorschaubildern; jede Gruppe in ein neues oder ein vorhandenes Album, neue Alben auch in einem anderen Album. Alben
-  und Fotos überspringen, Fotos verschieben (Menü, Ziehen, mehrere auf einmal), Alben zusammenführen, ein neues Album aus der Auswahl.
+  und Fotos überspringen, Fotos verschieben (Menü, Ziehen, mehrere auf einmal), Alben zusammenführen, ein neues Album aus der Auswahl,
+  ein Foto groß ansehen (Doppelklick, ← →).
   Was die Bibliothek schon hat, erkennt es am Inhalt, auch unter anderem Namen. Kopiert oder verschiebt (die Karte wird leer) mit
   XMP-Dateien und Dateizeit; die letzten Importe stehen auf der Seite.
 - **Wartet auf dich:** der Importordner `Imports` der Bibliothek (etwa die NAS-Sicherung des iPhones) – Einsortieren verschiebt die
-  Dateien innerhalb der Bibliothek in Alben; Übersprungenes wartet weiter.
+  Dateien innerhalb der Bibliothek in Alben; Übersprungenes wartet weiter. In einer MatPhoto-Bibliothek sortiert MatPhoto selbst ein:
+  dieselbe Prüfung hier, offene Prüfungen mit „Weiter prüfen“, „Für später speichern“ und „Import abbrechen“.
 - **Exportieren** als JPEG, PNG oder WebP mit Größe, Qualität, Dateinamen aus Platzhaltern und Wasserzeichen – Datum, Kamera und Ort
   gehen mit.
 - **Alben** (anlegen, umbenennen, löschen), **Sammlungen** (von Hand oder intelligent nach Regeln), **Papierkorb** der Bibliothek.
@@ -99,8 +101,8 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 | ![Bibliothek](docs/images/main-library-connection-light.png) | ![Dunkel](docs/images/main-photos-dark.png) |
 | **Importieren: Alben nach Zeit und Ort** | **Wartet auf dich** |
 | ![Import prüfen](docs/images/main-import-review-light.png) | ![Importieren](docs/images/main-import-light.png) |
-| **Einsortieren: Fotos auswählen und verschieben** | |
-| ![Einsortieren](docs/images/main-import-sort-light.png) | |
+| **Einsortieren: Fotos auswählen und verschieben** | **Ein Foto der Prüfung groß** |
+| ![Einsortieren](docs/images/main-import-sort-light.png) | ![Foto groß](docs/images/main-import-viewer-light.png) |
 
 ## Installieren
 

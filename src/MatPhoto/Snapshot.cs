@@ -55,7 +55,7 @@ internal static class Snapshot
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-video", "main-albums", "main-album-form", "main-explore", "main-people", "main-person", "main-collections", "main-collection-form",
-        "main-import", "main-import-review", "main-import-sort", "main-import-cleanup", "main-libraries", "main-library-form", "main-library-connection", "main-library-import", "main-presets", "main-presets-export", "main-preset-form",
+        "main-import", "main-import-review", "main-import-sort", "main-import-viewer", "main-import-cleanup", "main-libraries", "main-library-form", "main-library-connection", "main-library-import", "main-presets", "main-presets-export", "main-preset-form",
         "main-export-preset-form", "main-trash", "main-rejected",
         .. SettingsTabs.Select(tab => $"main-settings-{tab}"),
         "main-about", "main-folded", "toast",
@@ -520,6 +520,14 @@ internal static class Snapshot
         window.ImportPage.Select(sorted[2], Avalonia.Input.KeyModifiers.Control);
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-import-sort-{theme}.png", report);
+
+        // the viewer of the review: a photo large with its album and the actions
+        window.ImportPage.ClearSelection();
+        window.ImportPage.OpenViewer(sorted[1]);
+        Wait(window.ImportPage.ViewerLoaded);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-import-viewer-{theme}.png", report);
+        window.ImportPage.CloseViewer();
         window.ImportPage.ShowSources();
 
         // the import rules: "Aussortieren" of a phone's folder – its screenshot suggested, the receipts WhatsApp sent discarded by a rule – and a photo rejected
