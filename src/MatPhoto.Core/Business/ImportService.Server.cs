@@ -266,8 +266,9 @@ public static partial class ImportService
 
                 return jpeg;
             }
-            catch (Exception ex) when (ex is IOException or Platform.StorageException or HttpRequestException)
+            catch (Exception ex) when (ex is IOException or Platform.StorageException or HttpRequestException or ObjectDisposedException)
             {
+                // MatPhoto away, or the library closed meanwhile: the tile keeps its icon
                 return null;
             }
             finally

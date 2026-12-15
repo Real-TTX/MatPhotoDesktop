@@ -241,5 +241,164 @@ public sealed class InboxWindowTests : IDisposable
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task Wartet_auf_dich_of_a_matphoto_library_shows_matphotos_review_and_sends_every_edit_there()
+    {
+        var server = new FakeMatPhoto();
+        var taken = new DateTime(2025, 5, 3, 10, 0, 0);
+        server.AddWaiting("Backup Anna iPhone",
+        [
+            ("IMG_A1.JPG", taken, "Hamburg"), ("IMG_A2.JPG", taken.AddHours(1), "Hamburg"), ("IMG_A3.JPG", taken.AddHours(2), null),
+            ("IMG_B1.JPG", taken.AddDays(7), "Berlin"), ("IMG_B2.JPG", taken.AddDays(7).AddHours(1), "Berlin"),
+        ]);
+        Core.Sources.MatPhotoClient.HandlerFactory = () => server;
+        var library = LibraryService.Save(new LibraryInput
+        {
+            Name = "Familie",
+            Kind = LibraryKind.MatPhoto,
+            ServerUrl = "https://photo.example.com",
+            RemoteLibraryId = FakeMatPhoto.LibraryId,
+            AccountName = "anna@example.com",
+            Token = FakeMatPhoto.Token,
+        });
+        await LibraryService.OpenAsync(library.Id);
+        await LibraryService.ScanAsync();
+
+        var window = await TestData.WindowAsync();
+        window.ShowImport();
+        var page = window.ImportPage;
+        await page.WaitingLoaded;
+        await TestData.SettleAsync();
+        Assert.Equal(("Backup Anna iPhone", 5), (Assert.Single(page.Waiting).Name, page.Waiting[0].Count));
+        Button Find(string name) => page.GetVisualDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == name);
+
+        // "Einsortieren": MatPhoto analyses (asked until the review), its review is shown here – no "Dateien", "Für später speichern" and "Import abbrechen"
+        Find("Backup Anna iPhone einsortieren").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => page.Plan is not null, "MatPhoto's review");
+        await page.ServerDone;
+        await page.PicturesLoaded;
+        await TestData.SettleAsync();
+        var token = page.Plan!.Token!;
+        Assert.True(page.Plan.InPlace);
+        Assert.DoesNotContain(page.ModeBox, page.GetVisualDescendants());
+        Assert.True(Shows(page, "Für später speichern") && Shows(page, "Import abbrechen"));
+        Assert.Equal(["Wanderung im Harz", "Berlin"], page.Cards.Select(card => card.Heading.Text));
+        var (hike, trip) = (page.Cards[0].Key, page.Cards[1].Key);
+        string Key(string name) => page.Groups.SelectMany(group => group.Items).Single(item => item.FileName == name).SourcePath;
+
+        // the trip renamed here, then a photo moved: the name goes with the decision before the move; the move is MatPhoto's
+        page.Cards[1].Title.Text = "Ausflug";
+        await TestData.SettleAsync();
+        Assert.False(page.Groups[0].TitleEdited); // only the field changed is an edit
+        page.MoveTo([Key("IMG_B2.JPG")], hike);
+        await page.ServerDone;
+        await TestData.SettleAsync();
+        Assert.Equal("2025.05.10 Ausflug", server.Decisions[^1]["groups"]![1]!["name"]!.GetValue<string>());
+        Assert.Equal([4, 1], page.Groups.Select(group => group.Items.Count));
+        Assert.Equal("Ausflug", page.Cards[1].Heading.Text);
+
+        // a new album of two photos (Ctrl), right after the hike; merged back
+        page.Select(Key("IMG_A1.JPG"), KeyModifiers.None);
+        page.Select(Key("IMG_A2.JPG"), KeyModifiers.Control);
+        page.NewAlbumFrom([.. page.Selection]);
+        await page.ServerDone;
+        await TestData.SettleAsync();
+        Assert.Equal(3, page.Cards.Count);
+        Assert.Equal((hike, trip), (page.Cards[0].Key, page.Cards[2].Key));
+        page.MergeInto(page.Cards[1].Key, hike);
+        await page.ServerDone;
+        await TestData.SettleAsync();
+        Assert.Equal([hike, trip], page.Cards.Select(card => card.Key));
+
+        // the viewer: MatPhoto's preview of a photo (the review's "Importieren" away meanwhile), the next one, a photo skipped there
+        page.OpenViewer(Key("IMG_A3.JPG"));
+        await page.ViewerLoaded;
+        await TestData.SettleAsync();
+        Assert.True(page.ViewerShowsPicture);
+        Assert.False(Shows(page, "Für später speichern"));
+        Assert.Contains(server.Requests, request => request.EndsWith($"/items/{Key("IMG_A3.JPG")}/preview", StringComparison.Ordinal));
+        page.SetFates([Key("IMG_A3.JPG")], ImportFate.Skip);
+        page.StepViewer(1);
+        Assert.NotEqual(Key("IMG_A3.JPG"), page.ViewerKey);
+        page.CloseViewer();
+        await TestData.SettleAsync();
+        Assert.True(Shows(page, "Für später speichern"));
+
+        // the page left: the skip is saved in MatPhoto; back, the review is MatPhoto's again
+        var decided = server.Decisions.Count;
+        window.ShowPhotos(PhotoScope.All);
+        await TestData.UntilAsync(() => server.Decisions.Count == decided + 1, "the review saved");
+        Assert.Contains(server.Import(token).Groups.SelectMany(group => group.Items), item => item == ("IMG_A3.JPG", "skip"));
+        window.ShowImport();
+        await TestData.UntilAsync(() => page.Plan is not null, "the review again");
+        await page.ServerDone;
+        await TestData.SettleAsync();
+        Assert.Equal(token, page.Plan!.Token);
+        Assert.Equal("wird übersprungen", AutomationProperties.GetHelpText(page.Cards[0].Strip.Children.Single(tile => AutomationProperties.GetName(tile) == "IMG_A3.JPG")));
+
+        // "Importieren": MatPhoto imports, the result says what still waits; the photos come into the index
+        page.ImportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => Shows(page, "4 importiert · 1 wartet weiter"), "the result");
+        await TestData.UntilAsync(() => CatalogService.Count(PhotoScope.Everything) == 7, "4 photos more");
+        Assert.Equal(["IMG_A3.JPG"], server.WaitingFiles("Backup Anna iPhone"));
+
+        // what waits and "Zuletzt importiert" from MatPhoto
+        page.ShowSources();
+        await page.WaitingLoaded;
+        await TestData.SettleAsync();
+        Assert.Equal(1, Assert.Single(page.Waiting).Count);
+        Assert.True(Shows(page, "4 importiert · 1 nicht importiert"));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task An_older_matphoto_is_said_once_and_a_review_is_cancelled_with_its_files_waiting()
+    {
+        var server = new FakeMatPhoto { KnowsImportEdits = false };
+        server.AddWaiting("Backup Anna iPhone", [("IMG_A1.JPG", new DateTime(2025, 5, 3, 10, 0, 0), null), ("IMG_A2.JPG", new DateTime(2025, 5, 10, 10, 0, 0), null)]);
+        Core.Sources.MatPhotoClient.HandlerFactory = () => server;
+        var library = LibraryService.Save(new LibraryInput
+        {
+            Name = "Familie",
+            Kind = LibraryKind.MatPhoto,
+            ServerUrl = "https://photo.example.com",
+            RemoteLibraryId = FakeMatPhoto.LibraryId,
+            AccountName = "anna@example.com",
+            Token = FakeMatPhoto.Token,
+        });
+        await LibraryService.OpenAsync(library.Id);
+        await LibraryService.ScanAsync();
+        var window = await TestData.WindowAsync();
+        window.ShowImport();
+        var page = window.ImportPage;
+        await page.WaitingLoaded;
+        await page.SortAsync(Assert.Single(page.Waiting));
+        await page.PicturesLoaded;
+        await TestData.SettleAsync();
+
+        // no move, no skip of a file, no merge – said once
+        Assert.True(Shows(page, ImportService.ServerUpdateMessage));
+        Assert.False(page.Plan!.MovesFiles);
+        page.Select(page.Groups[0].Items[0].SourcePath, KeyModifiers.None);
+        await TestData.SettleAsync();
+        Assert.True(page.SelectionBar.IsVisible);
+        Assert.False(Shows(page, "Verschieben nach …") || Shows(page, "Neues Album aus Auswahl") || Shows(page, "Überspringen"));
+
+        // "Import abbrechen" asks; confirmed, MatPhoto cancels it and the files wait again
+        page.GetVisualDescendants().OfType<Button>().Single(button => Shows(button, "Import abbrechen")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await TestData.UntilAsync(() => Dialogs.ConfirmDialog.Current is not null, "the question");
+        Assert.Equal("Die Dateien bleiben unter „Wartet auf dich“.", Dialogs.ConfirmDialog.Current!.Message);
+        Dialogs.ConfirmDialog.Current.Answer(true);
+        await page.ServerDone;
+        await page.WaitingLoaded;
+        await TestData.SettleAsync();
+        Assert.Null(page.Plan);
+        Assert.Equal("cancelled", server.Import(server.TokenOf("Backup Anna iPhone")!).State);
+        Assert.Equal(2, Assert.Single(page.Waiting).Count);
+        window.IsExiting = true;
+        window.Close();
+    }
+
     private static bool Shows(Control page, string text) => page.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == text && block.IsEffectivelyVisible);
 }

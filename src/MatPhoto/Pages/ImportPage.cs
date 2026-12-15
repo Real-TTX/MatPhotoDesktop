@@ -19,9 +19,11 @@ namespace MatPhoto.Pages;
 
 /// <summary>
 /// The import in three steps, like MatPhoto's: choose what to import – "Wartet auf dich" (the folders of the library's import folder, an iPhone's backup on the
-/// NAS: sorted within the library), a memory card, a folder – with the imports of this computer below; check the albums suggested (photos close in time and
-/// place together, named after the town, a folder a person named as one album, screenshots per month) – skip, reject or discard albums and photos, move photos
-/// between albums (menu, drag, several at once), merge albums, make a new one from a selection (<see cref="ImportPage"/>'s review part); then copy or move them.
+/// NAS: sorted within the library; of a MatPhoto library MatPhoto's import, its open reviews "Weiter prüfen"), a memory card, a folder – with the imports of this
+/// computer (and MatPhoto's) below; check the albums suggested (photos close in time and place together, named after the town, a folder a person named as one
+/// album, screenshots per month) – skip, reject or discard albums and photos, move photos between albums (menu, drag, several at once), merge albums, make a new
+/// one from a selection, look at a photo large (<see cref="ImportPage"/>'s review part); then copy or move them. MatPhoto's review is shown the same way: its
+/// edits go to MatPhoto (<see cref="ImportService.MoveOnServerAsync"/> …), MatPhoto is asked every two seconds while it works.
 /// </summary>
 public sealed partial class ImportPage : UserControl
 {
@@ -39,12 +41,28 @@ public sealed partial class ImportPage : UserControl
     private readonly Button _import = Ui.Button("download", "Importieren", "MatButton.Primary");
     private readonly Button _other = Ui.Button("back", "Andere Quelle");
     private readonly Button _cancel = Ui.Button("x", "Abbrechen");
+    private readonly Button _later = Ui.Button("clock", "Für später speichern");
+    private readonly Button _abort = Ui.Button("x", "Import abbrechen");
     private readonly ContentControl _waitingHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsVisible = false };
+    private readonly ContentControl _historyHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly HashSet<string> _updateSaid = new(StringComparer.Ordinal);
     private List<ImportGroup> _groups = [];
     private ImportPlan? _plan;
     private CancellationTokenSource? _running;
     private CancellationTokenSource? _pictures;
     private CancellationTokenSource? _waiting;
+
+    /// <summary>The work running now is MatPhoto's (asked while it works): it stops being asked when the page goes, MatPhoto goes on.</summary>
+    private bool _serverWork;
+
+    /// <summary>"Abbrechen" of the progress was pressed (not the page left).</summary>
+    private bool _cancelAsked;
+
+    /// <summary>MatPhoto's review has edits it was not sent yet: they are saved before a move or merge and when the page goes.</summary>
+    private bool _serverChanged;
+
+    /// <summary>The save of MatPhoto's review when the page went (a reopening waits for it).</summary>
+    private Task _serverSave = Task.CompletedTask;
 
     public ImportPage()
     {
@@ -54,10 +72,20 @@ public sealed partial class ImportPage : UserControl
         AutomationProperties.SetName(_into, "Neue Alben in");
         _into.ItemTemplate = new FuncDataTemplate<AlbumPlace>((place, _) => place is null ? new Panel() : PlaceRow(place, indent: true), supportsRecycling: false);
         _into.SelectionBoxItemTemplate = new FuncDataTemplate<AlbumPlace>((place, _) => place is null ? new Panel() : PlaceRow(place, indent: false), supportsRecycling: false);
-        _into.SelectionChanged += (_, _) => UpdateCards();
+        _into.SelectionChanged += (_, _) =>
+        {
+            UpdateCards();
+            MarkServerChanged();
+        };
         _import.Click += async (_, _) => await RunAsync();
         _other.Click += (_, _) => ShowSources();
-        _cancel.Click += (_, _) => _running?.Cancel();
+        _cancel.Click += (_, _) =>
+        {
+            _cancelAsked = true;
+            _running?.Cancel();
+        };
+        _later.Click += async (_, _) => await SaveForLaterAsync();
+        _abort.Click += async (_, _) => await AbortServerAsync();
         _frame.Body = _step;
         Content = _frame;
         BuildSelectionBar();
@@ -69,10 +97,15 @@ public sealed partial class ImportPage : UserControl
                 return;
             }
 
-            // a review of another library (opened while this page was not shown) is dropped; one whose thumbnails stopped loading is shown again
+            // a review of another library (opened while this page was not shown) is dropped; MatPhoto's is asked again (it may have changed meanwhile); one
+            // whose thumbnails stopped loading is shown again
             if (_plan is null || _plan.LibraryId != LibraryService.Current?.Id)
             {
                 ShowSources();
+            }
+            else if (_plan.Token is { } token)
+            {
+                _ = ReopenServerAsync(token);
             }
             else if (_pictures?.IsCancellationRequested != false)
             {
@@ -84,6 +117,16 @@ public sealed partial class ImportPage : UserControl
             LibraryService.CurrentChanged -= OnLibraryChanged;
             _pictures?.Cancel();
             _waiting?.Cancel();
+            if (_serverWork)
+            {
+                // MatPhoto goes on without this page asking
+                _running?.Cancel();
+            }
+            else if (_plan is { Token: not null } plan && _serverChanged && _running is null)
+            {
+                _serverChanged = false;
+                _serverSave = SaveQuietlyAsync(plan with { Groups = [.. _groups], Into = Into });
+            }
         };
         KeyDown += (_, e) =>
         {
@@ -125,20 +168,31 @@ public sealed partial class ImportPage : UserControl
     /// <summary>Starts with this folder (tests, a card that was just inserted).</summary>
     public Task AnalyzeAsync(string folder) => AnalyzeFolderAsync(folder);
 
-    /// <summary>"Einsortieren" of a row of "Wartet auf dich": a folder of the library's import folder is analysed here and sorted within the library.</summary>
+    /// <summary>
+    /// "Einsortieren" of a row of "Wartet auf dich": a folder of the library's import folder is analysed here and sorted within the library; MatPhoto's folder is
+    /// sorted by MatPhoto (a new import, or "Weiter prüfen": its open review), shown here once it waits for the review.
+    /// </summary>
     internal async Task SortAsync(WaitingImport row)
     {
         if (row.LocalPath is { } folder)
         {
             await AnalyzeFolderAsync(folder);
         }
+        else
+        {
+            await OpenServerAsync(cancellation => ImportService.SortOnServerAsync(row, cancellation));
+        }
     }
+
+    /// <summary>The work of MatPhoto's import (the opening, the asking, a move, the run) that is under way (the UI tests wait for it).</summary>
+    internal Task ServerDone { get; private set; } = Task.CompletedTask;
 
     /// <summary>The first step: what waits to be sorted, the cards and drives that hold photos, a folder of one's own, and the imports of this computer.</summary>
     public void ShowSources()
     {
         _plan = null;
         _groups = [];
+        _serverChanged = false;
         _pictures?.Cancel();
         ClearReview();
         _frame.Message.Hide();
@@ -159,11 +213,8 @@ public sealed partial class ImportPage : UserControl
         var note = LibraryService.Current is null
             ? "Lege zuerst eine Bibliothek an."
             : LibraryService.CanWrite ? $"Ziel: {LibraryService.Current.Name}" : $"In „{LibraryService.Current.Name}“ darfst du nichts hinzufügen.";
-        var content = new StackPanel { Spacing = 14, Children = { Ui.Text(note, "MatText.Muted"), Loose(_waitingHost), cards } };
-        if (History() is { } history)
-        {
-            content.Children.Add(history);
-        }
+        _historyHost.Content = HistoryCard(ImportService.History(8));
+        var content = new StackPanel { Spacing = 14, Children = { Ui.Text(note, "MatText.Muted"), Loose(_waitingHost), cards, Loose(_historyHost) } };
 
         _step.Content = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         WaitingLoaded = LoadWaitingAsync();
@@ -178,9 +229,13 @@ public sealed partial class ImportPage : UserControl
         _waitingHost.IsVisible = false;
         Waiting = [];
         IReadOnlyList<WaitingImport> rows;
+        IReadOnlyList<ImportRun>? runs = null;
         try
         {
+            // a MatPhoto library: MatPhoto's imports join those of this computer
+            var history = ImportService.SortsOnServer ? ImportService.HistoryAsync(8, cancel.Token) : null;
             rows = await ImportService.WaitingAsync(cancel.Token);
+            runs = history is null ? null : await history;
         }
         catch (OperationCanceledException)
         {
@@ -195,6 +250,10 @@ public sealed partial class ImportPage : UserControl
         Waiting = rows;
         _waitingHost.Content = rows.Count == 0 ? null : WaitingCard(rows);
         _waitingHost.IsVisible = rows.Count > 0;
+        if (runs is not null)
+        {
+            _historyHost.Content = HistoryCard(runs);
+        }
     }
 
     /// <summary>"Wartet auf dich": a row per folder with its files and "Einsortieren" (an open review of MatPhoto: "Weiter prüfen").</summary>
@@ -245,10 +304,9 @@ public sealed partial class ImportPage : UserControl
         return card;
     }
 
-    /// <summary>"Zuletzt importiert": the last imports of this computer into the open library, each with its albums to open.</summary>
-    private Control? History()
+    /// <summary>"Zuletzt importiert": the last imports of this computer into the open library (and MatPhoto's of a MatPhoto library), each with its albums to open.</summary>
+    private Control? HistoryCard(IReadOnlyList<ImportRun> runs)
     {
-        var runs = ImportService.History(8);
         if (runs.Count == 0)
         {
             return null;
@@ -257,7 +315,7 @@ public sealed partial class ImportPage : UserControl
         var list = new StackPanel { Spacing = 10 };
         foreach (var run in runs)
         {
-            var counts = $"{Formats.Files(run.Imported)} {(run.Moved ? "verschoben" : "kopiert")}"
+            var counts = (run.Token is null ? $"{Formats.Files(run.Imported)} {(run.Moved ? "verschoben" : "kopiert")}" : $"{Formats.Count(run.Imported)} importiert")
                 + (run.Skipped > 0 ? $" · {Formats.Count(run.Skipped)} nicht importiert" : "")
                 + (run.Failed > 0 ? $" · {Formats.Count(run.Failed)} fehlgeschlagen" : "")
                 + (run.Cancelled ? " · abgebrochen" : "");
@@ -343,12 +401,20 @@ public sealed partial class ImportPage : UserControl
         }
     }
 
-    private void ShowProgress(string text)
+    /// <summary>The progress step; <paramref name="cancellable"/> false: no "Abbrechen" (MatPhoto's run cannot be stopped – leaving the page is enough).</summary>
+    private void ShowProgress(string text, bool cancellable = true)
     {
         _progress.Value = 0;
         _progressText.Text = text;
         _step.Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 20, 0, 0), Children = { Loose(_progress), Loose(_progressText) } };
-        _frame.SetFooter(new ActionBar { Children = { Loose(_cancel) } });
+        _frame.SetFooter(cancellable ? new ActionBar { Children = { Loose(_cancel) } } : new Panel());
+    }
+
+    /// <summary>The progress line of MatPhoto's work: "Wird analysiert: 12 von 30 Dateien".</summary>
+    private void ShowServerWork(WorkProgress work, string verb)
+    {
+        _progress.Value = work.Fraction;
+        _progressText.Text = work.Total > 0 ? $"{verb}: {Formats.Count(work.Done)} von {Formats.Files(work.Total)}" : $"{verb} …";
     }
 
     /// <summary>The progress line: the reading ("12 von 30 Dateien gelesen: IMG.jpg"), the search for duplicates, the image model, the run (<paramref name="verb"/>).</summary>
@@ -371,6 +437,12 @@ public sealed partial class ImportPage : UserControl
     {
         if (_plan is null || _running is not null)
         {
+            return;
+        }
+
+        if (_plan.Token is not null)
+        {
+            await RunOnServerAsync();
             return;
         }
 
@@ -446,7 +518,7 @@ public sealed partial class ImportPage : UserControl
 
         if (result.Waiting > 0)
         {
-            parts.Add(plan.InPlace ? $"{Formats.Count(result.Waiting)} {(result.Waiting == 1 ? "wartet" : "warten")} weiter" : $"{Formats.Count(result.Waiting)} übersprungen");
+            parts.Add(plan.InPlace || plan.Token is not null ? $"{Formats.Count(result.Waiting)} {(result.Waiting == 1 ? "wartet" : "warten")} weiter" : $"{Formats.Count(result.Waiting)} übersprungen");
         }
 
         if (result.AlreadyThere + result.Cleaned > 0)

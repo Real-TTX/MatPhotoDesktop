@@ -31,6 +31,9 @@ public sealed partial class ImportPage
     /// <summary>"Aktion" of an album, in the order of <see cref="ImportFate"/>.</summary>
     private static readonly string[] ActionNames = ["Importieren", "Importieren und ablehnen", "Verwerfen", "Überspringen"];
 
+    /// <summary>"Aktion" of an album whose files not imported are gone afterwards (<see cref="ImportPlan.CanSkip"/> false).</summary>
+    private static readonly string[] ActionNamesWithoutSkip = ["Importieren", "Importieren und ablehnen", "Verwerfen", "Nicht importieren"];
+
     private readonly StackPanel _cardsPanel = new() { Spacing = 12 };
     private readonly StackPanel _reviewPanel = new() { Spacing = 12 };
     private readonly ScrollViewer _scroll = new() { HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
@@ -108,27 +111,56 @@ public sealed partial class ImportPage
         }
     }
 
-    /// <summary>"Verschieben nach" an album of the review (also a drop on its card).</summary>
-    internal void MoveTo(IReadOnlyCollection<string> keys, string groupKey) => ApplyEdit(() => ImportService.MoveItems(_groups, keys, groupKey));
+    /// <summary>"Verschieben nach" an album of the review (also a drop on its card); MatPhoto's review: MatPhoto moves them (<see cref="ServerDone"/>).</summary>
+    internal void MoveTo(IReadOnlyCollection<string> keys, string groupKey)
+    {
+        if (_plan?.Token is not null)
+        {
+            EditOnServer((plan, cancellation) => ImportService.MoveOnServerAsync(plan, keys, groupKey, null, cancellation));
+            return;
+        }
+
+        ApplyEdit(() => ImportService.MoveItems(_groups, keys, groupKey));
+    }
 
     /// <summary>"Neues Album aus Auswahl": a new album of these files right after the album of the first; its title waits to be typed.</summary>
     internal void NewAlbumFrom(IReadOnlyCollection<string> keys, string? title = null)
     {
         var first = keys.FirstOrDefault();
-        ApplyEdit(() => ImportService.NewGroup(_groups, keys, title));
-        if (first is not null && _groups.FirstOrDefault(group => group.Items.Any(item => item.SourcePath == first)) is { } created && _cards.TryGetValue(created.Key, out var card))
+        void FocusNew()
         {
-            Dispatcher.UIThread.Post(() =>
+            if (first is not null && _groups.FirstOrDefault(group => group.Items.Any(item => item.SourcePath == first)) is { } created && _cards.TryGetValue(created.Key, out var card))
             {
-                card.View.BringIntoView();
-                card.Fields.Title.Focus();
-                card.Fields.Title.SelectAll();
-            }, DispatcherPriority.Loaded);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    card.View.BringIntoView();
+                    card.Fields.Title.Focus();
+                    card.Fields.Title.SelectAll();
+                }, DispatcherPriority.Loaded);
+            }
         }
+
+        if (_plan?.Token is not null)
+        {
+            EditOnServer((plan, cancellation) => ImportService.MoveOnServerAsync(plan, keys, null, title, cancellation), FocusNew);
+            return;
+        }
+
+        ApplyEdit(() => ImportService.NewGroup(_groups, keys, title));
+        FocusNew();
     }
 
     /// <summary>"Zusammenführen mit": every file of one album into another; the first goes.</summary>
-    internal void MergeInto(string fromKey, string intoKey) => ApplyEdit(() => ImportService.Merge(_groups, fromKey, intoKey));
+    internal void MergeInto(string fromKey, string intoKey)
+    {
+        if (_plan?.Token is not null)
+        {
+            EditOnServer((plan, cancellation) => ImportService.MergeOnServerAsync(plan, fromKey, intoKey, cancellation));
+            return;
+        }
+
+        ApplyEdit(() => ImportService.Merge(_groups, fromKey, intoKey));
+    }
 
     /// <summary>A click on a photo: alone, Ctrl (Cmd) adds or takes it away, Shift chooses from the last one clicked to it.</summary>
     internal void Select(string key, KeyModifiers modifiers)
@@ -216,6 +248,8 @@ public sealed partial class ImportPage
     {
         _selectionBar.IsVisible = _selected.Count > 0 && _plan is not null;
         _selectionCount.Text = $"{Formats.Count(_selected.Count)} ausgewählt";
+        _moveSelection.IsVisible = _newFromSelection.IsVisible = _plan?.MovesFiles != false;
+        _skipSelection.IsVisible = _plan?.SkipsFiles != false;
     }
 
     /// <summary>A new review: its albums, "Neue Alben in" at the place it names (else the first), "Dateien" as it is.</summary>
@@ -224,7 +258,7 @@ public sealed partial class ImportPage
         ClearReview();
         _plan = plan;
         _groups = [.. plan.Groups];
-        var places = AlbumService.MoveTargets().ToList();
+        var places = ImportService.IntoChoices(plan).ToList();
         _into.ItemsSource = places;
         _into.SelectedItem = places.FirstOrDefault(place => place.Path == plan.Into) ?? places.FirstOrDefault();
         _into.IsEnabled = LibraryService.CanWrite;
@@ -241,6 +275,7 @@ public sealed partial class ImportPage
         _selected.Clear();
         _anchor = null;
         _press = null;
+        HideViewer();
         UpdateSelectionBar();
     }
 
@@ -279,7 +314,7 @@ public sealed partial class ImportPage
         if (_plan.Duplicates.Count > 0)
         {
             var list = ItemList("copy", $"{Formats.Count(_plan.Duplicates.Count)} schon vorhanden", _plan.Duplicates,
-                item => item.IsDuplicate ? $"schon vorhanden: {item.DuplicateOf}" : $"doppelt: {Path.GetFileName(item.TwinOf)}",
+                item => _plan?.Token is not null ? "schon vorhanden" : item.IsDuplicate ? $"schon vorhanden: {item.DuplicateOf}" : $"doppelt: {Path.GetFileName(item.TwinOf)}",
                 _plan.InPlace ? "Kommen nach dem Import in den Papierkorb der Bibliothek." : null);
             _reviewPanel.Children.Add(list);
         }
@@ -297,9 +332,9 @@ public sealed partial class ImportPage
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 24, 8), Children = { Ui.Text("Neue Alben in", "MatText.Muted"), Loose(_into) } },
             },
         };
-        if (!_plan.InPlace)
+        if (!_plan.InPlace && _plan.Token is null)
         {
-            // within the library the files are always moved
+            // within the library the files are always moved (MatPhoto's import: as MatPhoto has it)
             options.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 0, 8), Children = { Ui.Text("Dateien", "MatText.Muted"), Loose(_mode) } });
         }
 
@@ -308,10 +343,20 @@ public sealed partial class ImportPage
         var body = new DockPanel();
         body.Children.Add(Ui.Docked(top, Dock.Top));
         body.Children.Add(Loose(_scroll));
-        _step.Content = body;
-        _frame.SetFooter(new ActionBar { Children = { Loose(_import), Loose(_other) } });
+        HideViewer();
+        _step.Content = new Panel { Children = { body, Loose(_viewer) } };
+        ShowReviewFooter();
         UpdateSelectionBar();
         PicturesLoaded = Task.WhenAll(_loads.ToList());
+    }
+
+    /// <summary>"Importieren" and "Andere Quelle" – of MatPhoto's review "Importieren", "Für später speichern", "Import abbrechen".</summary>
+    private void ShowReviewFooter()
+    {
+        _later.IsEnabled = _abort.IsEnabled = LibraryService.CanWrite;
+        _frame.SetFooter(_plan?.Token is null
+            ? new ActionBar { Children = { Loose(_import), Loose(_other) } }
+            : new ActionBar { Children = { Loose(_import), Loose(_later), Loose(_abort) } });
     }
 
     /// <summary>
@@ -368,6 +413,7 @@ public sealed partial class ImportPage
         ShowCleanup();
         ShowSummary();
         _frame.Message.Hide();
+        RefreshViewer();
         PicturesLoaded = Task.WhenAll(_loads.ToList());
         _scroll.Offset = offset;
         Dispatcher.UIThread.Post(() => _scroll.Offset = offset, DispatcherPriority.Loaded);
@@ -398,9 +444,21 @@ public sealed partial class ImportPage
 
         RefreshTiles(wanted);
         ShowSummary();
+        MarkServerChanged();
         if (cleanupChanged)
         {
             ShowCleanup();
+        }
+
+        RefreshViewer();
+    }
+
+    /// <summary>An edit of MatPhoto's review it was not sent yet.</summary>
+    private void MarkServerChanged()
+    {
+        if (_plan?.Token is not null)
+        {
+            _serverChanged = true;
         }
     }
 
@@ -440,13 +498,14 @@ public sealed partial class ImportPage
 
         var imports = _groups.Sum(group => group.ImportCount);
         var bytes = _groups.Sum(group => group.Items.Where(group.Imports).Sum(item => item.Size));
+        var size = _plan.Token is null ? $" ({Formats.Bytes(bytes)})" : ""; // MatPhoto tells no sizes
         var albums = _groups.Count(group => group.ImportCount > 0);
         var rejected = _groups.Sum(group => group.Items.Count(item => group.Imports(item) && group.FateOf(item) == ImportFate.Reject));
         var discarded = _groups.Sum(group => group.Items.Count(group.Discards));
         var skipped = _groups.Sum(group => group.Items.Count(group.Skips));
         var source = _plan.InPlace ? Path.GetFileName(Path.TrimEndingDirectorySeparator(_plan.SourceFolder)) : _plan.SourceFolder;
         var first = $"{Formats.Files(_plan.FileCount)} aus {source}" + (_plan.DuplicateCount > 0 ? $" · {Formats.Count(_plan.DuplicateCount)} schon vorhanden" : "");
-        var second = $"Zum Import: {Formats.Files(imports)} ({Formats.Bytes(bytes)}) in {Formats.Count(albums)} {(albums == 1 ? "Album" : "Alben")}"
+        var second = $"Zum Import: {Formats.Files(imports)}{size} in {Formats.Count(albums)} {(albums == 1 ? "Album" : "Alben")}"
             + (rejected > 0 ? $" · {Formats.Count(rejected)} abgelehnt" : "")
             + (discarded > 0 ? $" · {Formats.Count(discarded)} verworfen" : "")
             + (skipped > 0 ? $" · {Formats.Count(skipped)} übersprungen" : "");
@@ -474,7 +533,7 @@ public sealed partial class ImportPage
         var date = new CalendarDatePicker { Width = 160, SelectedDate = group.Date?.ToDateTime(TimeOnly.MinValue), Watermark = "Ohne Datum" };
         var title = new TextBox { Text = group.Title, Watermark = "Titel", Width = 230 };
         var album = new ComboBox { Width = 260, MaxDropDownHeight = 360 };
-        var action = new ComboBox { Width = 210, ItemsSource = ActionNames, SelectedIndex = (int)group.Fate };
+        var action = new ComboBox { Width = 210, ItemsSource = _plan?.CanSkip == false ? ActionNamesWithoutSkip : ActionNames, SelectedIndex = (int)group.Fate };
         var menu = new Button { Content = new MatIcon { Icon = "more-horizontal", Size = 16 }, Padding = new Thickness(8, 6), VerticalAlignment = VerticalAlignment.Center };
         var target = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm };
         var placeText = new TextBlock { FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -496,7 +555,8 @@ public sealed partial class ImportPage
 
         // "Album": a new album, or one of the library – the ones of the dates nearest first
         var choices = new List<object> { NewAlbum };
-        choices.AddRange(ImportService.AlbumChoices(group.Date ?? (group.Items.Count > 0 ? DateOnly.FromDateTime(group.Items[0].TakenDate) : null)).Select(record => record.Path));
+        var plan = _plan ?? new ImportPlan();
+        choices.AddRange(ImportService.AlbumChoicePaths(plan, group.Date ?? (group.Items.Count > 0 && group.Items[0].TakenDate != default ? DateOnly.FromDateTime(group.Items[0].TakenDate) : null)));
         if (group.ExistingAlbumPath.Length > 0 && !choices.Contains(group.ExistingAlbumPath))
         {
             choices.Insert(1, group.ExistingAlbumPath);
@@ -521,14 +581,15 @@ public sealed partial class ImportPage
             }
 
             heading.Text = HeadingOf(current);
-            var first = current.Items.Min(item => item.TakenDate);
-            var last = current.Items.Max(item => item.TakenDate);
-            var span = first.Date == last.Date ? first.ToString("d. MMMM yyyy", Formats.German) : $"{first:dd.MM.yyyy} – {last:dd.MM.yyyy}";
+            var dated = current.Items.Where(item => item.TakenDate != default).Select(item => item.TakenDate).ToList();
+            var span = dated.Count == 0 ? "Ohne Datum"
+                : dated.Min().Date == dated.Max().Date ? dated.Min().ToString("d. MMMM yyyy", Formats.German)
+                : $"{dated.Min():dd.MM.yyyy} – {dated.Max():dd.MM.yyyy}";
             var duplicates = current.Items.Count(item => item.IsDuplicate);
             string where;
             if (current.Fate == ImportFate.Skip)
             {
-                where = "wird übersprungen";
+                where = plan.CanSkip ? "wird übersprungen" : "wird nicht importiert";
             }
             else if (current.Fate == ImportFate.Discard)
             {
@@ -540,7 +601,7 @@ public sealed partial class ImportPage
             }
             else if (LibraryService.Current is { } library && AlbumNames.Compose(current.Date, current.Title, library.AlbumDateFormat).Length > 0)
             {
-                var path = AlbumService.PlannedPath(null, current.Date, current.Title, Into);
+                var path = plan.Token is null ? AlbumService.PlannedPath(null, current.Date, current.Title, Into) : ImportService.ServerAlbumPath(current, Into);
                 where = AlbumService.Find(path) is null ? $"→ {path} (neu)" : $"→ {path} (vorhanden)";
             }
             else
@@ -570,21 +631,50 @@ public sealed partial class ImportPage
                 _groups[index] = change(_groups[index]);
                 Update();
                 ShowSummary();
+                MarkServerChanged();
             }
         }
 
-        date.SelectedDateChanged += (_, _) => Change(current => current with { Date = date.SelectedDate is { } value ? DateOnly.FromDateTime(value) : null, TitleEdited = true });
-        title.TextChanged += (_, _) => Change(current => current with { Title = (title.Text ?? "").Trim(), TitleEdited = true });
-        action.SelectionChanged += (_, _) => Change(current => current with { Fate = (ImportFate)Math.Max(0, action.SelectedIndex) });
+        // only a change of a value is an edit (a field that shows its value again is none: a group named by the person stays named only by the person)
+        date.SelectedDateChanged += (_, _) =>
+        {
+            var chosen = date.SelectedDate is { } value ? DateOnly.FromDateTime(value) : (DateOnly?)null;
+            if (GroupOf(key) is { } current && current.Date != chosen)
+            {
+                Change(group => group with { Date = chosen, TitleEdited = true });
+            }
+        };
+        title.TextChanged += (_, _) =>
+        {
+            var text = (title.Text ?? "").Trim();
+            if (GroupOf(key) is { } current && current.Title != text)
+            {
+                Change(group => group with { Title = text, TitleEdited = true });
+            }
+        };
+        action.SelectionChanged += (_, _) =>
+        {
+            var fate = (ImportFate)Math.Max(0, action.SelectedIndex);
+            if (GroupOf(key) is { } current && current.Fate != fate)
+            {
+                Change(group => group with { Fate = fate });
+            }
+        };
         album.SelectionChanged += (_, _) =>
         {
             var chosen = album.SelectedItem as string is { } path && path != NewAlbum ? path : "";
-            Change(current => current with { ExistingAlbumPath = chosen });
-            if (chosen.Length > 0 && AlbumService.Find(chosen) is { } record)
+            if (GroupOf(key)?.ExistingAlbumPath == chosen)
             {
-                // the name shows the album it goes into (and stays when "Neues Album" is chosen again)
-                date.SelectedDate = record.Date?.ToDateTime(TimeOnly.MinValue);
-                title.Text = record.Title;
+                return;
+            }
+
+            Change(current => current with { ExistingAlbumPath = chosen });
+            if (chosen.Length > 0)
+            {
+                // the name shows the album it goes into (and stays when "Neues Album" is chosen again) – one MatPhoto offers by its folder's name
+                var (albumDate, albumTitle) = AlbumService.Find(chosen) is { } record ? (record.Date, record.Title) : AlbumNames.Parse(LibraryLayout.NameOf(chosen));
+                date.SelectedDate = albumDate?.ToDateTime(TimeOnly.MinValue);
+                title.Text = albumTitle;
             }
         };
         menu.Click += (_, _) => ShowGroupMenu(key, menu);
@@ -592,7 +682,7 @@ public sealed partial class ImportPage
         // the head: the name, why these files are one album, the menu; the places; the thumbnails; the fields
         var (icon, reason) = group.Reason switch
         {
-            ImportReason.Folder => ("folder", $"Ordner: {LibraryLayout.NameOf(group.Key["folder:".Length..])}"),
+            ImportReason.Folder => ("folder", group.Key.StartsWith("folder:", StringComparison.Ordinal) ? $"Ordner: {LibraryLayout.NameOf(group.Key["folder:".Length..])}" : "Ordner"),
             ImportReason.Place => ("globe", "Zeit und Ort"),
             ImportReason.Screenshots => ("monitor", ""),
             ImportReason.NoDate => ("calendar", ""),
@@ -670,17 +760,24 @@ public sealed partial class ImportPage
         }
 
         var flyout = new MenuFlyout();
-        var merge = new MenuItem { Header = "Zusammenführen mit", Icon = new MatIcon { Icon = "merge-cells", Size = 16 } };
-        foreach (var other in _groups.Where(other => other.Key != key))
+        if (_plan?.MovesFiles != false)
         {
-            var into = other.Key;
-            merge.Items.Add(Choice(MenuLabelOf(other), "folder", () => MergeInto(key, into)));
+            var merge = new MenuItem { Header = "Zusammenführen mit", Icon = new MatIcon { Icon = "merge-cells", Size = 16 } };
+            foreach (var other in _groups.Where(other => other.Key != key))
+            {
+                var into = other.Key;
+                merge.Items.Add(Choice(MenuLabelOf(other), "folder", () => MergeInto(key, into)));
+            }
+
+            merge.IsEnabled = merge.Items.Count > 0 && LibraryService.CanWrite;
+            flyout.Items.Add(merge);
         }
 
-        merge.IsEnabled = merge.Items.Count > 0;
-        flyout.Items.Add(merge);
         var skipped = group.Fate == ImportFate.Skip;
-        flyout.Items.Add(Choice(skipped ? "Importieren" : "Überspringen", skipped ? "check" : "minus", () => SetGroupFate(key, skipped ? ImportFate.Import : ImportFate.Skip)));
+        var skip = _plan?.CanSkip == false ? "Nicht importieren" : "Überspringen";
+        var toggle = Choice(skipped ? "Importieren" : skip, skipped ? "check" : "minus", () => SetGroupFate(key, skipped ? ImportFate.Import : ImportFate.Skip));
+        toggle.IsEnabled = LibraryService.CanWrite;
+        flyout.Items.Add(toggle);
         flyout.ShowAt(anchor);
     }
 
@@ -709,23 +806,34 @@ public sealed partial class ImportPage
     private List<Control> TileMenu(string key)
     {
         IReadOnlyList<string> keys = _selected.Contains(key) && _selected.Count > 1 ? OrderedSelection() : [key];
-        var move = new MenuItem { Header = "Verschieben nach", Icon = new MatIcon { Icon = "arrow-right", Size = 16 } };
-        foreach (var entry in MoveEntries(keys))
-        {
-            move.Items.Add(entry);
-        }
-
-        return
+        List<Control> entries =
         [
+            Choice("Groß ansehen", "eye", () => OpenViewer(key)),
+            new Separator(),
             Choice("Importieren", "check", () => SetFates(keys, ImportFate.Import, dismissed: true)),
             Choice("Ablehnen", "x-circle", () => SetFates(keys, ImportFate.Reject)),
             Choice("Verwerfen", "trash", () => SetFates(keys, ImportFate.Discard)),
-            Choice("Überspringen", "minus", () => SetFates(keys, ImportFate.Skip)),
-            new Separator(),
-            move,
-            new Separator(),
-            Choice("Wie das Album", "undo", () => AsTheAlbum(keys)),
         ];
+        if (_plan?.SkipsFiles != false)
+        {
+            entries.Add(Choice("Überspringen", "minus", () => SetFates(keys, ImportFate.Skip)));
+        }
+
+        if (_plan?.MovesFiles != false)
+        {
+            var move = new MenuItem { Header = "Verschieben nach", Icon = new MatIcon { Icon = "arrow-right", Size = 16 } };
+            foreach (var entry in MoveEntries(keys))
+            {
+                move.Items.Add(entry);
+            }
+
+            entries.Add(new Separator());
+            entries.Add(move);
+        }
+
+        entries.Add(new Separator());
+        entries.Add(Choice("Wie das Album", "undo", () => AsTheAlbum(keys)));
+        return entries;
     }
 
     private static MenuItem Choice(string header, string icon, Action act)
@@ -841,7 +949,7 @@ public sealed partial class ImportPage
                 menu.Items.Clear();
                 foreach (var entry in TileMenu(key))
                 {
-                    entry.IsEnabled = entry.IsEnabled && LibraryService.CanWrite;
+                    entry.IsEnabled = entry.IsEnabled && (LibraryService.CanWrite || entry is MenuItem { Header: "Groß ansehen" });
                     menu.Items.Add(entry);
                 }
             };
@@ -878,9 +986,14 @@ public sealed partial class ImportPage
 
                 _press = null;
             };
+            holder.DoubleTapped += (_, e) =>
+            {
+                e.Handled = true;
+                OpenViewer(key);
+            };
             holder.PointerMoved += async (_, e) =>
             {
-                if (_press is not { } press || press.Key != key || !LibraryService.CanWrite)
+                if (_press is not { } press || press.Key != key || !LibraryService.CanWrite || _plan?.MovesFiles == false)
                 {
                     return;
                 }
@@ -900,11 +1013,12 @@ public sealed partial class ImportPage
         }
 
         var token = _pictures?.Token ?? CancellationToken.None;
+        var plan = _plan ?? new ImportPlan();
         async Task LoadAsync()
         {
             try
             {
-                var jpeg = await ImportService.ThumbnailAsync(item, token);
+                var jpeg = await ImportService.ThumbnailAsync(plan, item, token);
                 if (jpeg is not null && !token.IsCancellationRequested && await Task.Run(() => PhotoImages.Decode(jpeg), token) is { } bitmap)
                 {
                     image.Source = bitmap;
