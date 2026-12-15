@@ -115,7 +115,7 @@ public sealed record ImportItem
     /// <summary>The person gave <see cref="Fate"/> in the review (not a rule): it holds also in a group that is skipped.</summary>
     public bool FateChosen { get; init; }
 
-    /// <summary>The rule of the inbox that fits it (its place in <see cref="ImportPlan.Rules"/>), or null: the file is in "Aufräumen?" unless <see cref="RuleDismissed"/>.</summary>
+    /// <summary>The rule of the inbox that fits it (its place in <see cref="ImportPlan.Rules"/>), or null: the file is in "Aussortieren" unless <see cref="RuleDismissed"/>.</summary>
     public int? RuleIndex { get; init; }
 
     /// <summary>The words of that rule's reason ("Bildschirmfotos").</summary>
@@ -123,10 +123,10 @@ public sealed record ImportItem
 
     public Files.InboxRuleAction? RuleAction { get; init; }
 
-    /// <summary>Taken back out of "Aufräumen?": imported as its group says.</summary>
+    /// <summary>Taken back out of "Aussortieren": imported as its group says.</summary>
     public bool RuleDismissed { get; init; }
 
-    /// <summary>In "Aufräumen?".</summary>
+    /// <summary>In "Aussortieren".</summary>
     public bool IsCleanup => RuleIndex is not null && !RuleDismissed;
 
     /// <summary>What the image model sees in the file (step 4), when a rule asks for it and the model works on this computer.</summary>
@@ -228,7 +228,7 @@ public sealed record ImportPlan
     /// <summary>The rules of the inbox the analysis applied (the library's, or the default).</summary>
     public IReadOnlyList<Files.InboxRule> Rules { get; init; } = [];
 
-    /// <summary>The files of "Aufräumen?": a rule fits them and the person did not take them back out.</summary>
+    /// <summary>The files of "Aussortieren": a rule fits them and the person did not take them back out.</summary>
     public IReadOnlyList<ImportItem> Cleanup => [.. Groups.SelectMany(group => group.Items).Where(item => item.IsCleanup)];
 }
 

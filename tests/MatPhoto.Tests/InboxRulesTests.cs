@@ -10,7 +10,7 @@ namespace MatPhoto.Tests;
 /// <summary>
 /// Step 3 of MatPhoto's docs/INBOX-RULES.md: the rules of the inbox (the JSON MatPhoto has too, in <c>.thixphoto/inbox-rules.json</c> of a folder library and
 /// through MatPhoto's API), the fates of the review – Ablehnen (imported with the flag reject and its moment), Verwerfen (not imported; moving: into the
-/// trash of the system) – and "Aufräumen?".
+/// trash of the system) – and "Aussortieren".
 /// </summary>
 public sealed class InboxRulesTests : IDisposable
 {

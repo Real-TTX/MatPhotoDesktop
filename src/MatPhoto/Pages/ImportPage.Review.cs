@@ -46,7 +46,7 @@ public sealed partial class ImportPage
     private readonly Button _skipSelection = Ui.Button("minus", "Überspringen");
     private readonly Button _rejectSelection = Ui.Button("x-circle", "Ablehnen");
     private readonly Button _discardSelection = Ui.Button("trash", "Verwerfen");
-    private readonly Button _clearSelection = Ui.Button("x", "Auswahl aufheben", "MatButton.Link");
+    private readonly Button _clearSelection = new() { Content = new MatIcon { Icon = "x", Size = 16 }, Padding = new Thickness(8, 6), VerticalAlignment = VerticalAlignment.Center };
     private List<Task> _loads = [];
     private string? _anchor;
     private (Point Start, string Key, bool Narrow)? _press;
@@ -184,13 +184,15 @@ public sealed partial class ImportPage
 
     private void BuildSelectionBar()
     {
-        var buttons = new WrapPanel { Children = { _selectionCount, _moveSelection, _newFromSelection, _skipSelection, _rejectSelection, _discardSelection, _clearSelection } };
+        var buttons = new WrapPanel { Children = { _selectionCount, _moveSelection, _newFromSelection, _skipSelection, _rejectSelection, _discardSelection } };
         foreach (var button in buttons.Children.OfType<Button>())
         {
             button.Margin = new Thickness(0, 2, 8, 2);
         }
 
-        _selectionBar.Child = buttons;
+        ToolTip.SetTip(_clearSelection, "Auswahl aufheben");
+        AutomationProperties.SetName(_clearSelection, "Auswahl aufheben");
+        _selectionBar.Child = new DockPanel { Children = { Ui.Docked(_clearSelection, Dock.Right), buttons } };
         _selectionBar.Use(Border.BackgroundProperty, "Mat.AccentSoft");
         AutomationProperties.SetName(_selectionBar, "Auswahl");
         _moveSelection.Click += (_, _) =>
@@ -469,10 +471,10 @@ public sealed partial class ImportPage
         var tiles = new Dictionary<string, Action>(StringComparer.Ordinal);
         var name = HeadingOf(group);
         var heading = new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = MatTokens.Type.FsMd, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        var date = new CalendarDatePicker { Width = 170, SelectedDate = group.Date?.ToDateTime(TimeOnly.MinValue), Watermark = "Ohne Datum" };
-        var title = new TextBox { Text = group.Title, Watermark = "Titel", MinWidth = 260 };
-        var album = new ComboBox { MinWidth = 280, MaxDropDownHeight = 360 };
-        var action = new ComboBox { MinWidth = 220, ItemsSource = ActionNames, SelectedIndex = (int)group.Fate };
+        var date = new CalendarDatePicker { Width = 160, SelectedDate = group.Date?.ToDateTime(TimeOnly.MinValue), Watermark = "Ohne Datum" };
+        var title = new TextBox { Text = group.Title, Watermark = "Titel", Width = 230 };
+        var album = new ComboBox { Width = 260, MaxDropDownHeight = 360 };
+        var action = new ComboBox { Width = 210, ItemsSource = ActionNames, SelectedIndex = (int)group.Fate };
         var menu = new Button { Content = new MatIcon { Icon = "more-horizontal", Size = 16 }, Padding = new Thickness(8, 6), VerticalAlignment = VerticalAlignment.Center };
         var target = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm };
         var placeText = new TextBlock { FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
@@ -596,12 +598,7 @@ public sealed partial class ImportPage
             ImportReason.NoDate => ("calendar", ""),
             _ => ("clock", "Zeit"),
         };
-        var headline = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 10,
-            Children = { new MatIcon { Icon = icon, Size = 16, VerticalAlignment = VerticalAlignment.Center }, heading },
-        };
+        var headline = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { heading } };
         if (reason.Length > 0)
         {
             headline.Children.Add(new StatePill(reason, icon, Tone.Muted));
@@ -784,6 +781,7 @@ public sealed partial class ImportPage
         var mark = new MatIcon { Size = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
         var skipMark = new MatIcon { Icon = "minus", Size = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = false }
             .Use(MatIcon.ForegroundProperty, "Mat.Text");
+        var skipVeil = new Border { IsVisible = false, Opacity = 0.75 }.Use(Border.BackgroundProperty, "Mat.Surface");
         var veil = new Border { IsVisible = false };
         var ring = new Border { BorderThickness = new Thickness(3), CornerRadius = new CornerRadius(6), IsVisible = false }.Use(Border.BorderBrushProperty, "Mat.Accent");
         var holder = new Border
@@ -800,6 +798,7 @@ public sealed partial class ImportPage
                     new MatIcon { Icon = item.Kind == MediaKind.Video ? "play" : "image", Size = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
                     image,
                     veil,
+                    skipVeil,
                     mark,
                     skipMark,
                     ring,
@@ -818,8 +817,7 @@ public sealed partial class ImportPage
                 var group = _groups.FirstOrDefault(candidate => candidate.Items.Any(file => file.SourcePath == key));
                 var current = group?.Items.First(file => file.SourcePath == key) ?? item;
                 var shown = group?.FateOf(current) ?? current.Fate ?? ImportFate.Import;
-                image.Opacity = shown == ImportFate.Skip ? 0.3 : 1;
-                skipMark.IsVisible = shown == ImportFate.Skip;
+                skipVeil.IsVisible = skipMark.IsVisible = shown == ImportFate.Skip;
                 mark.Icon = shown switch { ImportFate.Reject => "x", ImportFate.Discard => "trash", _ => null };
                 mark.IsVisible = mark.Icon is not null;
                 veil.IsVisible = mark.IsVisible;
@@ -946,9 +944,9 @@ public sealed partial class ImportPage
         {
             var (then, icon) = reason.Key.RuleAction switch
             {
-                InboxRuleAction.Reject => ("ablehnen", "x"),
-                InboxRuleAction.Discard => ("verwerfen", "trash"),
-                _ => ("vorgeschlagen", "filter"),
+                InboxRuleAction.Reject => ("Ablehnen", "x-circle"),
+                InboxRuleAction.Discard => ("Verwerfen", "trash"),
+                _ => ("Vorschlag", "filter"),
             };
             body.Children.Add(new StackPanel
             {

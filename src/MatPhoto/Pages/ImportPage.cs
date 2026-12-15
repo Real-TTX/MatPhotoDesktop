@@ -206,6 +206,7 @@ public sealed partial class ImportPage : UserControl
             var sort = Ui.Button(row.Review is null ? "download" : "eye", row.Review is null ? "Einsortieren" : "Weiter prüfen");
             sort.IsEnabled = LibraryService.CanWrite;
             sort.VerticalAlignment = VerticalAlignment.Center;
+            sort.Margin = new Thickness(12, 0, 0, 0);
             AutomationProperties.SetName(sort, $"{row.Name} {(row.Review is null ? "einsortieren" : "weiter prüfen")}");
             sort.Click += async (_, _) => await SortAsync(row);
             var tile = Ui.IconTile(row.Name.StartsWith("Backup", StringComparison.OrdinalIgnoreCase) ? "smartphone" : "folder", 36, 18);
@@ -240,8 +241,6 @@ public sealed partial class ImportPage : UserControl
             Spacing = 12,
             Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "download", Size = 16 }, Ui.Text("Wartet auf dich", weight: FontWeight.SemiBold) } }, list },
         }, new Thickness(18, 14));
-        card.MaxWidth = 760;
-        card.HorizontalAlignment = HorizontalAlignment.Left;
         AutomationProperties.SetName(card, "Wartet auf dich");
         return card;
     }

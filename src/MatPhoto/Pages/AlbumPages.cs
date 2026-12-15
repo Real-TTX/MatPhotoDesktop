@@ -55,7 +55,7 @@ public sealed class AlbumsPage : UserControl
             .AddColumn(T("Album", "Album"), "3*", album => AlbumCell(album))
             .AddColumn(T("Fotos", "Photos"), "90", album => DataTable<AlbumRecord>.TextCell(Formats.Count(album.PhotoCount)), alignRight: true)
             .AddColumn(T("Aufgenommen", "Taken"), "2*", album => DataTable<AlbumRecord>.TextCell(Span(album), "Mat.TextMuted"));
-        _list.Table.EmptyText = T("Noch keine Alben. Lege eines an oder importiere Fotos – der Import legt die Alben selbst an.", "No albums yet. Create one or import photos – the import creates the albums itself.");
+        _list.Table.EmptyText = T("Noch keine Alben. Lege eines an oder importiere Fotos.", "No albums yet. Create one or import photos.");
         _list.Table.ItemActivated += (_, album) => Open(album);
         _list.Table.SelectionChanged += (_, _) => UpdateActions();
 

@@ -8,7 +8,7 @@ namespace MatPhoto.Core.Files;
 /// <summary>What a rule of the inbox does with a file it fits (<c>then</c>).</summary>
 public enum InboxRuleAction
 {
-    /// <summary>Into "Aufräumen?" of the review; the person decides.</summary>
+    /// <summary>Into "Aussortieren" of the review; the person decides.</summary>
     Suggest = 0,
 
     /// <summary>The file's fate Ablehnen: imported, rejected.</summary>
@@ -130,7 +130,7 @@ public static class InboxRules
         _ => T("ähnlich wie abgelehnte Fotos", "similar to rejected photos"),
     };
 
-    /// <summary>A library without rules of its own: screenshots into "Aufräumen?".</summary>
+    /// <summary>A library without rules of its own: screenshots into "Aussortieren".</summary>
     public static IReadOnlyList<InboxRule> Default { get; } = [new InboxRule { Kinds = ["screenshots"], Then = InboxRuleAction.Suggest }];
 
     public static string KindName(string kind) => kind switch
@@ -166,9 +166,9 @@ public static class InboxRules
 
     public static string ActionText(InboxRuleAction action) => action switch
     {
-        InboxRuleAction.Reject => T("Ablehnen (importiert, nicht in den Erinnerungen)", "Reject (imported, not in the memories)"),
-        InboxRuleAction.Discard => T("Verwerfen (nicht importiert)", "Discard (not imported)"),
-        _ => T("Vorschlagen (in „Aufräumen?“)", "Suggest (in “Clean up?”)"),
+        InboxRuleAction.Reject => T("Importieren und ablehnen", "Import and reject"),
+        InboxRuleAction.Discard => T("Verwerfen", "Discard"),
+        _ => T("Zum Aussortieren vorschlagen", "Suggest for clean-up"),
     };
 
     public static InboxRuleAction? ActionOf(string? text) => text?.Trim().ToLowerInvariant() switch

@@ -58,14 +58,14 @@
           <!-- ===== Import, export ===== -->
           <TabItem x:Name="ImportTabItem" Header="{mat:T 'Import und Export', 'Import and export'}">
             <StackPanel>
-              <mat:MatSettingRow Title="{mat:T 'Beim Import', 'When importing'}" Description="{mat:T 'Kopieren lässt die Karte oder den Ordner, wie sie sind; Verschieben leert sie.', 'Copy leaves the card or folder as it is; Move empties it.'}">
-                <ComboBox x:Name="ImportModeChoice" MinWidth="220" AutomationProperties.Name="{mat:T 'Beim Import', 'When importing'}">
+              <mat:MatSettingRow Title="{mat:T 'Dateien beim Import', 'Files when importing'}" Description="{mat:T 'Verschieben leert Karte oder Ordner.', 'Moving empties the card or folder.'}">
+                <ComboBox x:Name="ImportModeChoice" MinWidth="220" AutomationProperties.Name="{mat:T 'Dateien beim Import', 'Files when importing'}">
                   <ComboBoxItem Content="{mat:T Kopieren, Copy}" />
                   <ComboBoxItem Content="{mat:T Verschieben, Move}" />
                 </ComboBox>
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="{mat:T 'Doppelte Fotos überspringen', 'Skip duplicate photos'}" Description="{mat:T 'Dateien, die die Bibliothek schon hat – derselbe Inhalt, auch unter anderem Namen –, bleiben beim Import draußen. Eine Datei, die doppelt auf der Karte liegt, kommt immer nur einmal.', 'Files the library already has – the same content, also under another name – are left out of the import. A file that is on the card twice is only imported once.'}">
-                <ToggleSwitch x:Name="SkipDuplicatesSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Doppelte Fotos überspringen', 'Skip duplicate photos'}" />
+              <mat:MatSettingRow Title="{mat:T 'Duplikate nicht importieren', 'Don’t import duplicates'}" Description="{mat:T 'Auch unter anderem Namen erkannt.', 'Recognised under another name too.'}">
+                <ToggleSwitch x:Name="SkipDuplicatesSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Duplikate nicht importieren', 'Don’t import duplicates'}" />
               </mat:MatSettingRow>
               <mat:MatSettingRow Title="{mat:T Exportordner, 'Export folder'}" x:Name="ExportFolderRow" BorderThickness="0" Description="{mat:T 'Wohin der letzte Export ging – der nächste schlägt ihn wieder vor.', 'Where the last export went – the next one suggests it again.'}">
                 <Button Click="OnPickExportFolderClick">
@@ -135,7 +135,7 @@
               <mat:MatSettingRow Title="{mat:T 'Nur leere Felder füllen', 'Only fill empty fields'}" Description="{mat:T 'Titel und Beschreibung, die schon jemand geschrieben hat, bleiben, wie sie sind.', 'A title and caption someone already wrote stay as they are.'}">
                 <ToggleSwitch x:Name="AiOnlyEmptySwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Nur leere Felder füllen', 'Only fill empty fields'}" />
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="{mat:T 'Neue Fotos beim Import beschreiben', 'Describe new photos on import'}" BorderThickness="0" Description="{mat:T 'Nach dem Import beschreibt die KI die neuen Fotos im Hintergrund – der Import wartet nicht darauf.', 'After the import, the AI describes the new photos in the background – the import doesn’t wait for it.'}">
+              <mat:MatSettingRow Title="{mat:T 'Neue Fotos beim Import beschreiben', 'Describe new photos on import'}" BorderThickness="0" Description="{mat:T 'Läuft nach dem Import im Hintergrund.', 'Runs in the background after the import.'}">
                 <ToggleSwitch x:Name="AiDescribeImportsSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Neue Fotos beim Import beschreiben', 'Describe new photos on import'}" />
               </mat:MatSettingRow>
               <controls:ActionBar Margin="0,16,0,0">

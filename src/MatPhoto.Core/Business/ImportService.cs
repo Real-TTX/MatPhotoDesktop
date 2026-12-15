@@ -187,7 +187,7 @@ public static class ImportService
 
     /// <summary>
     /// The rules of the inbox on the files of the suggestion: the first enabled rule that fits a file names it (<see cref="ImportItem.RuleIndex"/>, the file is in
-    /// "Aufräumen?") and a rule that rejects or discards gives it that fate. As MatPhoto's <c>ImportService.ApplyRules</c>.
+    /// "Aussortieren") and a rule that rejects or discards gives it that fate. As MatPhoto's <c>ImportService.ApplyRules</c>.
     /// </summary>
     public static IReadOnlyList<ImportGroup> ApplyRules(IReadOnlyList<ImportGroup> groups, IReadOnlyList<InboxRule> rules, InboxContext? context = null) =>
         [.. groups.Select(group => group with

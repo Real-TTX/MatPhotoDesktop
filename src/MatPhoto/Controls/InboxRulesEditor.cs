@@ -90,12 +90,10 @@ public sealed class InboxRulesEditor : UserControl
 
         _loaded = set is null ? "" : InboxRules.ToJson(set.Rules);
         _note.Text = set is null ? whyUnknown ?? ""
-            : T("Jede Regel sagt wenn und dann; die erste, die zu einer Datei passt, gewinnt. Vorgeschlagene Dateien warten beim Import in „Aufräumen?“; "
-                  + "eine Regel, die ablehnt oder verwirft, handelt von selbst. Die Regeln gehören der Bibliothek: Jeder Computer und MatPhoto entscheiden gleich.",
-                  "Each rule says if and then; the first one that fits a file wins. Suggested files wait in “Clean up?” when you import; "
-                  + "a rule that rejects or discards acts by itself. The rules belong to the library: every computer and MatPhoto decide the same way.")
-              + (set.Custom ? "" : T(" Diese Bibliothek hat noch keine eigenen Regeln: Bildschirmfotos werden vorgeschlagen.", " This library has no rules of its own yet: screenshots are suggested."))
-              + (_canChange ? "" : T(" Hier kannst du sie nur ansehen.", " You can only view them here."));
+            : T("Die erste passende Regel gilt. Vorschläge erscheinen beim Import unter „Aussortieren“; Ablehnen und Verwerfen wirken sofort.",
+                "The first rule that fits applies. Suggestions appear under “Clean up” when you import; rejecting and discarding act at once.")
+              + (set.Custom ? "" : T(" Standard: Bildschirmfotos werden vorgeschlagen.", " Default: screenshots are suggested."))
+              + (_canChange ? "" : T(" Nur zum Ansehen.", " View only."));
         Rebuild();
     }
 
@@ -114,10 +112,9 @@ public sealed class InboxRulesEditor : UserControl
         _model.IsChecked = ImageModelService.IsEnabled;
         _model.IsEnabled = !AccessPolicy.IsAiDisabled;
         _modelText.Text = AccessPolicy.IsAiDisabled
-            ? T("Die KI wurde von einem Administrator deaktiviert (Richtlinie DisableAi).", "AI was turned off by an administrator (policy DisableAi).")
-            : T("Nur damit wirken „Ähnlich wie abgelehnte Fotos“ und „Inhalt“: Ein Bildmodell (SigLIP 2 von Google) sieht sich die Fotos eines Imports an, kein Foto verlässt den Computer.",
-                "Only with it do “Similar to rejected photos” and “Content” work: an image model (SigLIP 2 by Google) looks at the photos of an import, no photo leaves the computer.")
-              + (ImageModelService.ModelsThere ? "" : F(" Beim ersten Einschalten lädt MatPhoto es ({0} MB).", " MatPhoto downloads it when you first turn it on ({0} MB).", MatPhoto.Core.Imaging.ImageModels.DownloadMegabytes));
+            ? T("Per Richtlinie deaktiviert (DisableAi).", "Turned off by policy (DisableAi).")
+            : T("Nötig für „Ähnlich wie abgelehnte Fotos“ und „Inhalt“. Läuft lokal", "Needed for “Similar to rejected photos” and “Content”. Runs locally")
+              + (ImageModelService.ModelsThere ? "." : F("; Download beim ersten Einschalten: {0} MB.", "; downloaded when first turned on: {0} MB.", MatPhoto.Core.Imaging.ImageModels.DownloadMegabytes));
         _loadingModel = false;
     }
 
@@ -130,7 +127,7 @@ public sealed class InboxRulesEditor : UserControl
 
         var on = _model.IsChecked == true;
         _model.IsEnabled = false;
-        var progress = new Progress<WorkProgress>(step => _modelText.Text = F("Lädt das Bildmodell … {0} von {1} MB", "Downloading the image model … {0} of {1} MB", step.Done / 1024, step.Total / 1024));
+        var progress = new Progress<WorkProgress>(step => _modelText.Text = F("Bildmodell wird geladen … {0} von {1} MB", "Downloading the image model … {0} of {1} MB", step.Done / 1024, step.Total / 1024));
         try
         {
             await ImageModelService.SetEnabledAsync(on, progress);
@@ -195,7 +192,7 @@ public sealed class InboxRulesEditor : UserControl
     internal sealed class RuleFields
     {
         private readonly InboxRulesEditor _owner;
-        private readonly TextBox _name = new() { MaxLength = InboxRules.MaxText, Watermark = T("z. B. Kassenzettel (leer: die Bedingungen sagen es)", "e.g. Receipts (empty: the conditions say it)"), MinWidth = 320 };
+        private readonly TextBox _name = new() { MaxLength = InboxRules.MaxText, Watermark = T("z. B. Kassenzettel", "e.g. Receipts"), MinWidth = 320 };
         private readonly Dictionary<string, CheckBox> _kinds = InboxRules.Kinds.ToDictionary(kind => kind, kind => new CheckBox { Content = InboxRules.KindName(kind), Margin = new Thickness(0, 0, 14, 4) });
         private readonly TextBox _sources = new() { Watermark = "WhatsApp, Download", MinWidth = 260 };
         private readonly TextBox _cameras = new() { Watermark = "iPhone, Nokia", MinWidth = 260 };
@@ -305,7 +302,7 @@ public sealed class InboxRulesEditor : UserControl
                 Spacing = 8,
                 Children =
                 {
-                    new MatIcon { Icon = "sparkles", Size = 16, VerticalAlignment = VerticalAlignment.Center },
+                    new MatIcon { Icon = "filter", Size = 16, VerticalAlignment = VerticalAlignment.Center },
                     new TextBlock { Text = F("Regel {0}", "Rule {0}", number), FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center },
                 },
             }, Dock.Left));
@@ -329,16 +326,17 @@ public sealed class InboxRulesEditor : UserControl
                 {
                     head,
                     Labeled("Name", _name),
-                    Part(T("WENN", "IF")),
+                    Part(T("Wenn", "If")),
                     Labeled(T("Art", "Kind"), kinds),
                     new WrapPanel
                     {
                         Children =
                         {
-                            Labeled(T("Quelle (Wörter des Ordners, mit Kommas)", "Source (words of the folder, separated by commas)"), _sources),
-                            Labeled(T("Kamera (Wörter des Modells, mit Kommas)", "Camera (words of the model, separated by commas)"), _cameras),
+                            Labeled(T("Quelle (Ordnername)", "Source (folder name)"), _sources),
+                            Labeled(T("Kamera (Modell)", "Camera (model)"), _cameras),
                         },
                     },
+                    new TextBlock { Text = T("Mehrere Wörter mit Kommas trennen.", "Separate several words with commas."), FontSize = MatTokens.Type.FsSm }.Themed("MatText.Muted"),
                     Labeled(T("Seitenverhältnis", "Aspect ratio"), aspects),
                     new WrapPanel { Children = { Labeled(T("Aufgenommen ab", "Taken from"), _from), Labeled(T("Aufgenommen bis", "Taken until"), _to) } },
                     new WrapPanel
@@ -346,10 +344,10 @@ public sealed class InboxRulesEditor : UserControl
                         Children =
                         {
                             Labeled(T("Ähnlich wie abgelehnte Fotos (Bildmodell)", "Similar to rejected photos (image model)"), _similar),
-                            Labeled(T("Inhalt (Bildmodell, Wörter mit Kommas)", "Content (image model, words separated by commas)"), _contents),
+                            Labeled(T("Inhalt (Bildmodell)", "Content (image model)"), _contents),
                         },
                     },
-                    Part(T("DANN", "THEN")),
+                    Part(T("Dann", "Then")),
                     _then,
                     _enabled,
                 },

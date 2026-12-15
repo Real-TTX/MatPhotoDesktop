@@ -418,7 +418,7 @@ public sealed class LibraryForm : UserControl
     {
         if (LibraryService.Current?.Id != id)
         {
-            _inboxRules.Show(null, T("Öffne die Bibliothek, um die Regeln ihres Eingangs zu sehen und zu ändern.", "Open the library to see and change the rules of its inbox."));
+            _inboxRules.Show(null, T("Öffne die Bibliothek, um ihre Importregeln zu bearbeiten.", "Open the library to edit its import rules."));
             return;
         }
 
