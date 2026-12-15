@@ -20,7 +20,7 @@ namespace MatPhoto.Tests;
 /// <c>video</c> in the answers (none from a MatPhoto older than the video API: <see cref="VideoApi"/>), <c>PUT …/video</c> with MatPhoto's rules, <c>play</c>
 /// and <c>render</c> – 202 while they are prepared, 422 when they fail.
 /// </summary>
-internal sealed class FakeMatPhoto : HttpMessageHandler
+internal sealed partial class FakeMatPhoto : HttpMessageHandler
 {
     public const string Token = "matphoto-token";
     public const string LibraryId = "7";
@@ -385,6 +385,11 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
         if (parts is ["libraries"])
         {
             return Ok(new[] { new MatPhotoLibraryDto(LibraryId, "Familie", _media.Count, CanWrite, "yyyy.MM.dd", RejectedTrashDays) });
+        }
+
+        if (parts[0] == "import")
+        {
+            return ImportRequest(request.Method, parts[1..], request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken));
         }
 
         if (parts[2..] is ["inbox-rules"])

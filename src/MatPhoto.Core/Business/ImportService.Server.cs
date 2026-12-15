@@ -1,0 +1,297 @@
+using MatPhoto.Core.Files;
+using MatPhoto.Core.Infrastructure;
+using MatPhoto.Core.Models;
+using MatPhoto.Core.Sources;
+
+namespace MatPhoto.Core.Business;
+
+/// <summary>
+/// The import MatPhoto runs for a MatPhoto library (<see cref="IServerImports"/>): "Einsortieren" of a waiting folder starts it (or opens its open review), the
+/// analysis and the run are MatPhoto's – asked every <see cref="ServerPollInterval"/> while it works –, the review is shown here as a plan with
+/// <see cref="ImportPlan.Token"/>: edits are sent with <c>decide</c> (start false) before a move or merge, "Importieren" is <c>decide</c> with start, "Import
+/// abbrechen" cancels it (the files wait again). The pictures of the review come from MatPhoto; "Zuletzt importiert" adds MatPhoto's history.
+/// </summary>
+public static partial class ImportService
+{
+    /// <summary>The long edge of the preview of the viewer of the review (a file of this computer).</summary>
+    public const int PreviewEdge = 1600;
+
+    /// <summary>MatPhoto's pictures of a review loaded at once.</summary>
+    private static readonly SemaphoreSlim ServerPictureGate = new(6);
+
+    /// <summary>What the review of a MatPhoto older than moving files, merging albums and skipping single files says (once).</summary>
+    public const string ServerUpdateMessage = "Zum Verschieben und Zusammenführen braucht MatPhoto ein Update.";
+
+    /// <summary>How often an import MatPhoto works on is asked again.</summary>
+    public static TimeSpan ServerPollInterval { get; internal set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>The open library sorts its waiting folders on its server (MatPhoto): "Einsortieren" is <see cref="SortOnServerAsync"/>.</summary>
+    public static bool SortsOnServer => LibraryService.Session?.Source is IServerImports;
+
+    /// <summary>
+    /// "Einsortieren" or "Weiter prüfen" of a row of "Wartet auf dich" of a MatPhoto library: MatPhoto's import of the folder – a new one, or the open review that
+    /// holds its files – as it is now.
+    /// </summary>
+    public static async Task<ServerImport> SortOnServerAsync(WaitingImport row, CancellationToken cancellationToken = default)
+    {
+        var (session, server) = ServerSession();
+        session.EnsureWritable();
+        var token = await server.StartImportAsync(row, cancellationToken);
+        try
+        {
+            return await server.GetImportAsync(token, cancellationToken);
+        }
+        catch (Platform.StorageException ex) when (ex.IsNotFound && row.Review is not null)
+        {
+            // the review went meanwhile (cancelled elsewhere, or its week was over): a new import of the folder
+            return await server.GetImportAsync(await server.StartImportAsync(row with { Review = null }, cancellationToken), cancellationToken);
+        }
+    }
+
+    /// <summary>MatPhoto's import as it is now.</summary>
+    public static Task<ServerImport> ServerImportAsync(string token, CancellationToken cancellationToken = default) =>
+        ServerSession().Server.GetImportAsync(token, cancellationToken);
+
+    /// <summary>
+    /// Asks MatPhoto every <see cref="ServerPollInterval"/> while it works on the import (gathers, analyses, imports), reporting how far it is; answers the import
+    /// once it waits for the review or ended.
+    /// </summary>
+    public static async Task<ServerImport> WaitForServerAsync(string token, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var (_, server) = ServerSession();
+        while (true)
+        {
+            var import = await server.GetImportAsync(token, cancellationToken);
+            progress?.Report(new WorkProgress(import.Done, import.Total, ""));
+            if (!import.IsWorking)
+            {
+                return import;
+            }
+
+            await Task.Delay(ServerPollInterval, cancellationToken);
+        }
+    }
+
+    /// <summary>Saves the review as <paramref name="plan"/> shows it ("Für später speichern", the page left): <c>decide</c> without start.</summary>
+    public static Task<ServerImport> SaveOnServerAsync(ImportPlan plan, CancellationToken cancellationToken = default)
+    {
+        var (session, server) = ServerSession(plan);
+        session.EnsureWritable();
+        return server.DecideImportAsync(plan, start: false, cancellationToken);
+    }
+
+    /// <summary>
+    /// Files of MatPhoto's review into another album (<paramref name="groupKey"/>) or – null – into a new album right after the album of the first, named
+    /// <paramref name="title"/> (else as MatPhoto names it). What the review shows is saved first.
+    /// </summary>
+    public static async Task<ServerImport> MoveOnServerAsync(ImportPlan plan, IReadOnlyCollection<string> keys, string? groupKey, string? title = null,
+        CancellationToken cancellationToken = default)
+    {
+        var (session, server) = ServerSession(plan);
+        session.EnsureWritable();
+        if (keys.Count == 0)
+        {
+            throw new BusinessException("Wähle mindestens eine Datei.", "Items");
+        }
+
+        await server.DecideImportAsync(plan, start: false, cancellationToken);
+        var name = title is { Length: > 0 } ? AlbumNames.Clean(title) : null;
+        return await server.MoveImportItemsAsync(plan.Token!, [.. keys], groupKey, name, cancellationToken);
+    }
+
+    /// <summary>Every file of one album of MatPhoto's review into another; the first goes. What the review shows is saved first.</summary>
+    public static async Task<ServerImport> MergeOnServerAsync(ImportPlan plan, string fromKey, string intoKey, CancellationToken cancellationToken = default)
+    {
+        var (session, server) = ServerSession(plan);
+        session.EnsureWritable();
+        if (fromKey == intoKey)
+        {
+            throw new BusinessException("Ein Album kann nicht mit sich selbst zusammengeführt werden.", "Group");
+        }
+
+        await server.DecideImportAsync(plan, start: false, cancellationToken);
+        return await server.MergeImportGroupsAsync(plan.Token!, fromKey, intoKey, cancellationToken);
+    }
+
+    /// <summary>"Import abbrechen": nothing is imported, the files wait again under "Wartet auf dich".</summary>
+    public static Task CancelOnServerAsync(string token, CancellationToken cancellationToken = default) =>
+        ServerSession().Server.CancelImportAsync(token, cancellationToken);
+
+    /// <summary>
+    /// "Importieren" of MatPhoto's review: the review as <paramref name="plan"/> shows it with start, then MatPhoto is asked until it is done; the new photos come
+    /// into the index from MatPhoto's change feed. A run that failed answers what MatPhoto says as an error of the result.
+    /// </summary>
+    public static async Task<ImportResult> RunOnServerAsync(ImportPlan plan, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default)
+    {
+        var (session, server) = ServerSession(plan);
+        session.EnsureWritable();
+        var started = await server.DecideImportAsync(plan, start: true, cancellationToken);
+        var import = started.IsWorking ? await WaitForServerAsync(started.Token, progress, cancellationToken) : started;
+        switch (import.State)
+        {
+            case ServerImportState.Review:
+                throw new BusinessException("MatPhoto hat den Import nicht gestartet.");
+            case ServerImportState.Cancelled:
+                throw new BusinessException("Der Import wurde abgebrochen.");
+        }
+
+        try
+        {
+            await LibraryService.PollAsync(cancellationToken);
+        }
+        catch (Exception ex) when (ex is IOException or Platform.StorageException or HttpRequestException)
+        {
+            Log.Info($"Import: the new photos come with the next look at MatPhoto ({ex.GetType().Name})");
+        }
+
+        var errors = import.Errors.ToList();
+        if (import.State == ServerImportState.Failed)
+        {
+            errors.Insert(0, import.Message is { Length: > 0 } message ? message : "MatPhoto konnte den Import nicht beenden.");
+        }
+
+        return new ImportResult(import.Imported, import.Skipped, Math.Max(import.Failed, import.State == ServerImportState.Failed ? 1 : 0), import.Albums, errors)
+        {
+            Rejected = import.Rejected,
+            Discarded = import.Discarded,
+            Waiting = import.Waiting,
+        };
+    }
+
+    /// <summary>
+    /// "Zuletzt importiert": the imports of this computer into the open library and – a MatPhoto library – the imports MatPhoto ran for the account, newest first.
+    /// </summary>
+    public static async Task<IReadOnlyList<ImportRun>> HistoryAsync(int limit = 10, CancellationToken cancellationToken = default)
+    {
+        var runs = History(limit).ToList();
+        if (LibraryService.Session is { Source: IServerImports server })
+        {
+            try
+            {
+                runs.AddRange(await server.ImportHistoryAsync(cancellationToken));
+            }
+            catch (Exception ex) when (ex is IOException or Platform.StorageException or HttpRequestException)
+            {
+                Log.Info($"Import: MatPhoto's history could not be read ({ex.GetType().Name})");
+            }
+        }
+
+        return [.. runs.OrderByDescending(run => run.Date).Take(limit)];
+    }
+
+    /// <summary>
+    /// The albums a group of a review can go into, the ones of the dates nearest to <paramref name="near"/> first: of the library (<see cref="AlbumChoices"/>), of
+    /// MatPhoto's review its album choices of this library.
+    /// </summary>
+    public static IReadOnlyList<string> AlbumChoicePaths(ImportPlan plan, DateOnly? near) => plan.Token is null
+        ? [.. AlbumChoices(near).Select(album => album.Path)]
+        : [.. plan.ServerAlbums
+            .Where(album => !LibraryLayout.IsYearFolder(album.Path) && !LibraryLayout.IsImportsPath(album.Path))
+            .OrderBy(album => album.Date is { } date && near is { } day ? Math.Abs(date.DayNumber - day.DayNumber) : int.MaxValue)
+            .ThenByDescending(album => album.Date ?? DateOnly.MinValue)
+            .ThenBy(album => album.Path, StringComparer.CurrentCultureIgnoreCase)
+            .Select(album => album.Path)
+            .Distinct(StringComparer.OrdinalIgnoreCase)];
+
+    /// <summary>Where a new album of MatPhoto's review goes: its name in the folder of "Neue Alben in" (MatPhoto makes no year folder).</summary>
+    public static string ServerAlbumPath(ImportGroup group, string into) =>
+        LibraryLayout.Join(MatPhotoImports.ServerFolder(into), AlbumNames.Compose(group.Date, group.Title, LibraryService.Current?.AlbumDateFormat ?? "yyyy.MM.dd"));
+
+    /// <summary>The places of "Neue Alben in" of a review: of MatPhoto's review the top of the library, not its year folders (MatPhoto makes none).</summary>
+    public static IReadOnlyList<AlbumPlace> IntoChoices(ImportPlan plan) =>
+        [.. AlbumService.MoveTargets().Where(place => plan.Token is null || !(place.Path.Length == 0 && LibraryService.Current?.UsesYearFolders == true))];
+
+    /// <summary>A small picture of a file of the review: of this computer's file (<see cref="ThumbnailAsync(ImportItem, CancellationToken)"/>) or MatPhoto's.</summary>
+    public static Task<byte[]?> ThumbnailAsync(ImportPlan plan, ImportItem item, CancellationToken cancellationToken = default) =>
+        plan.Token is null ? ThumbnailAsync(item, cancellationToken) : ServerPictureAsync(plan, item, preview: false, cancellationToken);
+
+    /// <summary>
+    /// The picture of the viewer of the review: this computer's file at <see cref="PreviewEdge"/>, MatPhoto's preview (its thumbnail when it has none, or is older
+    /// than the preview); null for a video or a file that cannot be read.
+    /// </summary>
+    public static async Task<byte[]?> PreviewAsync(ImportPlan plan, ImportItem item, CancellationToken cancellationToken = default)
+    {
+        if (plan.Token is not null)
+        {
+            return await ServerPictureAsync(plan, item, preview: true, cancellationToken) ?? await ServerPictureAsync(plan, item, preview: false, cancellationToken);
+        }
+
+        if (item.Kind != MediaKind.Photo)
+        {
+            return null;
+        }
+
+        return await Task.Run(() =>
+        {
+            try
+            {
+                return ThumbnailService.Render(item.SourcePath, DevelopSettings.Default, PreviewEdge);
+            }
+            catch (Exception ex) when (ex is Imaging.ImageDecodeException or IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }, cancellationToken);
+    }
+
+    private static async Task<byte[]?> ServerPictureAsync(ImportPlan plan, ImportItem item, bool preview, CancellationToken cancellationToken)
+    {
+        if (!item.HasThumbnail || (preview && !plan.ServerEdits) || LibraryService.Session is not { Source: IServerImports server } session || session.Library.Id != plan.LibraryId)
+        {
+            return null;
+        }
+
+        var key = $"{plan.LibraryId:N}|{plan.Token}|{item.SourcePath}|{(preview ? "preview" : "thumb")}";
+        if (Thumbnails.TryGetValue(key, out var cached))
+        {
+            return cached;
+        }
+
+        // the slot is taken and given back on the thread pool (as ThumbnailAsync)
+        return await Task.Run(async () =>
+        {
+            await ServerPictureGate.WaitAsync(cancellationToken);
+            try
+            {
+                var jpeg = await server.GetImportPictureAsync(plan.Token!, item.SourcePath, preview, cancellationToken);
+                if (jpeg is not null && !preview)
+                {
+                    if (Thumbnails.Count >= MaxThumbnails)
+                    {
+                        Thumbnails.Clear();
+                    }
+
+                    Thumbnails[key] = jpeg;
+                }
+
+                return jpeg;
+            }
+            catch (Exception ex) when (ex is IOException or Platform.StorageException or HttpRequestException)
+            {
+                return null;
+            }
+            finally
+            {
+                ServerPictureGate.Release();
+            }
+        }, cancellationToken);
+    }
+
+    /// <summary>The open library and its server's import; <paramref name="plan"/>: a review of it (one of another library is refused).</summary>
+    private static (LibrarySession Session, IServerImports Server) ServerSession(ImportPlan? plan = null)
+    {
+        var session = LibraryService.RequireSession();
+        LibraryService.BindTo(session);
+        if (session.Source is not IServerImports server)
+        {
+            throw new BusinessException("Diese Bibliothek sortiert MatPhoto Desktop selbst ein.");
+        }
+
+        if (plan is not null && (plan.Token is null || (plan.LibraryId != Guid.Empty && plan.LibraryId != session.Library.Id)))
+        {
+            throw new BusinessException("Diese Prüfung gehört zu einer anderen Bibliothek.");
+        }
+
+        return (session, server);
+    }
+}

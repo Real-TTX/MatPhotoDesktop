@@ -173,6 +173,244 @@ public sealed record MatPhotoTrashDto(string Id, string OriginalPath, string Fil
 
 public sealed record MatPhotoCollectionDto(string Id, string Name, string Description, IReadOnlyList<string> MediaIds, PhotoFilter? SmartFilter, DateTimeOffset UpdateDate);
 
+// ---- The import MatPhoto runs (docs/MATPHOTO-API.md "The import of a MatPhoto library"); ids are strings, every field of 15.12.2026 may be missing ----------
+
+/// <summary>
+/// A folder of an import folder that waits for the account (<c>GET import/waiting</c>): its library, path and name, its files and – since 15.12.2026 – the open
+/// review that holds files of it (<see cref="Review"/>, its token) and how many it holds.
+/// </summary>
+public sealed record MatPhotoWaitingDto
+{
+    public string Library { get; init; } = "";
+
+    public string LibraryName { get; init; } = "";
+
+    public string Path { get; init; } = "";
+
+    public string Name { get; init; } = "";
+
+    /// <summary><c>web</c>, <c>device</c> or <c>other</c>.</summary>
+    public string Kind { get; init; } = "";
+
+    public string? Device { get; init; }
+
+    public string? DeviceName { get; init; }
+
+    public int Count { get; init; }
+
+    public long Bytes { get; init; }
+
+    public bool Owned { get; init; }
+
+    public string? Review { get; init; }
+
+    public int Held { get; init; }
+}
+
+/// <summary>An import started (<c>POST import</c>), or the open review of the same files (<c>reopened</c>).</summary>
+public sealed record MatPhotoImportStarted
+{
+    public string Token { get; init; } = "";
+
+    public bool Reopened { get; init; }
+}
+
+/// <summary>Where an import reads: a folder of a storage or an upload of the web.</summary>
+public sealed record MatPhotoImportSourceDto
+{
+    public string Kind { get; init; } = "storage";
+
+    public string? Storage { get; init; }
+
+    public string? Name { get; init; }
+
+    public string? Path { get; init; }
+
+    public bool Move { get; init; }
+}
+
+/// <summary>Where the new albums of an import go: a library and a folder in it ("": its top).</summary>
+public sealed record MatPhotoImportTargetDto
+{
+    public string? Library { get; init; }
+
+    public string Folder { get; init; } = "";
+}
+
+/// <summary>An album that exists (the one a group goes into).</summary>
+public sealed record MatPhotoAlbumRefDto
+{
+    public string Id { get; init; } = "";
+
+    public string Library { get; init; } = "";
+
+    public string Path { get; init; } = "";
+}
+
+/// <summary>Why a file is in "Aussortieren": the words of the rule, what it does (<c>suggest</c>, <c>reject</c>, <c>discard</c>), whether it was taken back out.</summary>
+public sealed record MatPhotoImportRuleDto
+{
+    public string Reason { get; init; } = "";
+
+    public string Then { get; init; } = "suggest";
+
+    public bool Dismissed { get; init; }
+}
+
+/// <summary>A file of an import: <c>fate</c> its own (<c>import</c>, <c>reject</c>, <c>discard</c>, <c>skip</c>) or null (as its group).</summary>
+public sealed record MatPhotoImportItemDto
+{
+    public string Id { get; init; } = "";
+
+    public string FileName { get; init; } = "";
+
+    public string Kind { get; init; } = "photo";
+
+    public DateTime? TakenDate { get; init; }
+
+    public string? City { get; init; }
+
+    public bool Duplicate { get; init; }
+
+    public string State { get; init; } = "";
+
+    public string? Error { get; init; }
+
+    public string? Fate { get; init; }
+
+    public MatPhotoImportRuleDto? Rule { get; init; }
+
+    /// <summary>Null: a MatPhoto older than it (the thumbnail is asked for).</summary>
+    public bool? HasThumb { get; init; }
+}
+
+/// <summary>An album MatPhoto's import suggests (<c>include</c> false: skipped; <c>fate</c> of its files <c>import</c>, <c>reject</c>, <c>discard</c>).</summary>
+public sealed record MatPhotoImportGroupDto
+{
+    public string Id { get; init; } = "";
+
+    public int Position { get; init; }
+
+    public string Name { get; init; } = "";
+
+    public DateTime? StartDate { get; init; }
+
+    public DateTime? EndDate { get; init; }
+
+    public string? Place { get; init; }
+
+    /// <summary><c>time</c>, <c>place</c>, <c>folder</c>, <c>screenshots</c>, <c>nodate</c>.</summary>
+    public string Reason { get; init; } = "time";
+
+    public bool Include { get; init; } = true;
+
+    public MatPhotoAlbumRefDto? ExistingAlbum { get; init; }
+
+    public IReadOnlyList<MatPhotoImportItemDto> Items { get; init; } = [];
+
+    public string? Fate { get; init; }
+}
+
+/// <summary>An album a group may go into (of a library the account may change, near the dates of the import).</summary>
+public sealed record MatPhotoAlbumChoiceDto
+{
+    public string Id { get; init; } = "";
+
+    public string Library { get; init; } = "";
+
+    public string Path { get; init; } = "";
+
+    public string Name { get; init; } = "";
+
+    public DateTime? StartDate { get; init; }
+}
+
+/// <summary>
+/// An import as MatPhoto's review shows it (<c>GET import/{token}</c>). <see cref="Inbox"/>, <see cref="CanSkip"/> and <see cref="Waiting"/> are null from a
+/// MatPhoto older than 15.12.2026.
+/// </summary>
+public sealed record MatPhotoImportDto
+{
+    public string Token { get; init; } = "";
+
+    /// <summary><c>collecting</c>, <c>analyzing</c>, <c>review</c>, <c>importing</c>, <c>done</c>, <c>failed</c>, <c>cancelled</c>.</summary>
+    public string State { get; init; } = "";
+
+    public MatPhotoImportSourceDto Source { get; init; } = new();
+
+    public int Total { get; init; }
+
+    public int Done { get; init; }
+
+    public int Imported { get; init; }
+
+    public int Skipped { get; init; }
+
+    public int Failed { get; init; }
+
+    public string? Message { get; init; }
+
+    public MatPhotoImportTargetDto Target { get; init; } = new();
+
+    public IReadOnlyList<MatPhotoImportGroupDto> Groups { get; init; } = [];
+
+    public IReadOnlyList<MatPhotoAlbumChoiceDto> AlbumChoices { get; init; } = [];
+
+    public IReadOnlyList<MatPhotoImportItemDto> Duplicates { get; init; } = [];
+
+    public IReadOnlyList<MatPhotoImportItemDto> Unreadable { get; init; } = [];
+
+    public bool InPlace { get; init; }
+
+    public int Rejected { get; init; }
+
+    public int Discarded { get; init; }
+
+    public bool? Inbox { get; init; }
+
+    public bool? CanSkip { get; init; }
+
+    public int? Waiting { get; init; }
+}
+
+/// <summary>The decisions of the review (<c>POST import/{token}/decide</c>): what is left out (or null) stays as it is.</summary>
+public sealed record MatPhotoImportDecision(MatPhotoDecisionTarget? Target, IReadOnlyList<MatPhotoDecisionGroup> Groups, IReadOnlyList<MatPhotoDecisionItem> Items, bool Start);
+
+public sealed record MatPhotoDecisionTarget(string? Library, string? Folder);
+
+/// <summary>
+/// A group decided: <c>name</c> null keeps MatPhoto's; <c>existingAlbum</c> null is a new folder (always sent); <c>fate</c> null keeps it (a skipped group keeps
+/// the fate it goes back to).
+/// </summary>
+public sealed record MatPhotoDecisionGroup(string Id, string? Name, bool Include, string? ExistingAlbum, string? Fate);
+
+/// <summary>A file decided: <c>fate</c> null follows its group; <c>dismissed</c> null leaves "Aussortieren" as it is.</summary>
+public sealed record MatPhotoDecisionItem(string Id, string? Fate, bool? Dismissed);
+
+/// <summary>An import of the history (<c>GET import/history</c>).</summary>
+public sealed record MatPhotoImportRowDto
+{
+    public string Token { get; init; } = "";
+
+    public string Source { get; init; } = "";
+
+    public string State { get; init; } = "";
+
+    public int Total { get; init; }
+
+    public int Imported { get; init; }
+
+    public int Skipped { get; init; }
+
+    public int Failed { get; init; }
+
+    public DateTimeOffset CreateDate { get; init; }
+
+    public DateTimeOffset? FinishedDate { get; init; }
+
+    public bool Automatic { get; init; }
+}
+
 /// <summary>
 /// MatPhoto's API for apps (<c>/api/apps/v1</c>, docs/MATPHOTO-API.md): a device signs in once in the browser (device link, like MatCloud) and gets a token;
 /// every call sends it as a bearer token. Errors become <see cref="StorageException"/> with German messages.
@@ -544,6 +782,59 @@ internal sealed class MatPhotoClient : IDisposable
 
     public Task DeleteCollectionAsync(string library, string id, CancellationToken cancellationToken) =>
         SendAsync<JsonElement>(HttpMethod.Delete, $"libraries/{Esc(library)}/collections/{Esc(id)}", null, cancellationToken);
+
+    // ---- The import MatPhoto runs ------------------------------------------------------------------------------------
+
+    /// <summary>What waits for the account in the import folders of the libraries it may import into (every library: the caller picks its own).</summary>
+    public Task<IReadOnlyList<MatPhotoWaitingDto>> GetWaitingImportsAsync(CancellationToken cancellationToken) =>
+        SendAsync<IReadOnlyList<MatPhotoWaitingDto>>(HttpMethod.Get, "import/waiting", null, cancellationToken);
+
+    /// <summary>Starts the import of a folder of a storage (a folder of a library's import folder is sorted within it) – or answers the open review of it.</summary>
+    public Task<MatPhotoImportStarted> StartImportAsync(string storage, string path, bool move, CancellationToken cancellationToken) =>
+        SendAsync<MatPhotoImportStarted>(HttpMethod.Post, "import", new { storage, path, move }, cancellationToken);
+
+    public Task<MatPhotoImportDto> GetImportAsync(string token, CancellationToken cancellationToken) =>
+        SendAsync<MatPhotoImportDto>(HttpMethod.Get, $"import/{Esc(token)}", null, cancellationToken);
+
+    /// <summary>
+    /// The thumbnail (<c>thumb</c>) or the preview (<c>preview</c>) of a file of an import; null when MatPhoto has none (its own 404). A bare 404 (an older
+    /// MatPhoto without the preview) is a <see cref="StorageException"/> with <see cref="StorageException.IsNotFound"/> and not <see cref="StorageException.IsAnswered"/>.
+    /// </summary>
+    public async Task<byte[]?> GetImportPictureAsync(string token, string item, string kind, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"import/{Esc(token)}/items/{Esc(item)}/{kind}");
+        using var response = await SendRequestAsync(request, cancellationToken);
+        try
+        {
+            await EnsureSuccessAsync(response, cancellationToken);
+        }
+        catch (StorageException ex) when (ex.IsNotFound && ex.IsAnswered)
+        {
+            return null;
+        }
+
+        return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+    }
+
+    /// <summary>The decisions of the review (<c>start</c>: the import runs); answers the import. A refusal on its field is a <see cref="BusinessException"/>; nothing is saved then.</summary>
+    public Task<MatPhotoImportDto> DecideImportAsync(string token, MatPhotoImportDecision decision, CancellationToken cancellationToken) =>
+        SendAsync<MatPhotoImportDto>(HttpMethod.Post, $"import/{Esc(token)}/decide", decision, cancellationToken);
+
+    /// <summary>Files into a group – or (<paramref name="group"/> null) into a new group of them, named <paramref name="name"/> or as the analysis names them.</summary>
+    public Task<MatPhotoImportDto> MoveImportItemsAsync(string token, IReadOnlyList<string> items, string? group, string? name, CancellationToken cancellationToken) =>
+        SendAsync<MatPhotoImportDto>(HttpMethod.Post, $"import/{Esc(token)}/move", new { items, group, name }, cancellationToken);
+
+    /// <summary>Every file of <paramref name="group"/> into <paramref name="into"/>; the first group is gone.</summary>
+    public Task<MatPhotoImportDto> MergeImportGroupsAsync(string token, string group, string into, CancellationToken cancellationToken) =>
+        SendAsync<MatPhotoImportDto>(HttpMethod.Post, $"import/{Esc(token)}/merge", new { group, into }, cancellationToken);
+
+    /// <summary>Cancels an import that does not run (the files of an import folder wait again); a running or done one is a conflict.</summary>
+    public Task CancelImportAsync(string token, CancellationToken cancellationToken) =>
+        SendAsync<JsonElement>(HttpMethod.Post, $"import/{Esc(token)}/cancel", new { }, cancellationToken);
+
+    /// <summary>The imports of the account, newest first.</summary>
+    public Task<IReadOnlyList<MatPhotoImportRowDto>> GetImportHistoryAsync(CancellationToken cancellationToken) =>
+        SendAsync<IReadOnlyList<MatPhotoImportRowDto>>(HttpMethod.Get, "import/history", null, cancellationToken);
 
     public void Dispose()
     {

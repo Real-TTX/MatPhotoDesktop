@@ -131,6 +131,9 @@ public sealed record ImportItem
 
     /// <summary>What the image model sees in the file (step 4), when a rule asks for it and the model works on this computer.</summary>
     public float[]? Embedding { get; init; }
+
+    /// <summary>False: MatPhoto has no thumbnail of this file of its import (<c>hasThumb</c>: it could not read it) – none is asked for.</summary>
+    public bool HasThumbnail { get; init; } = true;
 }
 
 /// <summary>
@@ -230,6 +233,97 @@ public sealed record ImportPlan
 
     /// <summary>The files of "Aussortieren": a rule fits them and the person did not take them back out.</summary>
     public IReadOnlyList<ImportItem> Cleanup => [.. Groups.SelectMany(group => group.Items).Where(item => item.IsCleanup)];
+
+    /// <summary>
+    /// The import MatPhoto runs for this review (a MatPhoto library: <c>import/{token}</c>), null for an import of this computer. Its keys are MatPhoto's ids (a
+    /// group's <see cref="ImportGroup.Key"/>, a file's <see cref="ImportItem.SourcePath"/>); every edit goes to MatPhoto.
+    /// </summary>
+    public string? Token { get; init; }
+
+    /// <summary>False: a file not imported is gone afterwards (an upload into MatPhoto's own volume) – no file is skipped, an album is "Nicht importieren".</summary>
+    public bool CanSkip { get; init; } = true;
+
+    /// <summary>
+    /// MatPhoto's review takes the edits of 15.12.2026 (a file skipped, files moved, albums merged, the preview of a file). False for an older MatPhoto: its albums
+    /// are switched on and off, named and put into albums only.
+    /// </summary>
+    public bool ServerEdits { get; init; } = true;
+
+    /// <summary>The albums of the library a group of MatPhoto's review can go into (MatPhoto's <c>albumChoices</c> of this library, with their ids).</summary>
+    public IReadOnlyList<ServerAlbum> ServerAlbums { get; init; } = [];
+
+    /// <summary>Files can be skipped one by one: they stay where they are (MatPhoto: only an import that knows it).</summary>
+    public bool SkipsFiles => CanSkip && (Token is null || ServerEdits);
+
+    /// <summary>Files can be moved between albums and albums merged (MatPhoto: only an import that knows it).</summary>
+    public bool MovesFiles => Token is null || ServerEdits;
+}
+
+/// <summary>An album of a MatPhoto library an album of MatPhoto's review may go into: its id there, its path, its name and date.</summary>
+public sealed record ServerAlbum(string Id, string Path, string Name, DateOnly? Date);
+
+/// <summary>Where an import MatPhoto runs is (its <c>state</c>).</summary>
+public enum ServerImportState
+{
+    /// <summary>The files are being gathered (an upload).</summary>
+    Collecting = 0,
+
+    Analyzing = 1,
+
+    /// <summary>It waits for the person's decisions.</summary>
+    Review = 2,
+
+    Importing = 3,
+
+    Done = 4,
+
+    Failed = 5,
+
+    Cancelled = 6,
+}
+
+/// <summary>
+/// An import MatPhoto runs for a MatPhoto library ("Wartet auf dich" → "Einsortieren"): its state, how far it is, what it did and – in review – its albums as a
+/// plan of the review (<see cref="ImportPlan.Token"/>).
+/// </summary>
+public sealed record ServerImport
+{
+    public string Token { get; init; } = "";
+
+    public ServerImportState State { get; init; }
+
+    /// <summary>The files read (analysing) or imported (importing) of <see cref="Total"/>.</summary>
+    public int Done { get; init; }
+
+    public int Total { get; init; }
+
+    public int Imported { get; init; }
+
+    /// <summary>Not imported: duplicates, skipped and discarded files.</summary>
+    public int Skipped { get; init; }
+
+    public int Failed { get; init; }
+
+    public int Rejected { get; init; }
+
+    public int Discarded { get; init; }
+
+    /// <summary>The files of a done import that still wait in the import folder (skipped, switched off, not readable).</summary>
+    public int Waiting { get; init; }
+
+    /// <summary>What MatPhoto says of a failed import, or null.</summary>
+    public string? Message { get; init; }
+
+    /// <summary>The albums of the library its files went into (paths; a done import).</summary>
+    public IReadOnlyList<string> Albums { get; init; } = [];
+
+    /// <summary>The files that failed, each with why ("IMG_1.HEIC: …").</summary>
+    public IReadOnlyList<string> Errors { get; init; } = [];
+
+    public ImportPlan Plan { get; init; } = new();
+
+    /// <summary>MatPhoto works on it: it is asked again every <c>ImportService.ServerPollInterval</c>.</summary>
+    public bool IsWorking => State is ServerImportState.Collecting or ServerImportState.Analyzing or ServerImportState.Importing;
 }
 
 /// <summary>How far an import or an export is.</summary>
@@ -318,6 +412,9 @@ public sealed record ImportRun
 
     /// <summary>The import was stopped before its end.</summary>
     public bool Cancelled { get; init; }
+
+    /// <summary>An import MatPhoto ran (<c>import/history</c>), null for one of this computer.</summary>
+    public string? Token { get; init; }
 }
 
 /// <summary>A file an import put into a library: its path there, and whether the library had it already (MatPhoto answers the photo that has it).</summary>

@@ -72,6 +72,7 @@ internal sealed class TestData : IDisposable
         VideoService.AvailableForTests = null;
         Pages.VideoPage.ResetSessionForTests();
         Core.Sources.MatPhotoClient.HandlerFactory = () => null;
+        Core.Business.ImportService.ServerPollInterval = TimeSpan.FromMilliseconds(20);
         ThumbnailService.ClearMemory();
         Controls.PhotoImages.Clear();
 

@@ -20,7 +20,7 @@ namespace MatPhoto.Core.Business;
 /// <see cref="WaitingAsync"/>) is sorted within the library (<see cref="ImportPlan.InPlace"/>): grouped by time and place, its files moved. Each import is kept
 /// in this computer's history (<see cref="History"/>).
 /// </summary>
-public static class ImportService
+public static partial class ImportService
 {
     /// <summary>More than this many hours between two photos on different days start a new album (MatPhoto's <c>ImportGapHours</c>).</summary>
     public const int GapHours = 8;
