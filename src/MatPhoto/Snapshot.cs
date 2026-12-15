@@ -55,7 +55,7 @@ internal static class Snapshot
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-video", "main-albums", "main-album-form", "main-explore", "main-people", "main-person", "main-collections", "main-collection-form",
-        "main-import", "main-import-review", "main-import-cleanup", "main-libraries", "main-library-form", "main-library-connection", "main-library-import", "main-presets", "main-presets-export", "main-preset-form",
+        "main-import", "main-import-review", "main-import-sort", "main-import-cleanup", "main-libraries", "main-library-form", "main-library-connection", "main-library-import", "main-presets", "main-presets-export", "main-preset-form",
         "main-export-preset-form", "main-trash", "main-rejected",
         .. SettingsTabs.Select(tab => $"main-settings-{tab}"),
         "main-about", "main-folded", "toast",
@@ -298,6 +298,9 @@ internal static class Snapshot
             Wait(ThumbnailService.GetThumbnailAsync(photo));
         }
 
+        // what waits in the import folder (an iPhone's backup on the NAS, a web upload): "Wartet auf dich"
+        CreateWaiting(folder);
+
         // an import of this computer for "Zuletzt importiert"
         AppStore.AddImportRun(new ImportRun
         {
@@ -332,7 +335,24 @@ internal static class Snapshot
         return card;
     }
 
-    /// <summary>A phone's folder for "Aufräumen?": photos of the samples, a screenshot, two receipts WhatsApp sent (tall).</summary>
+    /// <summary>
+    /// The import folder of the sample library (<c>Imports</c>, never read as albums): the backup of Anna's iPhone in its month folders and an upload of the web –
+    /// photos of the samples taken again.
+    /// </summary>
+    private static void CreateWaiting(string library)
+    {
+        var photos = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Where(photo => photo.Kind == MediaKind.Photo).OrderBy(photo => photo.Path, StringComparer.Ordinal).ToList();
+        var targets = new[] { Path.Combine(library, "Imports", "Backup Anna iPhone", "2026", "2026.11"), Path.Combine(library, "Imports", "2026.11.10 Anna Web") };
+        for (var index = 0; index < photos.Count; index++)
+        {
+            var target = targets[index % 3 == 2 ? 1 : 0];
+            Directory.CreateDirectory(target);
+            var file = Path.Combine(library, photos[index].Path.Replace('/', Path.DirectorySeparatorChar));
+            File.WriteAllBytes(Path.Combine(target, Path.GetFileName(file)), [.. File.ReadAllBytes(file), .. "4"u8.ToArray()]);
+        }
+    }
+
+    /// <summary>A phone's folder for "Aussortieren": photos of the samples, a screenshot, two receipts WhatsApp sent (tall).</summary>
     private static string CreatePhone()
     {
         var phone = Path.Combine(AppPaths.DataDirectory, "Handy");
@@ -480,6 +500,7 @@ internal static class Snapshot
         Save(window, folder, $"main-collection-form-{theme}.png", report);
 
         window.ShowImport();
+        Wait(window.ImportPage.WaitingLoaded);
         Settle(window);
         Save(window, folder, $"main-import-{theme}.png", report);
         var plan = Wait(ImportService.AnalyzeAsync(CreateCard()));
@@ -489,7 +510,19 @@ internal static class Snapshot
         Save(window, folder, $"main-import-review-{theme}.png", report);
         window.ImportPage.ShowSources();
 
-        // the rules of the inbox: "Aufräumen?" of a phone's folder – its screenshot suggested, the receipts WhatsApp sent discarded by a rule – and a photo rejected
+        // "Einsortieren" of the iPhone's backup: within the library, no "Dateien"; two photos chosen (the bar), one skipped
+        Wait(window.ImportPage.WaitingLoaded);
+        Wait(window.ImportPage.SortAsync(window.ImportPage.Waiting.Single(row => row.Name.StartsWith("Backup", StringComparison.Ordinal))));
+        Wait(window.ImportPage.PicturesLoaded);
+        var sorted = window.ImportPage.Groups.SelectMany(group => group.Items).Select(item => item.SourcePath).ToList();
+        window.ImportPage.SetFates([sorted[0]], ImportFate.Skip);
+        window.ImportPage.Select(sorted[1], Avalonia.Input.KeyModifiers.None);
+        window.ImportPage.Select(sorted[2], Avalonia.Input.KeyModifiers.Control);
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-import-sort-{theme}.png", report);
+        window.ImportPage.ShowSources();
+
+        // the import rules: "Aussortieren" of a phone's folder – its screenshot suggested, the receipts WhatsApp sent discarded by a rule – and a photo rejected
         Wait(ImportService.SaveRulesAsync([new InboxRule { Kinds = ["screenshots"] }, new InboxRule { Name = "Kassenzettel", Sources = ["WhatsApp"], Aspects = ["tall"], Then = InboxRuleAction.Discard }]));
         var phone = Wait(ImportService.AnalyzeAsync(CreatePhone()));
         window.ImportPage.ShowPlan(phone with { SourceFolder = PhoneShownAs });

@@ -43,10 +43,15 @@ the value reads it as off, an autostart already set up stays).
     index and forgotten by the scan when the file changed –, new albums inside an album, a group into an album, a place gone told at "Into",
     sidecar and file time carried, moving emptying the card (sidecars, Adobe's too, folders left with system leftovers) and keeping what
     was not imported, the history; the rules of the inbox (`InboxRulesTests`: MatPhoto's JSON both ways and its fields, the first rule that fits,
-    the file of a folder library, the review's reasons and fates – rejected with its moment, discarded left on the card or into the system's trash with
-    its sidecar, a group discarded whole, a file of an album switched off –, a MatPhoto library's rules through `FakeMatPhoto` and its marks, an older
+    the file of a folder library, the review's reasons and fates – rejected with its moment, discarded left on the card or into the library's trash under
+    `Imports/` with its sidecar (brought back it waits there), a group discarded whole, a skipped album waiting with what a rule discards while a file the
+    person discarded goes, into MatPhoto the system's trash only where there surely is one –, a MatPhoto library's rules through `FakeMatPhoto` and its marks, an older
     MatPhoto; step 4 with a stand-in model – the mean colour as the embedding –: a receipt rejected, the next one discarded by "ähnlich", a word, off on
-    this computer nothing; with `MATPHOTO_IMAGE_MODEL` the real model); into MatPhoto the sidecar in the upload (an older MatPhoto: the marks put after it), `contentHash` saving
+    this computer nothing; with `MATPHOTO_IMAGE_MODEL` the real model); the import folder and the review's editing (`ImportSortingTests`: `Imports` (any case)
+    never scanned, never an album or a target, an index of before losing its rows; "Wartet auf dich" by the folders below it; a waiting folder sorted within
+    the library – no folder albums, moved with its sidecar, a journal line `Moved` another computer takes, skipped files waiting, discarded and known files into
+    the library's trash, month folders gone, the device's folder kept –; a folder around the library or in it refused, a neighbour of a longer name not; a run
+    stopped halfway leaving no empty album and the rest imported once (`Remaining`); skip against a rule's fate; `MoveItems`/`NewGroup`/`Merge`); into MatPhoto the sidecar in the upload (an older MatPhoto: the marks put after it), `contentHash` saving
     every download and MatPhoto's own duplicate answer leaving the card as it is), albums inside
     albums (`AlbumNestingTests`: a move with photos, sidecars and the albums inside, back to "Oberste Ebene", what is refused (also hidden
     folders and the trash that are there on disk, a year's name at the top – in a library without year folders too –, a folder the index still
@@ -133,7 +138,7 @@ the value reads it as off, an autostart already set up stays).
     search goes –, an album at the top of the library
     keeping its place, the delete question naming the albums inside, the photos directly in the
     library folder as no album, a year folder with photos of its own neither edited, moved nor dragged), smart collection, the import
-    review (thumbnails loaded, places, "Neue Alben in", "Wohin" an album of the library, an album switched off, the history, the same card
+    review (thumbnails loaded, places, "Neue Alben in", "Album" an album of the library, an album skipped, the history, the same card
     again with what the library has folded away), the KI tab with describing and the search by meaning, the photo view (a look and its
     strength, the crop frame, Esc out of cropping, before | after, zoom, E, the assistant, undo; the crop as a mode of its own – leaving it
     or switching the library writes nothing, never into another library –, the crop frame by pointer with and without a ratio, Enter in the
@@ -153,7 +158,9 @@ the value reads it as off, an autostart already set up stays).
     the XMP files, a face ticked and "Nicht diese Person", the grid with the person filter and back to the person, a name another person has joining
     them; `ExploreWindowTests`: Entdecken above Personen in the menu, the people row, the cards with their covers, a card opening the grid of its photos
     and back, a library without photos; `InboxWindowTests`: the library form's tab "Import" (a rule added and filled, saved into `.thixphoto/inbox-rules.json`), the review with
-  "Aufräumen?" folded, "Was passiert" per album, a photo rejected, "Alle verwerfen", one taken back out and the run; `RejectedWindowTests`: Abgelehnt right below Papierkorb with the rejected photo not dimmed and "Alle in den
+  "Aussortieren" folded, "Aktion" per album, a photo rejected, "Alle verwerfen", one taken back out and the run; photos chosen with Ctrl/Shift and the bar,
+  "Neues Album aus Auswahl" and its title, a photo dropped on another album, albums merged and skipped, "Dateien" kept and the result; "Wartet auf dich"
+  sorting the import folder within the library (no "Dateien"), a review dropped when another library is opened; `RejectedWindowTests`: Abgelehnt right below Papierkorb with the rejected photo not dimmed and "Alle in den
     Papierkorb" (asked first: cancelled nothing, confirmed both into the trash), X in the grid of all photos (the photo leaves it, the moment in the XMP
     file), the album with it dimmed and "Abgelehnte ausblenden" (remembered), U and X in the photo view, the library form changing the timer of a folder
     library in its manifest and showing MatPhoto's read only; the grids of all photos count 16 of the 17 samples (P1050101 is rejected);
@@ -186,7 +193,7 @@ the value reads it as off, an autostart already set up stays).
   version 1.0.0, computer ANNA-PC (the samples with drawn people named in their sidecars and the sample video: `SamplePhotos.Write(withPeople: true,
   withVideo: true)`): `setup-*`,
   `main-{photos,album,favorites,develop,albums,album-form,explore,people,person,collections,collection-form,import,
-  import-review,import-cleanup,libraries,library-form,library-connection,library-import,develop-looks,develop-compare,develop-crop,viewer,video,presets,presets-export,preset-form,export-preset-form,trash,rejected,settings-<tab>,about,folded}`
+  import-review,import-sort,import-cleanup,libraries,library-form,library-connection,library-import,develop-looks,develop-compare,develop-crop,viewer,video,presets,presets-export,preset-form,export-preset-form,trash,rejected,settings-<tab>,about,folded}`
   (`main-video`: the sample video paused on its first frame, drawn by the engine without a sound device – skipped without the natives, so run the
   snapshots after `scripts/video-natives.sh`),
   `toast`, `tray-icon-*`. A new page: add it to `Snapshot.cs` (`ThemedPictures`). The snapshots show stock photos instead of the drawn scenes
@@ -215,10 +222,11 @@ the value reads it as off, an autostart already set up stays).
   rules of the inbox – `Files/InboxRules` (a port of MatPhoto's: the JSON both ways with MatPhoto's errors and fields, `Match`, `Reason`; change both
   together), `.thixphoto/inbox-rules.json` of a folder library, MatPhoto's `libraries/{id}/inbox-rules` (`IPhotoSource.ReadInboxRulesAsync`/
   `WriteInboxRulesAsync`; an older MatPhoto: the default, not changeable), `ImportService.RulesAsync`/`SaveRulesAsync`/`ApplyRules` (at the analysis:
-  `ImportItem.RuleIndex/RuleReason/RuleAction`, the fate a rule gives), the fates of the review (`ImportGroup.Fate`, `ImportItem.Fate`, `RuleDismissed`;
-  `ImportGroup.Imports/Discards`): the run discards first (moving: `FileSystemActions.Delete(useTrash)` with its sidecars, copying: left on the card –
-  also of an album switched off) and rejects through `CatalogService.SetFlagAsync` after the copy (sidecar, journal, index; MatPhoto: its marks);
-  `ImportResult.Rejected/Discarded`. UI: "Was passiert" per album, a photo's menu (right click), the folded "Aufräumen?" with "Alle verwerfen/ablehnen/
+  `ImportItem.RuleIndex/RuleReason/RuleAction`, the fate a rule gives), the fates of the review (`ImportGroup.Fate`, `ImportItem.Fate` + `FateChosen`, `RuleDismissed`;
+  `ImportGroup.Imports/Discards/Skips`; `ImportFate.Skip`: in a skipped album only a fate the person chose holds): the run discards first (moving: never
+  for good – a folder library's trash under `Imports/…` through `IPhotoSource.TrashImportFileAsync`, else `FileSystemActions.TryTrash` only where the
+  system surely has a trash, else left; copying: left on the card) and rejects through `CatalogService.SetFlagAsync` after the copy (sidecar, journal, index; MatPhoto: its marks);
+  `ImportResult.Rejected/Discarded`. UI: "Aktion" per album, a photo's menu (right click), the folded "Aussortieren" with "Alle verwerfen/ablehnen/
   behalten" (`ImportPage.SetFate`, `SetCleanupFates`), the library form's tab "Import" (`Controls/InboxRulesEditor`, the open library only). **Step 4** (10.12.2026): the image model –
   `Imaging/ImageModel` (a port of MatPhoto's `Services/Images/ImageModel`: Google's SigLIP 2 base patch16-224 – picture fp16, text q4f16, Gemma's
   SentencePiece through Microsoft.ML.Tokenizers, 768 numbers, "Inhalt" by its own sigmoid ≥ 0.1 –; Skia for the picture; change both together) and
@@ -418,7 +426,14 @@ src/MatPhoto.Core     (no UI) models, business layer (static classes), library f
                        PresetService, ImportService (MatPhoto's import: AnalyzeAsync reads time, place, screenshot, hash of every
                        file and marks duplicates of the library (hashing only its photos of those sizes) and twins; Suggest with
                        GapHours/DistanceKm; RunAsync into ImportPlan.Into or an existing album, AlbumService.OpenOrCreateForImportAsync;
-                       moving takes the sidecars and the folders left empty; History; ThumbnailAsync for the review), ExportService, SettingsService, AccessPolicy, CloudSyncService + CloudSyncItems,
+                       moving takes the sidecars and the folders left empty; History; ThumbnailAsync for the review; the import folder
+                       `Imports` (LibraryLayout.ImportsFolder/IsImportsPath – never scanned, never an album or a target): WaitingAsync
+                       (IPhotoSource.ListWaitingAsync, source-independent rows WaitingImport; MatPhoto answers none yet), an analysis of a folder
+                       in it is ImportPlan.InPlace (no folder albums; RunAsync always moves – FolderSource.ImportFileAsync: File.Move with the
+                       sidecar and a journal line Moved –, the library's known files into its trash, the device's folder kept); a folder around
+                       the library or in it outside Imports refused (LibraryLayout.IsSameOrInsideLocal); the review's editing as pure functions
+                       MoveItems/NewGroup/Merge (Describe again, ImportGroup.TitleEdited kept); RunAsync's `handled` + Remaining: a stopped
+                       run imports nothing twice, an album it made and left empty goes), ExportService, SettingsService, AccessPolicy, CloudSyncService + CloudSyncItems,
                        UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database,
                        LookService (the 22 looks in six groups, Apply with a strength via DevelopSettings.Blend, ApplyAsync for many
                        photos, Recommend by words and ImageStatistics, RenderPreviewsAsync), ExportService.SaveCopyAsync ("Kopie
@@ -473,8 +488,12 @@ src/MatPhoto          the app (Avalonia): App (start, single instance, setup, tr
                        PersonPage: the name, the faces to tick, Fotos zeigen, Dieselbe Person wie, Verschieben zu, Nicht diese Person, Als Bild der
                        Person, Vergessen), DevelopPage, AlbumPages ("Liegt in" of the form,
                        "Verschieben …" through ChooseDialog), CollectionPages,
-                       LibraryPages (the list: Öffnen, In MatPhoto öffnen, Neue Bibliothek, Bearbeiten, Neu einlesen, Entfernen; the form: "In MatPhoto öffnen" beside "Im Browser anmelden" once there is an address; "Abgelehnte Fotos" on Allgemein – the timer, shown when the library can tell it, MatPhoto's read only "In MatPhoto eingestellt", written by Speichern only when changed), PresetPages, ImportPage (sources + "Zuletzt importiert"; the review: an album card per
-                       group with its thumbnail strip, places, date, name, "Wohin"; "Neue Alben in"; duplicates and unreadable files folded), TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
+                       LibraryPages (the list: Öffnen, In MatPhoto öffnen, Neue Bibliothek, Bearbeiten, Neu einlesen, Entfernen; the form: "In MatPhoto öffnen" beside "Im Browser anmelden" once there is an address; "Abgelehnte Fotos" on Allgemein – the timer, shown when the library can tell it, MatPhoto's read only "In MatPhoto eingestellt", written by Speichern only when changed), PresetPages, ImportPage ("Wartet auf dich" + sources + "Zuletzt importiert"; the review in
+                       ImportPage.Review.cs: a card per group keyed by its key and headed by its name – thumbnail strip, places, Datum, Titel, Album,
+                       Aktion, a menu (Zusammenführen mit, Überspringen) –, a photo's menu (… Überspringen, Verschieben nach ›), Ctrl/Shift choice with a
+                       bar, a drag onto another card (ImportFilesFormat), only the cards an edit changed built again; "Neue Alben in", "Dateien" (not for
+                       an in-place import); "Aussortieren", duplicates and unreadable files folded; a stopped run back to what is left; a review of
+                       another library dropped), TrashPage, SettingsPage, AboutPage), Controls/ (PhotoGrid (virtualised
                        rows; a video's tile: its poster, its length where "RAW" goes, the play icon while it has no poster), PhotoGrid.DimsRejected (a rejected photo dimmed, not in a view of rejected photos only), PhotoSidebar (Abgelehnt below Papierkorb; Importieren … Einstellungen right below the views, albums and collections – MenuPanel: the scrolled part only as tall as it is, at most the room left, so a short menu has no empty stretch above Importieren and its room goes above the state and the version; albums dragged onto albums: AlbumPathFormat, CanMoveAlbum, CanDragAlbum, AlbumDropped), PageFrame, EntryList (ChosenKey: the row chosen on screen – one a search hid stays unchosen; an entry that left the list itself stays chosen until AlbumsPage.FollowAlbum/Choose names its new key after a move), DataTable, ListToolbar, Pager, ActionBar, DevelopPanel (tool groups
                        that open and close), PhotoStage (fit/zoom/pan, before | after divider), CropOverlay (the crop frame on the
                        photo), LookGallery, MarkEditors, PhotoImages, VideoView (the poster upright, then the player's frames turned by the file's

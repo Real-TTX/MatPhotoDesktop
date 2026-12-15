@@ -180,7 +180,7 @@ An upload (`POST …/media`) sends `file` before `sidecar` (an older MatPhoto ta
 - `duplicates`: `skip` (what MatPhoto sends for a file it did not find in the library) – a file whose content the library has
   (`contentHash` and `size`, not in the trash) is not written again; the answer is the Media that has it with the header
   `X-MatPhoto-Duplicate: true` (MatPhoto counts it as "hatte die Bibliothek schon" and, when it moves, leaves it on the card).
-  `keep`: the person chose a file the library has (Einstellungen › Doppelte Fotos überspringen off) – it is written as before, beside a
+  `keep`: the person chose a file the library has (Einstellungen › Duplikate nicht importieren off) – it is written as before, beside a
   file of the same name as `IMG_1 (2).jpg`.
 
 ## Videos
