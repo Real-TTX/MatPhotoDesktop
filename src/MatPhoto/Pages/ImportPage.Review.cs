@@ -511,7 +511,7 @@ public sealed partial class ImportPage
             [ToolTip.TipProperty] = choice as string,
         }, supportsRecycling: false);
 
-        var strip = Strip(group.Items, _loads, tiles, selectable: true);
+        var strip = Strip(group.Items, _loads, tiles, key);
 
         void Update()
         {
@@ -736,12 +736,12 @@ public sealed partial class ImportPage
     }
 
     /// <summary>The thumbnails of files: the first <see cref="StripShown"/>, the rest behind "+n".</summary>
-    private WrapPanel Strip(IReadOnlyList<ImportItem> items, List<Task>? loads, Dictionary<string, Action>? tiles, bool selectable = false)
+    private WrapPanel Strip(IReadOnlyList<ImportItem> items, List<Task>? loads, Dictionary<string, Action>? tiles, string? groupKey = null)
     {
         var strip = new WrapPanel();
         for (var index = 0; index < items.Count; index++)
         {
-            var tile = Tile(items[index], loads, index < StripShown, tiles, selectable);
+            var tile = Tile(items[index], loads, index < StripShown, tiles, groupKey);
             tile.IsVisible = index < StripShown;
             strip.Children.Add(tile);
         }
@@ -771,12 +771,13 @@ public sealed partial class ImportPage
 
     /// <summary>
     /// One file of the review: its thumbnail (a video or a file Skia cannot read: an icon), what becomes of it (rejected, discarded, skipped), whether it is
-    /// chosen; the name, date, camera and place on the tooltip. With <paramref name="tiles"/> it has the menu of a photo; <paramref name="selectable"/> (the
-    /// tiles of an album): a click chooses it, a drag takes it (or the chosen ones) to another album.
+    /// chosen; the name, date, camera and place on the tooltip. With <paramref name="tiles"/> it has the menu of a photo; with <paramref name="groupKey"/>
+    /// (a tile of an album's card) a click chooses it, a drag takes it (or the chosen ones) to another album.
     /// </summary>
-    private Control Tile(ImportItem item, List<Task>? loads, bool loadNow, Dictionary<string, Action>? tiles, bool selectable)
+    private Control Tile(ImportItem item, List<Task>? loads, bool loadNow, Dictionary<string, Action>? tiles, string? groupKey)
     {
         var key = item.SourcePath;
+        var selectable = groupKey is not null;
         var image = new Image { Stretch = Stretch.UniformToFill };
         var mark = new MatIcon { Size = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
         var skipMark = new MatIcon { Icon = "minus", Size = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, IsVisible = false }
@@ -814,7 +815,9 @@ public sealed partial class ImportPage
         {
             void Refresh()
             {
-                var group = _groups.FirstOrDefault(candidate => candidate.Items.Any(file => file.SourcePath == key));
+                var group = (groupKey is null ? null : GroupOf(groupKey)) is { } own && own.Items.Any(file => file.SourcePath == key)
+                    ? own
+                    : _groups.FirstOrDefault(candidate => candidate.Items.Any(file => file.SourcePath == key));
                 var current = group?.Items.First(file => file.SourcePath == key) ?? item;
                 var shown = group?.FateOf(current) ?? current.Fate ?? ImportFate.Import;
                 skipVeil.IsVisible = skipMark.IsVisible = shown == ImportFate.Skip;

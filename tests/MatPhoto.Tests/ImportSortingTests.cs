@@ -249,7 +249,7 @@ public sealed class ImportSortingTests : IDisposable
         var named = ImportService.MoveItems([groups[0] with { Title = "Oma 80", TitleEdited = true }, groups[1], groups[2]], [groups[1].Items[1].SourcePath], hamburg);
         Assert.Equal(("Oma 80", new DateOnly(2025, 6, 1), 2), (named[0].Title, named[0].Date, named[0].Items.Count));
         Assert.Equal("Berlin", named[1].Title);
-        Assert.Equal(1, named[1].Items.Count);
+        Assert.Single(named[1].Items);
 
         Assert.Equal("Group", Assert.Throws<BusinessException>(() => ImportService.MoveItems(groups, [groups[0].Items[0].SourcePath], "time:nicht-da")).Field);
         Assert.Same(groups, ImportService.MoveItems(groups, [groups[0].Items[0].SourcePath], hamburg));
@@ -270,7 +270,7 @@ public sealed class ImportSortingTests : IDisposable
         var created = ImportService.NewGroup(groups, [groups[0].Items[1].SourcePath, groups[2].Items[0].SourcePath]);
         Assert.Equal([groups[0].Key, "manual:1", groups[1].Key], created.Select(group => group.Key));
         Assert.Equal(("Hamburg", new DateOnly(2025, 6, 1), 2, false), (created[1].Title, created[1].Date, created[1].Items.Count, created[1].TitleEdited));
-        Assert.Equal(1, created[0].Items.Count);
+        Assert.Single(created[0].Items);
 
         var named = ImportService.NewGroup(created, [created[0].Items[0].SourcePath], "Oma 80");
         Assert.Equal(["manual:2", "manual:1", groups[1].Key], named.Select(group => group.Key));

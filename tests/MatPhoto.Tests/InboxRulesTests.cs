@@ -175,7 +175,7 @@ public sealed class InboxRulesTests : IDisposable
         Assert.EndsWith(Path.Combine("Imports", "Handy", "WhatsApp Images", "IMG-20250503-WA0001.jpg"), trashed, StringComparison.Ordinal);
         Assert.Equal(1, XmpSidecar.Read(trashed)!.Marks.Rating);
         Assert.Single(Directory.GetFiles(LibraryLayout.TrashDirectory(library), "Screenshot_20250504-091500.png", SearchOption.AllDirectories));
-        Assert.Empty(Directory.GetFiles(library, "Screenshot_*", SearchOption.AllDirectories).Where(path => !path.StartsWith(LibraryLayout.DataDirectory(library), StringComparison.Ordinal)));
+        Assert.DoesNotContain(Directory.GetFiles(library, "Screenshot_*", SearchOption.AllDirectories), path => !path.StartsWith(LibraryLayout.DataDirectory(library), StringComparison.Ordinal));
         Assert.Equal(2, ImportService.History()[0].Imported);
 
         // brought back from the trash, it waits in the import folder – no photo of the library
