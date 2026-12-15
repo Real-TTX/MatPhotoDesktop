@@ -9,12 +9,12 @@ namespace MatPhoto.Core.Infrastructure;
 /// </summary>
 public static class CoreLanguage
 {
-    /// <summary>True when the program speaks German.</summary>
-    public static bool IsGerman => CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.Equals("de", StringComparison.OrdinalIgnoreCase);
+    /// <summary>True when the program speaks German: the UI culture of the process first (MatDesktop 0.6.1), so work begun on a thread before the choice speaks it too.</summary>
+    public static bool IsGerman => (CultureInfo.DefaultThreadCurrentUICulture ?? CultureInfo.CurrentUICulture).TwoLetterISOLanguageName.Equals("de", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>A text in the language in force, German first.</summary>
     public static string T(string de, string en) => IsGerman ? de : en;
 
     /// <summary>A text with values (<c>{0}</c>), formatted in the culture in force.</summary>
-    public static string F(string de, string en, params object?[] values) => string.Format(CultureInfo.CurrentCulture, T(de, en), values);
+    public static string F(string de, string en, params object?[] values) => string.Format(CultureInfo.DefaultThreadCurrentCulture ?? CultureInfo.CurrentCulture, T(de, en), values);
 }

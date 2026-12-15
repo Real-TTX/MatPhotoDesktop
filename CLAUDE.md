@@ -12,10 +12,10 @@ non-destructive development) and `.thixphoto/` (manifest, collections, per-devic
 library at once) or in **MatPhoto** (its app API: [docs/MATPHOTO-API.md](docs/MATPHOTO-API.md)). **MatCloud**
 (sibling repository `../MatCloud`, app id `photo`, the general sync) keeps libraries (never passwords or tokens) and presets the same on
 every device. **Local AI** (like IMatch's AutoTagger): a model in Ollama / LM Studio / any OpenAI-compatible service describes photos
-(title, description, keywords into the XMP) and makes the search by meaning possible (text embeddings, cosine). UI language German;
-code, comments and identifiers English.
+(title, description, keywords into the XMP) and makes the search by meaning possible (text embeddings, cosine). UI in **German and English**
+(MatDesign docs/LANGUAGES.md): the system decides, the setting Sprache/Language (Allgemein) overrides it at the next start; code, comments and identifiers English.
 
-Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.5.3** (the desktop toolkit of MatDesign, branch `dev`: the ribbon line, the window placement, the macOS fixes of 0.5, MatLegacyInstall of 0.5.2 and the short socket path of MatSingleInstance of 0.5.3), SQLite
+Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.6.1** (the desktop toolkit of MatDesign, branch `dev`: German and English of 0.6 – MatLanguage –, the ribbon line, the window placement, the macOS fixes of 0.5, MatLegacyInstall of 0.5.2 and the short socket path of MatSingleInstance of 0.5.3), SQLite
 (Microsoft.Data.Sqlite), **SkiaSharp 2.88** (decode, develop, encode – use the 2.88 APIs), **Magick.NET-Q8** (HEIC, TIFF, RAW via
 LibRaw, EXIF writing; optional at run time: `MagickSupport.IsAvailable` – Magick.NET 15 has no native library for Intel Macs, there
 MatPhoto reads only what Skia reads, the sample photos have no EXIF and `[MagickFact]` tests are skipped), **MetadataExtractor** (EXIF, XMP, QuickTime),
@@ -181,7 +181,7 @@ the value reads it as off, an autostart already set up stays).
   **CI:** the test steps stop a test that hangs after 10 minutes (`--blame-hang-timeout`, a full dump) and the step after 30;
   `scripts/test-hang-stacks.sh` then prints the tests in the order they ran, the stacks of every thread, the awaits that wait (`dumpasync`)
   and Avalonia's dispatchers into the log.
-- **Snapshots:** `dotnet run --project src/MatPhoto -- --snapshot docs/images` draws every window headless (light, dark) from the
+- **Snapshots:** `dotnet run --project src/MatPhoto -- --snapshot docs/images [--language en]` draws every window headless (light, dark) from the
   sample library "Familienfotos" (+ a NAS and a MatPhoto library that stay closed, two collections) with pinned clock 12.11.2026 14:32,
   version 1.0.0, computer ANNA-PC (the samples with drawn people named in their sidecars and the sample video: `SamplePhotos.Write(withPeople: true,
   withVideo: true)`): `setup-*`,
@@ -230,6 +230,7 @@ the value reads it as off, an autostart already set up stays).
 - **Face models:** not in the repository and not in the installer – `FaceModels` downloads YuNet and SFace (SHA-256 checked) into
   `<data>/models` when the recognition is switched on. For the real-model test take MatPhoto's (`node ../MatPhoto/scripts/models.js`) and set
   `MATPHOTO_FACE_MODELS`.
+- **Texts: German and English.** Every text a person reads is a pair, German first: `T("Speichern", "Save")` / `F("{0} Fotos", "{0} photos", n)` in `src/MatPhoto` (global static using of `MatDesktop.MatLanguage`; `MatLanguage.T` in a generic class with a type parameter `T`), the same in `src/MatPhoto.Core` (`CoreLanguage`), `{mat:T Speichern, Save}` in AXAML. `App.ApplyLanguage` (in `App.Initialize`, from `AppSettings.Language`; `App.LanguageForTests` first) sets the cultures of the process; `Program.Main` starts with `MatRestart.WaitForPrevious`. Data stays as it is: album and year folders, journal lines, XMP values, the import's album names (`ImportService.ScreenshotsTitle`, `UndatedTitle`, country names through `GeoPlaces.CountryName` – shown in English through `CountryDisplayName`), the presets a person has (new installations name the defaults in the program's language), the AI prompts (their language is `AiSettings.Language`). Never change the German text of a pair without the tests (they read German: `GermanTexts` pins it in both test projects; `MATPHOTO_TEST_SYSTEM_CULTURE=en-US` plays an English CI runner – run the tests once with it before a push); `LanguageTests` opens every page and the photo view in English and fails for a German word. Snapshots: `--language en` draws them in English (German without it); the self test runs in German.
 - **The MatCloud contract** (`src/MatPhoto.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again
   with `node ../MatCloud/tools/contract-copy.js src/MatPhoto.Core`. Sync collection names must match `^[a-z0-9][a-z0-9._-]*$`
   (`libraries`, `develop-presets`, `export-presets`).

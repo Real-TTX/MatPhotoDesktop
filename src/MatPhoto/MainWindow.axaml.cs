@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -571,7 +572,7 @@ public partial class MainWindow : MatWindow
             if (path is not null && PageHost.Content is AlbumsPage albums)
             {
                 albums.Choose(path);
-                albums.ShowMessage($"„{Core.Files.LibraryLayout.NameOf(path)}“ ist gespeichert.", InfoSeverity.Success);
+                albums.ShowMessage(F("„{0}“ ist gespeichert.", "“{0}” is saved.", Core.Files.LibraryLayout.NameOf(path)), InfoSeverity.Success);
             }
             else if (path is null && PageHost.Content is PhotosPage { Query.Scope: PhotoScope.Album })
             {
@@ -583,7 +584,7 @@ public partial class MainWindow : MatWindow
             GoBack();
             if (collection is not null && PageHost.Content is CollectionsPage collections)
             {
-                collections.ShowMessage($"„{collection.Name}“ ist gespeichert.", InfoSeverity.Success);
+                collections.ShowMessage(F("„{0}“ ist gespeichert.", "“{0}” is saved.", collection.Name), InfoSeverity.Success);
             }
         };
         _libraryForm.Value.Closed = library =>
@@ -597,7 +598,9 @@ public partial class MainWindow : MatWindow
             GoBack();
             if (PageHost.Content is LibrariesPage libraries)
             {
-                libraries.ShowMessage(library is null ? "Die Bibliothek ist entfernt – die Fotos sind unberührt." : $"„{library.Name}“ ist gespeichert.", InfoSeverity.Success);
+                libraries.ShowMessage(library is null
+                    ? T("Die Bibliothek ist entfernt – die Fotos sind unberührt.", "The library has been removed – the photos are untouched.")
+                    : F("„{0}“ ist gespeichert.", "“{0}” is saved.", library.Name), InfoSeverity.Success);
             }
         };
         _developPresetForm.Value.Closed = preset =>
@@ -605,7 +608,7 @@ public partial class MainWindow : MatWindow
             GoBack();
             if (preset is not null && PageHost.Content is PresetsPage presets)
             {
-                presets.ShowMessage($"„{preset.Name}“ ist gespeichert.", InfoSeverity.Success);
+                presets.ShowMessage(F("„{0}“ ist gespeichert.", "“{0}” is saved.", preset.Name), InfoSeverity.Success);
             }
         };
         _exportPresetForm.Value.Closed = preset =>
@@ -613,7 +616,7 @@ public partial class MainWindow : MatWindow
             GoBack();
             if (preset is not null && PageHost.Content is PresetsPage presets)
             {
-                presets.ShowMessage($"„{preset.Name}“ ist gespeichert.", InfoSeverity.Success);
+                presets.ShowMessage(F("„{0}“ ist gespeichert.", "“{0}” is saved.", preset.Name), InfoSeverity.Success);
             }
         };
     }
@@ -622,7 +625,9 @@ public partial class MainWindow : MatWindow
     {
         if (key.StartsWith(PhotoSidebar.CollectionPrefix, StringComparison.Ordinal) && Guid.TryParse(key[PhotoSidebar.CollectionPrefix.Length..], out var collectionId))
         {
-            await _photos.RunAsync(() => CollectionService.AddAsync(collectionId, ids), $"{ids.Count} {(ids.Count == 1 ? "Foto" : "Fotos")} zu „{CollectionService.Find(collectionId)?.Name}“ hinzugefügt.");
+            await _photos.RunAsync(() => CollectionService.AddAsync(collectionId, ids), ids.Count == 1
+                ? F("{0} Foto zu „{1}“ hinzugefügt.", "{0} photo added to “{1}”.", ids.Count, CollectionService.Find(collectionId)?.Name)
+                : F("{0} Fotos zu „{1}“ hinzugefügt.", "{0} photos added to “{1}”.", ids.Count, CollectionService.Find(collectionId)?.Name));
         }
         else
         {
@@ -652,7 +657,7 @@ public partial class MainWindow : MatWindow
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or StorageException)
         {
-            ShowInfo($"Das ging nicht: {exception.Message}", InfoSeverity.Error);
+            ShowInfo(F("Das ging nicht: {0}", "That didn’t work: {0}", exception.Message), InfoSeverity.Error);
         }
     }
 
@@ -851,22 +856,22 @@ public partial class MainWindow : MatWindow
     {
         var library = LibraryService.Current;
         var status = LibraryService.Status;
-        LibraryText.Text = library?.Name ?? "Keine Bibliothek";
+        LibraryText.Text = library?.Name ?? T("Keine Bibliothek", "No library");
         var (dot, text) = status.State switch
         {
             LibraryState.Ready => ("Mat.Success", status.Message),
             LibraryState.Scanning => ("Mat.Accent", status.Message),
-            LibraryState.Opening => ("Mat.Accent", "Öffnet …"),
+            LibraryState.Opening => ("Mat.Accent", T("Öffnet …", "Opening …")),
             LibraryState.Offline => ("Mat.Warning", status.Message),
-            _ => ("Mat.TextFaint", "Keine Bibliothek geöffnet"),
+            _ => ("Mat.TextFaint", T("Keine Bibliothek geöffnet", "No library open")),
         };
         LibraryDot.Use(Shape.FillProperty, dot);
         LibraryStateDot.Use(Shape.FillProperty, dot);
-        ToolTip.SetTip(LibraryButton, library is null ? "Bibliothek anlegen" : $"{library.Name} · {library.Address}\n{text}");
+        ToolTip.SetTip(LibraryButton, library is null ? T("Bibliothek anlegen", "Create a library") : $"{library.Name} · {library.Address}\n{text}");
         ScanStatus.IsVisible = status.State is LibraryState.Scanning or LibraryState.Opening;
         ScanText.Text = status.Progress is { Total: > 0 } progress ? $"{status.Message} {Formats.Percent(progress.Fraction)}" : status.Message;
-        LibraryStateText.Text = library is null ? "Keine Bibliothek" : text;
-        AutomationProperties.SetName(LibraryButton, $"Bibliothek {LibraryText.Text} – wechseln");
+        LibraryStateText.Text = library is null ? T("Keine Bibliothek", "No library") : text;
+        AutomationProperties.SetName(LibraryButton, F("Bibliothek {0} – wechseln", "Library {0} – switch", LibraryText.Text));
     }
 
     private void ShowLibraryMenu()
@@ -896,9 +901,9 @@ public partial class MainWindow : MatWindow
             menu.Items.Add(new Separator());
         }
 
-        var manage = new MenuItem { Header = "Bibliotheken verwalten …", Icon = new MatIcon { Icon = "database", Size = 16 } };
+        var manage = new MenuItem { Header = T("Bibliotheken verwalten …", "Manage libraries …"), Icon = new MatIcon { Icon = "database", Size = 16 } };
         manage.Click += (_, _) => ShowLibraries();
-        var add = new MenuItem { Header = "Neue Bibliothek …", Icon = new MatIcon { Icon = "plus", Size = 16 } };
+        var add = new MenuItem { Header = T("Neue Bibliothek …", "New library …"), Icon = new MatIcon { Icon = "plus", Size = 16 } };
         add.Click += (_, _) => ShowLibraryForm(null);
         menu.Items.Add(manage);
         menu.Items.Add(add);
@@ -912,7 +917,7 @@ public partial class MainWindow : MatWindow
         LibraryStateText = new TextBlock { FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 170 };
         var libraryState = FootButton("database", LibraryStateDot, LibraryStateText);
         libraryState.Click += (_, _) => ShowLibraries();
-        AutomationProperties.SetName(libraryState, "Zustand der Bibliothek");
+        AutomationProperties.SetName(libraryState, T("Zustand der Bibliothek", "State of the library"));
 
         CloudDot = new Ellipse { Width = 8, Height = 8, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -2, -1) };
         CloudText = new TextBlock { FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 170 };
@@ -948,12 +953,12 @@ public partial class MainWindow : MatWindow
         var status = CloudSyncService.Status;
         (CloudText.Text, var dot) = status.State switch
         {
-            CloudState.Online => ($"Abgeglichen · {cloud.UserName}", "Mat.Success"),
-            CloudState.Syncing => ("Gleiche ab …", "Mat.Accent"),
-            CloudState.Connecting => ("Verbinde …", "Mat.Accent"),
-            CloudState.Offline => ("Cloud nicht erreichbar", "Mat.Warning"),
-            CloudState.SignedOut => ("Abgemeldet – neu anmelden", "Mat.Danger"),
-            _ => cloud.IsConnected ? ("Cloud verbunden", "Mat.Success") : ("Mit MatCloud verbinden", (string?)null),
+            CloudState.Online => (F("Abgeglichen · {0}", "Synced · {0}", cloud.UserName), "Mat.Success"),
+            CloudState.Syncing => (T("Gleiche ab …", "Syncing …"), "Mat.Accent"),
+            CloudState.Connecting => (T("Verbinde …", "Connecting …"), "Mat.Accent"),
+            CloudState.Offline => (T("Cloud nicht erreichbar", "Cloud not reachable"), "Mat.Warning"),
+            CloudState.SignedOut => (T("Abgemeldet – neu anmelden", "Signed out – sign in again"), "Mat.Danger"),
+            _ => cloud.IsConnected ? (T("Cloud verbunden", "Cloud connected"), "Mat.Success") : (T("Mit MatCloud verbinden", "Connect to MatCloud"), (string?)null),
         };
         CloudDot.IsVisible = dot is not null;
         if (dot is not null)
@@ -961,7 +966,7 @@ public partial class MainWindow : MatWindow
             CloudDot.Use(Shape.FillProperty, dot);
         }
 
-        var tip = status.LastSync is { } last ? $"{status.Message} (zuletzt {last.ToLocalTime():HH:mm:ss})" : status.Message;
+        var tip = status.LastSync is { } last ? F("{0} (zuletzt {1})", "{0} (last {1})", status.Message, last.ToLocalTime().ToString("T", CultureInfo.CurrentCulture)) : status.Message;
         ToolTip.SetTip(CloudStatus, IsSidebarCollapsed ? $"{CloudText.Text}\n{tip}" : tip);
         AutomationProperties.SetName(CloudStatus, CloudText.Text);
     }

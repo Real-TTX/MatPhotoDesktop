@@ -13,7 +13,7 @@ namespace MatPhoto.Core.Business;
 public static partial class LookService
 {
     /// <summary>The group of the looks that suit the photo shown.</summary>
-    public const string ForThisPhoto = "Für dieses Foto";
+    public static string ForThisPhoto => T("Für dieses Foto", "For this photo");
 
     /// <summary>Words that only look like one of <see cref="Recommend"/>'s (Weihnachten is no night, Nachtisch no night, Gründung nothing green): left out.</summary>
     private static readonly string[] Misleading = ["weihnacht", "fastnacht", "fasnacht", "nachtisch", "gründ"];
@@ -22,56 +22,56 @@ public static partial class LookService
     [GeneratedRegex(@"[^\p{L}]+")]
     private static partial Regex WordPattern();
 
-    public static IReadOnlyList<string> Groups { get; } = ["Wesentlich", "Landschaft", "Stimmung", "Film", "Schwarzweiß", "Porträt"];
+    public static IReadOnlyList<string> Groups { get; } = [T("Wesentlich", "Essentials"), T("Landschaft", "Landscape"), T("Stimmung", "Mood"), T("Film", "Film"), T("Schwarzweiß", "Black & white"), T("Porträt", "Portrait")];
 
     public static IReadOnlyList<Look> All { get; } =
     [
-        new("auto", "Automatisch", "Wesentlich", "Verstärken: Licht, Farbe und Details, wie das Foto sie braucht.", new DevelopSettings { Enhance = 60 }),
-        new("crisp", "Klar und kräftig", "Wesentlich", "Mehr Kontrast, Struktur und Farbe.",
+        new("auto", T("Automatisch", "Auto"), T("Wesentlich", "Essentials"), T("Verstärken: Licht, Farbe und Details, wie das Foto sie braucht.", "Enhance: light, color and detail as the photo needs them."), new DevelopSettings { Enhance = 60 }),
+        new("crisp", T("Klar und kräftig", "Crisp and vivid"), T("Wesentlich", "Essentials"), T("Mehr Kontrast, Struktur und Farbe.", "More contrast, texture and color."),
             new DevelopSettings { Enhance = 30, Contrast = 12, Texture = 20, Clarity = 8, Vibrance = 15 }),
-        new("soft", "Sanft", "Wesentlich", "Weiche Übergänge, helle Tiefen, ein zarter Schein.",
+        new("soft", T("Sanft", "Gentle"), T("Wesentlich", "Essentials"), T("Weiche Übergänge, helle Tiefen, ein zarter Schein.", "Smooth transitions, bright shadows, a delicate glow."),
             new DevelopSettings { Contrast = -15, Highlights = -20, Shadows = 20, Texture = -15, Glow = 12 }),
-        new("brighten", "Aufhellen", "Wesentlich", "Für zu dunkle Fotos: heller, ohne dass die Lichter ausbrennen.",
+        new("brighten", T("Aufhellen", "Brighten"), T("Wesentlich", "Essentials"), T("Für zu dunkle Fotos: heller, ohne dass die Lichter ausbrennen.", "For photos that are too dark: brighter without blowing out the highlights."),
             new DevelopSettings { Exposure = 0.45, Shadows = 35, Highlights = -20, Vibrance = 8 }),
 
-        new("dramatic-sky", "Dramatischer Himmel", "Landschaft", "Ein tieferer, satterer Himmel und mehr Struktur.",
+        new("dramatic-sky", T("Dramatischer Himmel", "Dramatic sky"), T("Landschaft", "Landscape"), T("Ein tieferer, satterer Himmel und mehr Struktur.", "A deeper, richer sky and more texture."),
             new DevelopSettings { Sky = 70, Contrast = 15, Dehaze = 12, Texture = 15, Vibrance = 10 }),
-        new("golden-hour", "Goldene Stunde", "Landschaft", "Das warme Licht des Abends mit einem leichten Schein.",
+        new("golden-hour", T("Goldene Stunde", "Golden hour"), T("Landschaft", "Landscape"), T("Das warme Licht des Abends mit einem leichten Schein.", "The warm light of the evening with a slight glow."),
             new DevelopSettings { GoldenHour = 60, Glow = 15, Vibrance = 12, Shadows = 10 }),
-        new("lush-green", "Sattes Grün", "Landschaft", "Frisches Laub, grüne Wiesen und Wälder.",
+        new("lush-green", T("Sattes Grün", "Lush green"), T("Landschaft", "Landscape"), T("Frisches Laub, grüne Wiesen und Wälder.", "Fresh leaves, green meadows and forests."),
             new DevelopSettings { Foliage = 65, Vibrance = 12, Texture = 12, Clarity = 6 }),
-        new("clear-view", "Klare Fernsicht", "Landschaft", "Dunst weg, klare Berge und Horizonte.",
+        new("clear-view", T("Klare Fernsicht", "Clear view"), T("Landschaft", "Landscape"), T("Dunst weg, klare Berge und Horizonte.", "Haze gone, clear mountains and horizons."),
             new DevelopSettings { Dehaze = 35, Sky = 30, Texture = 15, Contrast = 8 }),
 
-        new("blue-hour", "Blaue Stunde", "Stimmung", "Kühles, ruhiges Licht nach Sonnenuntergang.",
+        new("blue-hour", T("Blaue Stunde", "Blue hour"), T("Stimmung", "Mood"), T("Kühles, ruhiges Licht nach Sonnenuntergang.", "Cool, calm light after sunset."),
             new DevelopSettings { Temperature = -22, Exposure = -0.15, Contrast = 10, ShadowHue = 220, ShadowSaturation = 35, HighlightHue = 200, HighlightSaturation = 15 }),
-        new("warm-evening", "Warmer Abend", "Stimmung", "Warme Tiefen und goldene Lichter.",
+        new("warm-evening", T("Warmer Abend", "Warm evening"), T("Stimmung", "Mood"), T("Warme Tiefen und goldene Lichter.", "Warm shadows and golden highlights."),
             new DevelopSettings { Temperature = 18, Glow = 10, ShadowHue = 25, ShadowSaturation = 25, HighlightHue = 42, HighlightSaturation = 30 }),
-        new("cinema", "Kino", "Stimmung", "Blaugrüne Schatten, warme Haut – wie im Film.",
+        new("cinema", T("Kino", "Cinema"), T("Stimmung", "Mood"), T("Blaugrüne Schatten, warme Haut – wie im Film.", "Teal shadows, warm skin – like in the movies."),
             new DevelopSettings { Contrast = 20, Saturation = -12, Blacks = -8, Vignette = -20, ShadowHue = 190, ShadowSaturation = 40, HighlightHue = 32, HighlightSaturation = 32 }),
-        new("dreamy", "Verträumt", "Stimmung", "Viel Schein, weiche Farben.",
+        new("dreamy", T("Verträumt", "Dreamy"), T("Stimmung", "Mood"), T("Viel Schein, weiche Farben.", "Lots of glow, soft colors."),
             new DevelopSettings { Glow = 45, Contrast = -12, Highlights = -15, Saturation = -10, Texture = -15, HighlightHue = 330, HighlightSaturation = 12 }),
-        new("winter-light", "Winterlicht", "Stimmung", "Klarer, kühler Schnee und ein frischer Himmel.",
+        new("winter-light", T("Winterlicht", "Winter light"), T("Stimmung", "Mood"), T("Klarer, kühler Schnee und ein frischer Himmel.", "Clear, cool snow and a fresh sky."),
             new DevelopSettings { Temperature = -15, Exposure = 0.2, Highlights = -25, Sky = 30, Vibrance = 10, HighlightHue = 205, HighlightSaturation = 10 }),
 
-        new("analog", "Analog", "Film", "Weiche Schwärzen, leises Korn, gedeckte Farben.",
+        new("analog", T("Analog", "Analog"), T("Film", "Film"), T("Weiche Schwärzen, leises Korn, gedeckte Farben.", "Soft blacks, subtle grain, muted colors."),
             new DevelopSettings { Grain = 30, Contrast = -6, Blacks = 25, Saturation = -15, ShadowHue = 200, ShadowSaturation = 15, HighlightHue = 45, HighlightSaturation = 15 }),
-        new("instant", "Sofortbild", "Film", "Warm, flau und mit dunklen Ecken.",
+        new("instant", T("Sofortbild", "Instant"), T("Film", "Film"), T("Warm, flau und mit dunklen Ecken.", "Warm, faded and with dark corners."),
             new DevelopSettings { Grain = 18, Temperature = 15, Blacks = 30, Highlights = -20, Vignette = -25, Saturation = -10, Contrast = 8 }),
-        new("summer-film", "Sommerfilm", "Film", "Kräftige, warme Farben mit Korn.",
+        new("summer-film", T("Sommerfilm", "Summer film"), T("Film", "Film"), T("Kräftige, warme Farben mit Korn.", "Vivid, warm colors with grain."),
             new DevelopSettings { Temperature = 12, Vibrance = 22, Grain = 15, Contrast = 10, HighlightHue = 50, HighlightSaturation = 18 }),
 
-        new("bw-classic", "Klassisch", "Schwarzweiß", "Schwarzweiß mit klaren Tönen.", new DevelopSettings { Grayscale = true, Contrast = 20, Texture = 15 }),
-        new("bw-hard", "Hart", "Schwarzweiß", "Tiefe Schwärzen, viel Struktur, Korn.",
+        new("bw-classic", T("Klassisch", "Classic"), T("Schwarzweiß", "Black & white"), T("Schwarzweiß mit klaren Tönen.", "Black and white with clear tones."), new DevelopSettings { Grayscale = true, Contrast = 20, Texture = 15 }),
+        new("bw-hard", T("Hart", "Hard"), T("Schwarzweiß", "Black & white"), T("Tiefe Schwärzen, viel Struktur, Korn.", "Deep blacks, lots of texture, grain."),
             new DevelopSettings { Grayscale = true, Contrast = 50, Clarity = 30, Blacks = -20, Grain = 20 }),
-        new("bw-soft", "Weich", "Schwarzweiß", "Helle, leuchtende Grautöne.",
+        new("bw-soft", T("Weich", "Soft"), T("Schwarzweiß", "Black & white"), T("Helle, leuchtende Grautöne.", "Bright, glowing grays."),
             new DevelopSettings { Grayscale = true, Contrast = -10, Glow = 30, Highlights = -20, Shadows = 15 }),
-        new("sepia", "Sepia", "Schwarzweiß", "Warme Brauntöne wie auf alten Abzügen.",
+        new("sepia", T("Sepia", "Sepia"), T("Schwarzweiß", "Black & white"), T("Warme Brauntöne wie auf alten Abzügen.", "Warm browns like on old prints."),
             new DevelopSettings { Grayscale = true, Contrast = 8, ShadowHue = 30, ShadowSaturation = 40, HighlightHue = 42, HighlightSaturation = 25 }),
 
-        new("portrait-soft", "Weiche Haut", "Porträt", "Feine Strukturen im ganzen Bild geglättet, warm und leuchtend.",
+        new("portrait-soft", T("Weiche Haut", "Smooth skin"), T("Porträt", "Portrait"), T("Feine Strukturen im ganzen Bild geglättet, warm und leuchtend.", "Fine textures smoothed across the whole picture, warm and glowing."),
             new DevelopSettings { Texture = -30, Clarity = -10, Temperature = 6, Glow = 12, Vibrance = 8 }),
-        new("portrait-bright", "Strahlend", "Porträt", "Hell und frisch, ein Hauch goldenes Licht.",
+        new("portrait-bright", T("Strahlend", "Radiant"), T("Porträt", "Portrait"), T("Hell und frisch, ein Hauch goldenes Licht.", "Bright and fresh, a touch of golden light."),
             new DevelopSettings { Exposure = 0.25, Shadows = 20, Highlights = -15, Vibrance = 12, Texture = -10, GoldenHour = 15 }),
     ];
 
@@ -87,7 +87,7 @@ public static partial class LookService
     /// <summary>Puts a look on photos at full strength (Schnellentwicklung, also many at once): its tone; the crop and turn of each photo stay.</summary>
     public static Task ApplyAsync(IReadOnlyCollection<long> ids, string key, CancellationToken cancellationToken = default)
     {
-        var look = Find(key) ?? throw new BusinessException("Diesen Look gibt es nicht.");
+        var look = Find(key) ?? throw new BusinessException(T("Diesen Look gibt es nicht.", "This look doesn’t exist."));
         return DevelopService.ChangeAsync(ids, current => current.WithToneOf(look.Settings), cancellationToken);
     }
 

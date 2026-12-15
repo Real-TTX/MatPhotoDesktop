@@ -7,7 +7,7 @@
   <Border Background="{DynamicResource Mat.Surface}">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="36,28" MaxWidth="680" HorizontalAlignment="Left" Spacing="18">
-        <TextBlock Text="Über MatPhoto" Theme="{StaticResource MatText.PageTitle}" />
+        <TextBlock Text="{mat:T 'Über MatPhoto', 'About MatPhoto'}" Theme="{StaticResource MatText.PageTitle}" />
         <!-- What the window did meanwhile (an album dragged in the menu) -->
         <controls:InfoBar x:Name="PageMessage" Margin="0" />
         <Border Theme="{StaticResource MatCard}" Padding="24">
@@ -18,8 +18,8 @@
                 <TextBlock FontSize="{DynamicResource Mat.FontSize2xl}" FontWeight="SemiBold">
                   <Run Text="Mat" /><Run Text="Photo" Foreground="{DynamicResource Mat.AccentText}" />
                 </TextBlock>
-                <TextBlock Text="MatPhoto Desktop – für Windows und macOS" FontWeight="SemiBold" />
-                <TextBlock Text="Fotos verwalten und entwickeln" Theme="{StaticResource MatText.Muted}" />
+                <TextBlock Text="{mat:T 'MatPhoto Desktop – für Windows und macOS', 'MatPhoto Desktop – for Windows and macOS'}" FontWeight="SemiBold" />
+                <TextBlock Text="{mat:T 'Fotos verwalten und entwickeln', 'Organize and develop photos'}" Theme="{StaticResource MatText.Muted}" />
                 <SelectableTextBlock x:Name="VersionText" FontSize="{DynamicResource Mat.FontSizeSm}" />
               </StackPanel>
             </StackPanel>
@@ -32,25 +32,25 @@
                   <TextBlock x:Name="UpdateText" Theme="{StaticResource MatText.Muted}" />
                 </StackPanel>
                 <Button Grid.Column="2" x:Name="UpdateButton" Click="OnUpdateClick" Margin="12,0,0,0" VerticalAlignment="Center">
-                  <controls:IconLabel x:Name="UpdateLabel" Icon="download" Text="Nach Updates suchen …" />
+                  <controls:IconLabel x:Name="UpdateLabel" Icon="download" Text="{mat:T 'Nach Updates suchen …', 'Check for updates …'}" />
                 </Button>
               </Grid>
             </Border>
             <TextBlock TextWrapping="Wrap" LineHeight="21"
-                       Text="MatPhoto Desktop ist MatPhoto für Windows und macOS: Es verwaltet deine Fotos wie ein Fotoarchiv und entwickelt sie wie Lightroom – ohne Katalog, den nur ein Computer lesen kann: Die Fotos liegen in lesbaren Album-Ordnern (Jahr/Datum Name), Bewertungen, Markierungen, Stichwörter und Entwicklungen stehen in XMP-Dateien daneben. Eine Bibliothek kann ein Ordner auf diesem Computer sein, eine Freigabe auf der NAS (mehrere Computer sehen dieselbe Bibliothek) oder ein MatPhoto-Server. Mit der MatCloud haben alle deine Computer dieselben Bibliotheken und Vorgaben." />
+                       Text="{mat:T 'MatPhoto Desktop ist MatPhoto für Windows und macOS: Es verwaltet deine Fotos wie ein Fotoarchiv und entwickelt sie wie Lightroom – ohne Katalog, den nur ein Computer lesen kann: Die Fotos liegen in lesbaren Album-Ordnern (Jahr/Datum Name), Bewertungen, Markierungen, Stichwörter und Entwicklungen stehen in XMP-Dateien daneben. Eine Bibliothek kann ein Ordner auf diesem Computer sein, eine Freigabe auf der NAS (mehrere Computer sehen dieselbe Bibliothek) oder ein MatPhoto-Server. Mit der MatCloud haben alle deine Computer dieselben Bibliotheken und Vorgaben.', 'MatPhoto Desktop is MatPhoto for Windows and macOS: it organizes your photos like a photo archive and develops them like Lightroom – without a catalog only one computer can read: the photos are in readable album folders (Year/Date Name), ratings, flags, keywords and developments are in XMP files beside them. A library can be a folder on this computer, a share on the NAS (several computers see the same library) or a MatPhoto server. With MatCloud all your computers have the same libraries and presets.'}" />
             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
-              <TextBlock Text="Kanal" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
+              <TextBlock Text="{mat:T Kanal, Channel}" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Column="1" x:Name="ChannelText" Margin="0,3" />
               <TextBlock Grid.Row="3" Text="Build" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Row="3" Grid.Column="1" x:Name="BuildText" Margin="0,3" />
               <TextBlock Grid.Row="1" Text="System" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Row="1" Grid.Column="1" x:Name="SystemText" Margin="0,3" TextWrapping="Wrap" />
-              <TextBlock Grid.Row="2" Text="Daten" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
+              <TextBlock Grid.Row="2" Text="{mat:T Daten, Data}" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <SelectableTextBlock Grid.Row="2" Grid.Column="1" x:Name="DataText" Margin="0,3" TextWrapping="Wrap" />
               <TextBlock Grid.Row="4" Text="Video" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <SelectableTextBlock Grid.Row="4" Grid.Column="1" x:Name="VideoText" Margin="0,3" TextWrapping="Wrap" />
             </Grid>
-            <TextBlock Text="© Matthias Schmoldt. Gestaltung und Symbole: MatDesign (Symbole: Lucide, ISC-Lizenz). Avalonia, SkiaSharp, Microsoft.Data.Sqlite und .NET (MIT), Magick.NET mit ImageMagick und LibRaw (Apache 2.0 / LGPL), MetadataExtractor (Apache 2.0), SQLite (gemeinfrei). Ortsnamen beim Import: GeoNames (geonames.org, CC BY 4.0)." TextWrapping="Wrap" Theme="{StaticResource MatText.Faint}" />
+            <TextBlock Text="{mat:T '© Matthias Schmoldt. Gestaltung und Symbole: MatDesign (Symbole: Lucide, ISC-Lizenz). Avalonia, SkiaSharp, Microsoft.Data.Sqlite und .NET (MIT), Magick.NET mit ImageMagick und LibRaw (Apache 2.0 / LGPL), MetadataExtractor (Apache 2.0), SQLite (gemeinfrei). Ortsnamen beim Import: GeoNames (geonames.org, CC BY 4.0).', '© Matthias Schmoldt. Design and icons: MatDesign (icons: Lucide, ISC license). Avalonia, SkiaSharp, Microsoft.Data.Sqlite and .NET (MIT), Magick.NET with ImageMagick and LibRaw (Apache 2.0 / LGPL), MetadataExtractor (Apache 2.0), SQLite (public domain). Place names on import: GeoNames (geonames.org, CC BY 4.0).'}" TextWrapping="Wrap" Theme="{StaticResource MatText.Faint}" />
             <!-- the video natives (LGPL): what they are, where their source is, how to replace them; the licence texts ship inside the program -->
             <SelectableTextBlock x:Name="VideoLicenseText" TextWrapping="Wrap" Theme="{StaticResource MatText.Faint}" />
             <StackPanel x:Name="LicensePanel" Spacing="8" IsVisible="False">
@@ -65,16 +65,16 @@
         </Border>
         <controls:ActionBar>
           <Button Click="OnGitHubClick">
-            <controls:IconLabel Icon="external" Text="Projekt auf GitHub" />
+            <controls:IconLabel Icon="external" Text="{mat:T 'Projekt auf GitHub', 'Project on GitHub'}" />
           </Button>
           <Button x:Name="LicenseButton" Click="OnLicensesClick">
-            <controls:IconLabel Icon="file-text" Text="Lizenztexte" />
+            <controls:IconLabel Icon="file-text" Text="{mat:T Lizenztexte, 'License texts'}" />
           </Button>
           <Button Click="OnVideoSourceClick">
-            <controls:IconLabel Icon="external" Text="Quelltext der Video-Bibliotheken" />
+            <controls:IconLabel Icon="external" Text="{mat:T 'Quelltext der Video-Bibliotheken', 'Source code of the video libraries'}" />
           </Button>
           <Button Click="OnBackClick">
-            <controls:IconLabel Icon="back" Text="Zurück" />
+            <controls:IconLabel Icon="back" Text="{mat:T Zurück, Back}" />
           </Button>
         </controls:ActionBar>
       </StackPanel>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -24,19 +25,20 @@ public sealed class ImportPage : UserControl
     /// <summary>How many thumbnails of an album the review shows before "+n".</summary>
     internal const int StripShown = 14;
 
-    private const string NewAlbum = "Ein neues Album";
+    private static string NewAlbum => T("Ein neues Album", "A new album");
 
-    private readonly PageFrame _frame = new("Importieren", "Fotos und Videos von einer Speicherkarte, einem Telefon oder einem Ordner in die Bibliothek holen.");
+    private readonly PageFrame _frame = new(T("Importieren", "Import"), T("Fotos und Videos von einer Speicherkarte, einem Telefon oder einem Ordner in die Bibliothek holen.",
+        "Bring photos and videos from a memory card, a phone or a folder into the library."));
     private readonly ContentControl _step = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly ProgressBar _progress = new() { Maximum = 1, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _progressText = new();
-    private readonly ComboBox _mode = new() { MinWidth = 160, ItemsSource = new[] { "Kopieren", "Verschieben" } };
+    private readonly ComboBox _mode = new() { MinWidth = 160, ItemsSource = new[] { T("Kopieren", "Copy"), T("Verschieben", "Move") } };
     private readonly ComboBox _into = new() { MinWidth = 300, MaxDropDownHeight = 360 };
     private readonly StackPanel _groupsPanel = new() { Spacing = 12 };
     private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _import = Ui.Button("download", "Importieren", "MatButton.Primary");
-    private readonly Button _other = Ui.Button("back", "Andere Quelle");
-    private readonly Button _cancel = Ui.Button("x", "Abbrechen");
+    private readonly Button _import = Ui.Button("download", T("Importieren", "Import"), "MatButton.Primary");
+    private readonly Button _other = Ui.Button("back", T("Andere Quelle", "Other source"));
+    private readonly Button _cancel = Ui.Button("x", T("Abbrechen", "Cancel"));
     private List<ImportGroup> _groups = [];
     private ImportPlan? _plan;
     private CancellationTokenSource? _running;
@@ -49,8 +51,8 @@ public sealed class ImportPage : UserControl
     {
         _progress.Themed("MatProgress");
         _progressText.Themed("MatText.Muted");
-        AutomationProperties.SetName(_mode, "Beim Import");
-        AutomationProperties.SetName(_into, "Neue Alben in");
+        AutomationProperties.SetName(_mode, T("Beim Import", "When importing"));
+        AutomationProperties.SetName(_into, T("Neue Alben in", "New albums in"));
         _into.ItemTemplate = new FuncDataTemplate<AlbumPlace>((place, _) => place is null ? new Panel() : PlaceRow(place, indent: true), supportsRecycling: false);
         _into.SelectionBoxItemTemplate = new FuncDataTemplate<AlbumPlace>((place, _) => place is null ? new Panel() : PlaceRow(place, indent: false), supportsRecycling: false);
         _into.SelectionChanged += (_, _) => RefreshGroups();
@@ -157,19 +159,21 @@ public sealed class ImportPage : UserControl
             cards.Children.Add(SourceCard("hard-drive", drive.Label, drive.Path, () => _ = AnalyzeFolderAsync(drive.Path)));
         }
 
-        var pickedCard = SourceCard("folder-open", "Ordner wählen …", "Ein Ordner auf diesem Computer, im Netz oder auf einem Telefon", async () =>
+        var pickedCard = SourceCard("folder-open", T("Ordner wählen …", "Choose a folder …"), T("Ein Ordner auf diesem Computer, im Netz oder auf einem Telefon", "A folder on this computer, on the network or on a phone"), async () =>
         {
-            if (await FolderPicker.PickAsync(this, "Woher sollen die Fotos kommen?") is { } folder)
+            if (await FolderPicker.PickAsync(this, T("Woher sollen die Fotos kommen?", "Where should the photos come from?")) is { } folder)
             {
                 await AnalyzeFolderAsync(folder);
             }
         });
         cards.Children.Add(pickedCard);
         var note = LibraryService.Current is null
-            ? "Lege zuerst eine Bibliothek an."
-            : LibraryService.CanWrite ? $"Die Fotos kommen in „{LibraryService.Current.Name}“." : $"In „{LibraryService.Current.Name}“ darfst du nichts hinzufügen.";
-        var how = Ui.Text("MatPhoto liest jede Datei – wann und wo sie aufgenommen wurde, ob sie ein Bildschirmfoto ist und ob du sie schon hast (am Inhalt, "
-            + "auch unter anderem Namen) – und schlägt Alben vor: Fotos, die zeitlich und örtlich nah sind, zusammen, benannt nach dem Ort.", "MatText.Muted");
+            ? T("Lege zuerst eine Bibliothek an.", "Create a library first.")
+            : LibraryService.CanWrite ? F("Die Fotos kommen in „{0}“.", "The photos go into “{0}”.", LibraryService.Current.Name) : F("In „{0}“ darfst du nichts hinzufügen.", "You can’t add anything to “{0}”.", LibraryService.Current.Name);
+        var how = Ui.Text(T("MatPhoto liest jede Datei – wann und wo sie aufgenommen wurde, ob sie ein Bildschirmfoto ist und ob du sie schon hast (am Inhalt, "
+            + "auch unter anderem Namen) – und schlägt Alben vor: Fotos, die zeitlich und örtlich nah sind, zusammen, benannt nach dem Ort.",
+            "MatPhoto reads every file – when and where it was taken, whether it is a screenshot and whether you already have it (by its content, "
+            + "also under another name) – and suggests albums: photos close in time and place together, named after the place."), "MatText.Muted");
         how.TextWrapping = TextWrapping.Wrap;
         how.MaxWidth = 760;
         how.HorizontalAlignment = HorizontalAlignment.Left;
@@ -194,10 +198,10 @@ public sealed class ImportPage : UserControl
         var list = new StackPanel { Spacing = 10 };
         foreach (var run in runs)
         {
-            var counts = $"{Formats.Files(run.Imported)} {(run.Moved ? "verschoben" : "kopiert")}"
-                + (run.Skipped > 0 ? $" · {Formats.Count(run.Skipped)} übersprungen" : "")
-                + (run.Failed > 0 ? $" · {Formats.Count(run.Failed)} nicht lesbar oder fehlgeschlagen" : "")
-                + (run.Cancelled ? " · abgebrochen" : "");
+            var counts = $"{Formats.Files(run.Imported)} {(run.Moved ? T("verschoben", "moved") : T("kopiert", "copied"))}"
+                + (run.Skipped > 0 ? F(" · {0} übersprungen", " · {0} skipped", Formats.Count(run.Skipped)) : "")
+                + (run.Failed > 0 ? F(" · {0} nicht lesbar oder fehlgeschlagen", " · {0} unreadable or failed", Formats.Count(run.Failed)) : "")
+                + (run.Cancelled ? T(" · abgebrochen", " · canceled") : "");
             var albums = new WrapPanel();
             foreach (var album in run.Albums.Take(6))
             {
@@ -218,7 +222,7 @@ public sealed class ImportPage : UserControl
                 Spacing = 2,
                 Children =
                 {
-                    new TextBlock { Text = $"{run.Date.ToString("dd.MM.yyyy HH:mm", Formats.German)} · {run.Source}", FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new TextBlock { Text = $"{run.Date.ToString("g", CultureInfo.CurrentCulture)} · {run.Source}", FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
                     new TextBlock { Text = counts, FontSize = MatTokens.Type.FsSm }.Themed("MatText.Muted"),
                     albums,
                 },
@@ -228,7 +232,7 @@ public sealed class ImportPage : UserControl
         return Ui.Card(new StackPanel
         {
             Spacing = 12,
-            Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "clock", Size = 16 }, Ui.Text("Zuletzt importiert", weight: FontWeight.SemiBold) } }, list },
+            Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "clock", Size = 16 }, Ui.Text(T("Zuletzt importiert", "Recently imported"), weight: FontWeight.SemiBold) } }, list },
         }, new Thickness(18, 14));
     }
 
@@ -241,10 +245,10 @@ public sealed class ImportPage : UserControl
 
         _frame.Message.Hide();
         _running = new CancellationTokenSource();
-        ShowProgress("Lese die Dateien …");
+        ShowProgress(T("Lese die Dateien …", "Reading the files …"));
         try
         {
-            var progress = new Progress<WorkProgress>(work => ShowWork(work, "Lese"));
+            var progress = new Progress<WorkProgress>(work => ShowWork(work, T("Lese", "Reading")));
             _plan = await ImportService.AnalyzeAsync(folder, progress, _running.Token);
             _groups = [.. _plan.Groups];
             ShowPlan();
@@ -276,9 +280,9 @@ public sealed class ImportPage : UserControl
     private void ShowWork(WorkProgress work, string verb)
     {
         _progress.Value = work.Fraction;
-        _progressText.Text = work.Current.StartsWith("Vergleiche", StringComparison.Ordinal) ? $"{work.Current} …"
-            : work.Current.Length > 0 ? $"{verb} {Formats.Count(work.Done + 1)} von {Formats.Count(work.Total)}: {work.Current}"
-            : $"{Formats.Count(work.Total)} Dateien";
+        _progressText.Text = work.Current.StartsWith("Vergleiche", StringComparison.Ordinal) || work.Current.StartsWith("Comparing", StringComparison.Ordinal) ? $"{work.Current} …"
+            : work.Current.Length > 0 ? F("{0} {1} von {2}: {3}", "{0} {1} of {2}: {3}", verb, Formats.Count(work.Done + 1), Formats.Count(work.Total), work.Current)
+            : F("{0} Dateien", "{0} files", Formats.Count(work.Total));
     }
 
     /// <summary>The second step: the suggested albums to check.</summary>
@@ -292,7 +296,7 @@ public sealed class ImportPage : UserControl
         if (_plan.FileCount == 0)
         {
             ShowSources();
-            _frame.Message.Show($"In „{_plan.SourceFolder}“ sind keine Fotos oder Videos.", InfoSeverity.Info);
+            _frame.Message.Show(F("In „{0}“ sind keine Fotos oder Videos.", "There are no photos or videos in “{0}”.", _plan.SourceFolder), InfoSeverity.Info);
             return;
         }
 
@@ -325,15 +329,20 @@ public sealed class ImportPage : UserControl
         if (_plan.Duplicates.Count > 0)
         {
             var known = _plan.Duplicates.Count(item => item.IsDuplicate);
+            var files = Formats.Files(_plan.Duplicates.Count);
+            var one = _plan.Duplicates.Count == 1;
             var text = known == _plan.Duplicates.Count
-                ? $"{Formats.Files(_plan.Duplicates.Count)} {(_plan.Duplicates.Count == 1 ? "bleibt" : "bleiben")} draußen: Die Bibliothek hat sie schon"
-                : $"{Formats.Files(_plan.Duplicates.Count)} {(_plan.Duplicates.Count == 1 ? "bleibt" : "bleiben")} draußen: schon in der Bibliothek oder doppelt in dieser Quelle";
-            _groupsPanel.Children.Add(ItemList("copy", text, _plan.Duplicates, item => item.IsDuplicate ? $"hat die Bibliothek als {item.DuplicateOf}" : $"wie {Path.GetFileName(item.TwinOf)} in dieser Quelle", loads));
+                ? one ? F("{0} bleibt draußen: Die Bibliothek hat sie schon", "{0} stays out: the library already has it", files)
+                    : F("{0} bleiben draußen: Die Bibliothek hat sie schon", "{0} stay out: the library already has them", files)
+                : one ? F("{0} bleibt draußen: schon in der Bibliothek oder doppelt in dieser Quelle", "{0} stays out: already in the library or twice in this source", files)
+                    : F("{0} bleiben draußen: schon in der Bibliothek oder doppelt in dieser Quelle", "{0} stay out: already in the library or twice in this source", files);
+            _groupsPanel.Children.Add(ItemList("copy", text, _plan.Duplicates, item => item.IsDuplicate ? F("hat die Bibliothek als {0}", "the library has it as {0}", item.DuplicateOf)
+                : F("wie {0} in dieser Quelle", "same as {0} in this source", Path.GetFileName(item.TwinOf)), loads));
         }
 
         if (_plan.Unreadable.Count > 0)
         {
-            _groupsPanel.Children.Add(ItemList("alert", $"{Formats.Files(_plan.Unreadable.Count)} konnten nicht gelesen werden", _plan.Unreadable, item => item.Error, null));
+            _groupsPanel.Children.Add(ItemList("alert", F("{0} konnten nicht gelesen werden", "{0} could not be read", Formats.Files(_plan.Unreadable.Count)), _plan.Unreadable, item => item.Error, null));
         }
 
         ShowSummary();
@@ -341,8 +350,8 @@ public sealed class ImportPage : UserControl
         {
             Children =
             {
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 24, 8), Children = { Ui.Text("Neue Alben in", "MatText.Muted"), Loose(_into) } },
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 0, 8), Children = { Ui.Text("Beim Import", "MatText.Muted"), Loose(_mode) } },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 24, 8), Children = { Ui.Text(T("Neue Alben in", "New albums in"), "MatText.Muted"), Loose(_into) } },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 0, 8), Children = { Ui.Text(T("Beim Import", "When importing"), "MatText.Muted"), Loose(_mode) } },
             },
         };
         foreach (var child in options.Children.OfType<StackPanel>())
@@ -376,10 +385,14 @@ public sealed class ImportPage : UserControl
         var albums = _groups.Count(group => group.Items.Any(group.Imports));
         var rejected = _groups.Sum(group => group.Items.Count(item => group.Imports(item) && group.FateOf(item) == ImportFate.Reject));
         var discarded = _groups.Sum(group => group.Items.Count(group.Discards));
-        var fates = (rejected > 0 ? $" Davon {Formats.Count(rejected)} abgelehnt." : "") + (discarded > 0 ? $" {Formats.Files(discarded)} verworfen." : "");
-        var duplicates = _plan.DuplicateCount > 0 ? $" {Formats.Count(_plan.DuplicateCount)} davon hast du schon." : "";
-        _summary.Text = $"{Formats.Files(_plan.FileCount)} in {_plan.SourceFolder}.{duplicates} {_groups.Count} {(_groups.Count == 1 ? "Album" : "Alben")} vorgeschlagen – "
-            + $"prüfe die Namen, schalte aus, was du nicht willst, oder lege eine Gruppe in ein vorhandenes Album. Ausgewählt: {Formats.Count(selected)} ({Formats.Bytes(bytes)}) in {albums} {(albums == 1 ? "Album" : "Alben")}.{fates}";
+        var fates = (rejected > 0 ? F(" Davon {0} abgelehnt.", " {0} of them rejected.", Formats.Count(rejected)) : "")
+            + (discarded > 0 ? F(" {0} verworfen.", " {0} discarded.", Formats.Files(discarded)) : "");
+        var duplicates = _plan.DuplicateCount > 0 ? F(" {0} davon hast du schon.", " You already have {0} of them.", Formats.Count(_plan.DuplicateCount)) : "";
+        _summary.Text = F("{0} in {1}.{2} {3} {4} vorgeschlagen – ", "{0} in {1}.{2} {3} {4} suggested – ",
+                Formats.Files(_plan.FileCount), _plan.SourceFolder, duplicates, _groups.Count, _groups.Count == 1 ? T("Album", "album") : T("Alben", "albums"))
+            + F("prüfe die Namen, schalte aus, was du nicht willst, oder lege eine Gruppe in ein vorhandenes Album. Ausgewählt: {0} ({1}) in {2} {3}.{4}",
+                "check the names, switch off what you don’t want, or put a group into an existing album. Selected: {0} ({1}) in {2} {3}.{4}",
+                Formats.Count(selected), Formats.Bytes(bytes), albums, albums == 1 ? T("Album", "album") : T("Alben", "albums"), fates);
         _import.IsEnabled = (selected > 0 || discarded > 0) && LibraryService.CanWrite;
     }
 
@@ -393,17 +406,18 @@ public sealed class ImportPage : UserControl
     {
         var group = _groups[index];
         var check = new CheckBox { IsChecked = group.SelectedCount > 0, VerticalAlignment = VerticalAlignment.Center };
-        var date = new CalendarDatePicker { Width = 170, SelectedDate = group.Date?.ToDateTime(TimeOnly.MinValue), Watermark = "Ohne Datum" };
-        var title = new TextBox { Text = group.Title, Watermark = "Name des Albums, z. B. Urlaub in Lissabon", MinWidth = 260 };
+        var date = new CalendarDatePicker { Width = 170, SelectedDate = group.Date?.ToDateTime(TimeOnly.MinValue), Watermark = T("Ohne Datum", "No date") };
+        var title = new TextBox { Text = group.Title, Watermark = T("Name des Albums, z. B. Urlaub in Lissabon", "Album name, e.g. Holiday in Lisbon"), MinWidth = 260 };
         var album = new ComboBox { MinWidth = 300, MaxDropDownHeight = 360 };
-        var fate = new ComboBox { MinWidth = 300, ItemsSource = new[] { "Importieren", "Importieren, aber ablehnen", "Verwerfen (nicht importieren)" }, SelectedIndex = (int)group.Fate };
-        AutomationProperties.SetName(fate, $"Was passiert mit Album {index + 1}");
-        ToolTip.SetTip(fate, "Abgelehnte Fotos kommen ins Album, aber nicht in die Erinnerungen. Verworfene Dateien werden nicht importiert (beim Verschieben: in den Papierkorb). Rechtsklick auf ein Foto: ein eigenes Schicksal.");
+        var fate = new ComboBox { MinWidth = 300, ItemsSource = new[] { T("Importieren", "Import"), T("Importieren, aber ablehnen", "Import, but reject"), T("Verwerfen (nicht importieren)", "Discard (don’t import)") }, SelectedIndex = (int)group.Fate };
+        AutomationProperties.SetName(fate, F("Was passiert mit Album {0}", "What happens to album {0}", index + 1));
+        ToolTip.SetTip(fate, T("Abgelehnte Fotos kommen ins Album, aber nicht in die Erinnerungen. Verworfene Dateien werden nicht importiert (beim Verschieben: in den Papierkorb). Rechtsklick auf ein Foto: ein eigenes Schicksal.",
+            "Rejected photos go into the album, but not into the memories. Discarded files are not imported (when moving: into the trash). Right-click a photo: a fate of its own."));
         var target = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm };
-        AutomationProperties.SetName(check, $"Album {index + 1} importieren");
-        AutomationProperties.SetName(date, $"Datum von Album {index + 1}");
-        AutomationProperties.SetName(title, $"Name von Album {index + 1}");
-        AutomationProperties.SetName(album, $"Wohin Album {index + 1}");
+        AutomationProperties.SetName(check, F("Album {0} importieren", "Import album {0}", index + 1));
+        AutomationProperties.SetName(date, F("Datum von Album {0}", "Date of album {0}", index + 1));
+        AutomationProperties.SetName(title, F("Name von Album {0}", "Name of album {0}", index + 1));
+        AutomationProperties.SetName(album, F("Wohin Album {0}", "Where album {0} goes", index + 1));
         target.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
 
         // "Wohin": a new album, or one of the library – the ones of the dates nearest first
@@ -428,24 +442,25 @@ public sealed class ImportPage : UserControl
             var current = _groups[index];
             var first = current.Items.Min(item => item.TakenDate);
             var last = current.Items.Max(item => item.TakenDate);
-            var span = first.Date == last.Date ? first.ToString("d. MMMM yyyy", Formats.German) : $"{first:dd.MM.yyyy} – {last:dd.MM.yyyy}";
+            var span = first.Date == last.Date ? first.ToString(T("d. MMMM yyyy", "MMMM d, yyyy"), CultureInfo.CurrentCulture)
+                : $"{first.ToString("d", CultureInfo.CurrentCulture)} – {last.ToString("d", CultureInfo.CurrentCulture)}";
             var duplicates = current.Items.Count(item => item.IsDuplicate);
             string where;
             if (current.ExistingAlbumPath.Length > 0)
             {
-                where = $"in das Album {current.ExistingAlbumPath}";
+                where = F("in das Album {0}", "into the album {0}", current.ExistingAlbumPath);
             }
             else if (LibraryService.Current is { } library && AlbumNames.Compose(current.Date, current.Title, library.AlbumDateFormat).Length > 0)
             {
                 var path = AlbumService.PlannedPath(null, current.Date, current.Title, Into);
-                where = AlbumService.Find(path) is null ? $"in das neue Album {path}" : $"in das Album {path}, das es schon gibt";
+                where = AlbumService.Find(path) is null ? F("in das neue Album {0}", "into the new album {0}", path) : F("in das Album {0}, das es schon gibt", "into the album {0}, which already exists", path);
             }
             else
             {
-                where = "– gib einen Namen oder ein Datum an";
+                where = T("– gib einen Namen oder ein Datum an", "– enter a name or a date");
             }
 
-            target.Text = $"{Formats.Files(current.Items.Count)} · {span}{(duplicates > 0 ? $" · {duplicates} hast du schon" : "")} · {where}";
+            target.Text = $"{Formats.Files(current.Items.Count)} · {span}{(duplicates > 0 ? F(" · {0} hast du schon", " · you already have {0}", duplicates) : "")} · {where}";
             date.IsEnabled = title.IsEnabled = check.IsChecked == true && current.ExistingAlbumPath.Length == 0 && current.Fate != ImportFate.Discard;
             album.IsEnabled = check.IsChecked == true && current.Fate != ImportFate.Discard;
             fate.IsEnabled = check.IsChecked == true;
@@ -487,11 +502,11 @@ public sealed class ImportPage : UserControl
         // the head: why these files are one album, when, how many; the places; the thumbnails
         var (icon, reason) = group.Reason switch
         {
-            ImportReason.Folder => ("folder", $"Aus einem Ordner: {group.Key["folder:".Length..]}"),
-            ImportReason.Place => ("globe", "Gleiche Zeit und gleicher Ort"),
-            ImportReason.Screenshots => ("monitor", "Bildschirmfotos eines Monats"),
-            ImportReason.NoDate => ("calendar", "Ohne Datum"),
-            _ => ("clock", "Zeitlich nah"),
+            ImportReason.Folder => ("folder", F("Aus einem Ordner: {0}", "From a folder: {0}", group.Key["folder:".Length..])),
+            ImportReason.Place => ("globe", T("Gleiche Zeit und gleicher Ort", "Same time and place")),
+            ImportReason.Screenshots => ("monitor", T("Bildschirmfotos eines Monats", "Screenshots of a month")),
+            ImportReason.NoDate => ("calendar", T("Ohne Datum", "No date")),
+            _ => ("clock", T("Zeitlich nah", "Close in time")),
         };
         var head = new StackPanel
         {
@@ -506,9 +521,9 @@ public sealed class ImportPage : UserControl
             },
         };
         var placeNames = group.Places;
-        var placeText = placeNames.Count == 0 ? "Kein Ort in den Fotos (sie haben keine GPS-Position)"
-            : string.Join(", ", placeNames.Take(3)) + (placeNames.Count > 3 ? $" und {placeNames.Count - 3} weitere" : "")
-              + (group.LocatedCount < group.Items.Count ? $" · {group.LocatedCount} von {group.Items.Count} mit Ort" : "");
+        var placeText = placeNames.Count == 0 ? T("Kein Ort in den Fotos (sie haben keine GPS-Position)", "No place in the photos (they have no GPS position)")
+            : string.Join(", ", placeNames.Take(3)) + (placeNames.Count > 3 ? F(" und {0} weitere", " and {0} more", placeNames.Count - 3) : "")
+              + (group.LocatedCount < group.Items.Count ? F(" · {0} von {1} mit Ort", " · {0} of {1} with a place", group.LocatedCount, group.Items.Count) : "");
         var place = new StackPanel
         {
             Orientation = Orientation.Horizontal,
@@ -536,10 +551,10 @@ public sealed class ImportPage : UserControl
                 {
                     Children =
                     {
-                        Labeled("Datum", date),
+                        Labeled(T("Datum", "Date"), date),
                         Labeled("Name", title),
-                        Labeled("Wohin", album),
-                        Labeled("Was passiert", fate),
+                        Labeled(T("Wohin", "Where to"), album),
+                        Labeled(T("Was passiert", "What happens"), fate),
                     },
                 },
                 target,
@@ -586,8 +601,8 @@ public sealed class ImportPage : UserControl
         if (items.Count > StripShown)
         {
             var more = new Button { Content = $"+{items.Count - StripShown}", Width = 72, Height = 72, Margin = new Thickness(0, 0, 6, 6), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(more, $"Alle {items.Count} Dateien zeigen");
-            ToolTip.SetTip(more, $"Alle {items.Count} Dateien zeigen");
+            AutomationProperties.SetName(more, F("Alle {0} Dateien zeigen", "Show all {0} files", items.Count));
+            ToolTip.SetTip(more, F("Alle {0} Dateien zeigen", "Show all {0} files", items.Count));
             more.Click += (_, _) =>
             {
                 strip.Children.Remove(more);
@@ -634,7 +649,7 @@ public sealed class ImportPage : UserControl
             },
         };
         holder.Use(Border.BackgroundProperty, "Mat.Surface2");
-        var tip = string.Join(" · ", new[] { item.FileName, item.TakenDate.ToString("g", Formats.German), item.SourceFolder, item.CameraModel, item.Place ?? item.Country, item.RuleReason }
+        var tip = string.Join(" · ", new[] { item.FileName, item.TakenDate.ToString("g", CultureInfo.CurrentCulture), item.SourceFolder, item.CameraModel, item.Place ?? item.Country, item.RuleReason }
             .Where(part => !string.IsNullOrEmpty(part)));
         ToolTip.SetTip(holder, tip);
         AutomationProperties.SetName(holder, item.FileName);
@@ -651,7 +666,7 @@ public sealed class ImportPage : UserControl
                 discardMark.IsVisible = shown == ImportFate.Discard;
                 veil.IsVisible = shown is ImportFate.Reject or ImportFate.Discard;
                 veil.Background = new SolidColorBrush(shown == ImportFate.Discard ? Color.FromArgb(130, 170, 25, 40) : Color.FromArgb(110, 0, 0, 0));
-                AutomationProperties.SetHelpText(holder, shown switch { ImportFate.Reject => "wird abgelehnt", ImportFate.Discard => "wird verworfen", _ => "" });
+                AutomationProperties.SetHelpText(holder, shown switch { ImportFate.Reject => T("wird abgelehnt", "will be rejected"), ImportFate.Discard => T("wird verworfen", "will be discarded"), _ => "" });
             }
 
             MenuItem Choice(string header, string icon, Action act)
@@ -665,10 +680,10 @@ public sealed class ImportPage : UserControl
             {
                 ItemsSource = new object[]
                 {
-                    Choice("Importieren", "check", () => SetFate(item.SourcePath, (Current(item.SourcePath) ?? item).RuleIndex is null ? ImportFate.Import : null, true)),
-                    Choice("Ablehnen (importiert, nicht in den Erinnerungen)", "x", () => SetFate(item.SourcePath, ImportFate.Reject)),
-                    Choice("Verwerfen (nicht importieren)", "trash", () => SetFate(item.SourcePath, ImportFate.Discard)),
-                    Choice("Wie das Album", "undo", () => SetFate(item.SourcePath, null, false)),
+                    Choice(T("Importieren", "Import"), "check", () => SetFate(item.SourcePath, (Current(item.SourcePath) ?? item).RuleIndex is null ? ImportFate.Import : null, true)),
+                    Choice(T("Ablehnen (importiert, nicht in den Erinnerungen)", "Reject (imported, not in the memories)"), "x", () => SetFate(item.SourcePath, ImportFate.Reject)),
+                    Choice(T("Verwerfen (nicht importieren)", "Discard (don’t import)"), "trash", () => SetFate(item.SourcePath, ImportFate.Discard)),
+                    Choice(T("Wie das Album", "Like the album"), "undo", () => SetFate(item.SourcePath, null, false)),
                 },
             };
             if (!_tileRefresh.TryGetValue(item.SourcePath, out var list))
@@ -725,13 +740,19 @@ public sealed class ImportPage : UserControl
         var body = new StackPanel { Spacing = 10 };
         body.Children.Add(new TextBlock
         {
-            Text = "Die Regeln des Eingangs schlagen diese Dateien vor. Verwirf oder lehne sie alle ab, oder behalte einzelne (Rechtsklick auf ein Foto).",
+            Text = T("Die Regeln des Eingangs schlagen diese Dateien vor. Verwirf oder lehne sie alle ab, oder behalte einzelne (Rechtsklick auf ein Foto).",
+                "The inbox rules suggest these files. Discard or reject them all, or keep some of them (right-click a photo)."),
             TextWrapping = TextWrapping.Wrap,
             FontSize = MatTokens.Type.FsSm,
         }.Themed("MatText.Muted"));
         foreach (var reason in files.GroupBy(item => (item.RuleReason, item.RuleAction)))
         {
-            var then = reason.Key.RuleAction switch { InboxRuleAction.Reject => "von der Regel abgelehnt", InboxRuleAction.Discard => "von der Regel verworfen", _ => "vorgeschlagen" };
+            var then = reason.Key.RuleAction switch
+            {
+                InboxRuleAction.Reject => T("von der Regel abgelehnt", "rejected by the rule"),
+                InboxRuleAction.Discard => T("von der Regel verworfen", "discarded by the rule"),
+                _ => T("vorgeschlagen", "suggested"),
+            };
             body.Children.Add(new StackPanel
             {
                 Orientation = Orientation.Horizontal,
@@ -746,9 +767,9 @@ public sealed class ImportPage : UserControl
             body.Children.Add(Strip([.. reason], _cleanupLoads, decidable: true));
         }
 
-        var discardAll = Ui.Button("trash", "Alle verwerfen", "MatButton.Danger");
-        var rejectAll = Ui.Button("x", "Alle ablehnen");
-        var keepAll = Ui.Button("check", "Alle behalten");
+        var discardAll = Ui.Button("trash", T("Alle verwerfen", "Discard all"), "MatButton.Danger");
+        var rejectAll = Ui.Button("x", T("Alle ablehnen", "Reject all"));
+        var keepAll = Ui.Button("check", T("Alle behalten", "Keep all"));
         discardAll.Click += (_, _) => SetCleanupFates(ImportFate.Discard, keep: false);
         rejectAll.Click += (_, _) => SetCleanupFates(ImportFate.Reject, keep: false);
         keepAll.Click += (_, _) => SetCleanupFates(null, keep: true);
@@ -760,13 +781,13 @@ public sealed class ImportPage : UserControl
 
         if (Ui.MainOf(this) is not null && LibraryService.Current is { } library)
         {
-            var rules = Ui.Button("sliders", "Regeln des Eingangs …", "MatButton.Link");
+            var rules = Ui.Button("sliders", T("Regeln des Eingangs …", "Inbox rules …"), "MatButton.Link");
             rules.Click += (_, _) => Ui.MainOf(this)?.ShowLibraryForm(library.Id);
             actions.Children.Add(rules);
         }
 
         body.Children.Add(actions);
-        var title = $"Aufräumen? · {Formats.Files(files.Count)}";
+        var title = F("Aufräumen? · {0}", "Clean up? · {0}", Formats.Files(files.Count));
         var expander = new Expander
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
@@ -774,7 +795,7 @@ public sealed class ImportPage : UserControl
             Header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "sparkles", Size = 16 }, new TextBlock { Text = title, FontWeight = FontWeight.SemiBold } } },
             Content = body,
         };
-        AutomationProperties.SetName(expander, "Aufräumen?");
+        AutomationProperties.SetName(expander, T("Aufräumen?", "Clean up?"));
         _cleanupHost.Content = expander;
         _cleanupHost.IsVisible = true;
     }
@@ -790,7 +811,7 @@ public sealed class ImportPage : UserControl
 
         if (items.Count > 200)
         {
-            rows.Children.Add(new TextBlock { Text = $"… und {items.Count - 200} weitere", FontSize = MatTokens.Type.FsSm }.Themed("MatText.Faint"));
+            rows.Children.Add(new TextBlock { Text = F("… und {0} weitere", "… and {0} more", items.Count - 200), FontSize = MatTokens.Type.FsSm }.Themed("MatText.Faint"));
         }
 
         var body = new StackPanel { Spacing = 10, Children = { Strip(items, loads), rows } };
@@ -815,10 +836,10 @@ public sealed class ImportPage : UserControl
         var plan = _plan with { Groups = _groups, Into = Into };
         var move = _mode.SelectedIndex == (int)ImportMode.Move;
         _running = new CancellationTokenSource();
-        ShowProgress(move ? "Verschiebe …" : "Kopiere …");
+        ShowProgress(move ? T("Verschiebe …", "Moving …") : T("Kopiere …", "Copying …"));
         try
         {
-            var progress = new Progress<WorkProgress>(work => ShowWork(work, move ? "Verschiebe" : "Kopiere"));
+            var progress = new Progress<WorkProgress>(work => ShowWork(work, move ? T("Verschiebe", "Moving") : T("Kopiere", "Copying")));
             var result = await ImportService.RunAsync(plan, move, progress, _running.Token);
             ShowResult(result);
         }
@@ -826,7 +847,7 @@ public sealed class ImportPage : UserControl
         {
             _plan = plan;
             ShowPlan();
-            _frame.Message.Show("Der Import wurde abgebrochen. Was schon kopiert war, ist in der Bibliothek.", InfoSeverity.Info);
+            _frame.Message.Show(T("Der Import wurde abgebrochen. Was schon kopiert war, ist in der Bibliothek.", "The import was canceled. What was already copied is in the library."), InfoSeverity.Info);
         }
         catch (BusinessException exception)
         {
@@ -846,18 +867,18 @@ public sealed class ImportPage : UserControl
         _plan = null;
         _refreshGroups = null;
         _pictures?.Cancel();
-        var text = (result.Imported == 1 ? "1 Datei importiert" : $"{Formats.Count(result.Imported)} Dateien importiert")
-            + (result.Rejected > 0 ? $" (davon {Formats.Count(result.Rejected)} abgelehnt)" : "")
-            + (result.Discarded > 0 ? $", {Formats.Files(result.Discarded)} verworfen" : "");
-        var there = result.AlreadyThere > 0 ? $" {Formats.Files(result.AlreadyThere)} hatte die Bibliothek schon." : "";
+        var text = (result.Imported == 1 ? T("1 Datei importiert", "1 file imported") : F("{0} Dateien importiert", "{0} files imported", Formats.Count(result.Imported)))
+            + (result.Rejected > 0 ? F(" (davon {0} abgelehnt)", " ({0} of them rejected)", Formats.Count(result.Rejected)) : "")
+            + (result.Discarded > 0 ? F(", {0} verworfen", ", {0} discarded", Formats.Files(result.Discarded)) : "");
+        var there = result.AlreadyThere > 0 ? F(" {0} hatte die Bibliothek schon.", " The library already had {0}.", Formats.Files(result.AlreadyThere)) : "";
         if (result.Failed > 0)
         {
-            _frame.Message.Show($"{text}, {result.Failed} nicht: {string.Join(" · ", result.Errors.Take(3))}{there}", InfoSeverity.Warning);
+            _frame.Message.Show(F("{0}, {1} nicht: {2}{3}", "{0}, {1} failed: {2}{3}", text, result.Failed, string.Join(" · ", result.Errors.Take(3)), there), InfoSeverity.Warning);
         }
         else
         {
-            _frame.Message.Show($"{text} in {result.Albums.Count} {(result.Albums.Count == 1 ? "Album" : "Alben")}.{there}"
-                + (result.DescribedLater > 0 ? " Die KI beschreibt die neuen Fotos jetzt im Hintergrund." : ""), InfoSeverity.Success);
+            _frame.Message.Show(F("{0} in {1} {2}.{3}", "{0} in {1} {2}.{3}", text, result.Albums.Count, result.Albums.Count == 1 ? T("Album", "album") : T("Alben", "albums"), there)
+                + (result.DescribedLater > 0 ? T(" Die KI beschreibt die neuen Fotos jetzt im Hintergrund.", " The AI is now describing the new photos in the background.") : ""), InfoSeverity.Success);
         }
 
         var list = new StackPanel { Spacing = 6 };
@@ -868,10 +889,10 @@ public sealed class ImportPage : UserControl
             list.Children.Add(open);
         }
 
-        _step.Content = new StackPanel { Spacing = 10, Children = { Ui.Text("Die Alben:", "MatText.Muted"), list } };
-        var all = Ui.Button("image", "Zu allen Fotos", "MatButton.Primary");
+        _step.Content = new StackPanel { Spacing = 10, Children = { Ui.Text(T("Die Alben:", "The albums:"), "MatText.Muted"), list } };
+        var all = Ui.Button("image", T("Zu allen Fotos", "Go to all photos"), "MatButton.Primary");
         all.Click += (_, _) => Ui.MainOf(this)?.ShowPhotos(PhotoScope.All);
-        var again = Ui.Button("download", "Weitere importieren");
+        var again = Ui.Button("download", T("Weitere importieren", "Import more"));
         again.Click += (_, _) => ShowSources();
         _frame.SetFooter(new ActionBar { Children = { all, again } });
     }

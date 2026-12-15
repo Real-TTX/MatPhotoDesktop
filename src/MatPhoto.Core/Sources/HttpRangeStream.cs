@@ -48,7 +48,7 @@ public sealed class HttpRangeStream : Stream, Video.IStoppableStream
         {
             await MatPhotoClient.EnsureSuccessAsync(response, cancellationToken);
             var length = response.Content.Headers.ContentLength
-                ?? throw new StorageException(StorageErrorKind.Unknown, "MatPhoto sagt die Größe des Videos nicht.");
+                ?? throw new StorageException(StorageErrorKind.Unknown, T("MatPhoto sagt die Größe des Videos nicht.", "MatPhoto does not tell the size of the video."));
             return new HttpRangeStream(client, address, length);
         }
     }
@@ -97,7 +97,7 @@ public sealed class HttpRangeStream : Stream, Video.IStoppableStream
                 CloseResponse();
                 if (attempt > 0)
                 {
-                    throw new IOException($"MatPhoto hat das Video bei Byte {_position} von {Length} abgebrochen.");
+                    throw new IOException(F("MatPhoto hat das Video bei Byte {0} von {1} abgebrochen.", "MatPhoto stopped the video at byte {0} of {1}.", _position, Length));
                 }
             }
         }
@@ -184,14 +184,14 @@ public sealed class HttpRangeStream : Stream, Video.IStoppableStream
         }
         catch (HttpRequestException ex)
         {
-            throw new IOException($"MatPhoto ist nicht erreichbar ({ex.Message}).", new StorageException(StorageErrorKind.Unreachable, ex.Message, ex));
+            throw new IOException(F("MatPhoto ist nicht erreichbar ({0}).", "MatPhoto cannot be reached ({0}).", ex.Message), new StorageException(StorageErrorKind.Unreachable, ex.Message, ex));
         }
 
         try
         {
             if (response.StatusCode == HttpStatusCode.OK && position > 0)
             {
-                throw new IOException("MatPhoto liefert keine Teile der Datei (Range).");
+                throw new IOException(T("MatPhoto liefert keine Teile der Datei (Range).", "MatPhoto does not deliver parts of the file (Range)."));
             }
 
             if (response.StatusCode != HttpStatusCode.PartialContent && response.StatusCode != HttpStatusCode.OK)
@@ -213,12 +213,12 @@ public sealed class HttpRangeStream : Stream, Video.IStoppableStream
                     throw new IOException(ex.Message, ex);
                 }
 
-                throw new IOException($"MatPhoto antwortet {(int)response.StatusCode}.");
+                throw new IOException(F("MatPhoto antwortet {0}.", "MatPhoto answers {0}.", (int)response.StatusCode));
             }
 
             if (response.StatusCode == HttpStatusCode.PartialContent && response.Content.Headers.ContentRange?.From is { } from && from != position)
             {
-                throw new IOException($"MatPhoto schickt ab Byte {from} statt {position}.");
+                throw new IOException(F("MatPhoto schickt ab Byte {0} statt {1}.", "MatPhoto sends from byte {0} instead of {1}.", from, position));
             }
 
             _body = Wait(token => response.Content.ReadAsStreamAsync(token));
@@ -242,7 +242,7 @@ public sealed class HttpRangeStream : Stream, Video.IStoppableStream
         }
         catch (HttpRequestException ex)
         {
-            throw new IOException($"MatPhoto hat die Verbindung verloren ({ex.Message}).", ex);
+            throw new IOException(F("MatPhoto hat die Verbindung verloren ({0}).", "MatPhoto lost the connection ({0}).", ex.Message), ex);
         }
     }
 
@@ -255,7 +255,7 @@ public sealed class HttpRangeStream : Stream, Video.IStoppableStream
         var stopped = false;
         if (StopWhen?.Invoke() == true)
         {
-            throw new IOException("Das Lesen des Videos wurde beendet.");
+            throw new IOException(Infrastructure.CoreLanguage.T("Das Lesen des Videos wurde beendet.", "Reading the video was stopped."));
         }
 
         using var idle = CancellationTokenSource.CreateLinkedTokenSource(_disposed.Token);
@@ -284,7 +284,7 @@ public sealed class HttpRangeStream : Stream, Video.IStoppableStream
         catch (OperationCanceledException ex)
         {
             throw new IOException(
-                _disposed.IsCancellationRequested ? "Das Video wurde geschlossen." : stopped ? "Das Lesen des Videos wurde beendet." : "MatPhoto sendet nicht weiter.", ex);
+                _disposed.IsCancellationRequested ? Infrastructure.CoreLanguage.T("Das Video wurde geschlossen.", "The video was closed.") : stopped ? Infrastructure.CoreLanguage.T("Das Lesen des Videos wurde beendet.", "Reading the video was stopped.") : Infrastructure.CoreLanguage.T("MatPhoto sendet nicht weiter.", "MatPhoto stopped sending."), ex);
         }
     }
 

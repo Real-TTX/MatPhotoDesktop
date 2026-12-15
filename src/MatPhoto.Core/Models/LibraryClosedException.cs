@@ -5,7 +5,7 @@ namespace MatPhoto.Core.Models;
 /// could fix – the work just ends (the files were written before the index, so the next scan of the library brings its index up to date). The app does not
 /// show it as an error (App.OnUnhandledException); an <see cref="InvalidOperationException"/>, as SQLite's own answer for a closed connection was.
 /// </summary>
-public sealed class LibraryClosedException() : InvalidOperationException("Die Bibliothek wurde geschlossen.")
+public sealed class LibraryClosedException() : InvalidOperationException(T("Die Bibliothek wurde geschlossen.", "The library was closed."))
 {
     /// <summary>This exception, or one of the exceptions it carries (an aggregate of a task, an inner one).</summary>
     public static bool IsIn(Exception? exception)

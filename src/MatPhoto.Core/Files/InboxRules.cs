@@ -125,9 +125,9 @@ public static class InboxRules
 
     public static string SimilarName(string similar) => similar switch
     {
-        "loose" => "ungefähr wie abgelehnte Fotos",
-        "strict" => "fast wie abgelehnte Fotos",
-        _ => "ähnlich wie abgelehnte Fotos",
+        "loose" => T("ungefähr wie abgelehnte Fotos", "roughly like rejected photos"),
+        "strict" => T("fast wie abgelehnte Fotos", "almost like rejected photos"),
+        _ => T("ähnlich wie abgelehnte Fotos", "similar to rejected photos"),
     };
 
     /// <summary>A library without rules of its own: screenshots into "Aufräumen?".</summary>
@@ -136,24 +136,24 @@ public static class InboxRules
     public static string KindName(string kind) => kind switch
     {
         "videos" => "Videos",
-        "screenshots" => "Bildschirmfotos",
+        "screenshots" => T("Bildschirmfotos", "Screenshots"),
         "selfies" => "Selfies",
-        "panoramas" => "Panoramen",
+        "panoramas" => T("Panoramen", "Panoramas"),
         "live" => "Live Photos",
-        "animated" => "Animationen",
-        "raw" => "RAW-Fotos",
-        "nodate" => "Ohne Datum",
-        "noplace" => "Ohne Ort",
+        "animated" => T("Animationen", "Animations"),
+        "raw" => T("RAW-Fotos", "RAW photos"),
+        "nodate" => T("Ohne Datum", "No date"),
+        "noplace" => T("Ohne Ort", "No place"),
         _ => kind,
     };
 
     public static string AspectName(string aspect) => aspect switch
     {
-        "square" => "Quadratisch",
-        "portrait" => "Hochformat",
-        "landscape" => "Querformat",
-        "tall" => "Sehr hoch (1:2 und höher)",
-        "wide" => "Sehr breit (2:1 und breiter)",
+        "square" => T("Quadratisch", "Square"),
+        "portrait" => T("Hochformat", "Portrait"),
+        "landscape" => T("Querformat", "Landscape"),
+        "tall" => T("Sehr hoch (1:2 und höher)", "Very tall (1:2 and taller)"),
+        "wide" => T("Sehr breit (2:1 und breiter)", "Very wide (2:1 and wider)"),
         _ => aspect,
     };
 
@@ -166,9 +166,9 @@ public static class InboxRules
 
     public static string ActionText(InboxRuleAction action) => action switch
     {
-        InboxRuleAction.Reject => "Ablehnen (importiert, nicht in den Erinnerungen)",
-        InboxRuleAction.Discard => "Verwerfen (nicht importiert)",
-        _ => "Vorschlagen (in „Aufräumen?“)",
+        InboxRuleAction.Reject => T("Ablehnen (importiert, nicht in den Erinnerungen)", "Reject (imported, not in the memories)"),
+        InboxRuleAction.Discard => T("Verwerfen (nicht importiert)", "Discard (not imported)"),
+        _ => T("Vorschlagen (in „Aufräumen?“)", "Suggest (in “Clean up?”)"),
     };
 
     public static InboxRuleAction? ActionOf(string? text) => text?.Trim().ToLowerInvariant() switch
@@ -295,12 +295,12 @@ public static class InboxRules
 
         if (rule.Sources.Count > 0)
         {
-            parts.Add($"aus „{string.Join(" / ", rule.Sources)}“");
+            parts.Add(F("aus „{0}“", "from “{0}”", string.Join(" / ", rule.Sources)));
         }
 
         if (rule.Cameras.Count > 0)
         {
-            parts.Add($"Kamera {string.Join(" / ", rule.Cameras)}");
+            parts.Add(F("Kamera {0}", "Camera {0}", string.Join(" / ", rule.Cameras)));
         }
 
         if (rule.Aspects.Count > 0)
@@ -318,18 +318,18 @@ public static class InboxRules
             parts.Add(string.Join(" / ", rule.Contents));
         }
 
-        var german = CultureInfo.GetCultureInfo("de-DE");
+        var culture = CultureInfo.CurrentCulture;
         if (rule.From is { } from && rule.To is { } to)
         {
-            parts.Add($"{from.ToString("d", german)} – {to.ToString("d", german)}");
+            parts.Add($"{from.ToString("d", culture)} – {to.ToString("d", culture)}");
         }
         else if (rule.From is { } start)
         {
-            parts.Add($"ab {start.ToString("d", german)}");
+            parts.Add(F("ab {0}", "from {0}", start.ToString("d", culture)));
         }
         else if (rule.To is { } end)
         {
-            parts.Add($"bis {end.ToString("d", german)}");
+            parts.Add(F("bis {0}", "until {0}", end.ToString("d", culture)));
         }
 
         return string.Join(" · ", parts);
@@ -444,7 +444,7 @@ public static class InboxRules
         }
         catch (JsonException)
         {
-            return (null, "Die Regeln lassen sich nicht lesen.", "rules");
+            return (null, T("Die Regeln lassen sich nicht lesen.", "The rules cannot be read."), "rules");
         }
     }
 
@@ -453,12 +453,12 @@ public static class InboxRules
         var list = root.ValueKind == JsonValueKind.Object && root.TryGetProperty("rules", out var inner) ? inner : root;
         if (list.ValueKind != JsonValueKind.Array)
         {
-            return (null, "Die Regeln lassen sich nicht lesen.", "rules");
+            return (null, T("Die Regeln lassen sich nicht lesen.", "The rules cannot be read."), "rules");
         }
 
         if (list.GetArrayLength() > MaxRules)
         {
-            return (null, $"Höchstens {MaxRules} Regeln.", "rules");
+            return (null, F("Höchstens {0} Regeln.", "At most {0} rules.", MaxRules), "rules");
         }
 
         var rules = new List<InboxRule>();
@@ -468,7 +468,7 @@ public static class InboxRules
             var field = $"rules[{index}]";
             if (element.ValueKind != JsonValueKind.Object)
             {
-                return (null, "Die Regeln lassen sich nicht lesen.", field);
+                return (null, T("Die Regeln lassen sich nicht lesen.", "The rules cannot be read."), field);
             }
 
             var name = "";
@@ -476,7 +476,7 @@ public static class InboxRules
             {
                 if (nameElement.ValueKind != JsonValueKind.String || (name = nameElement.GetString()!.Trim()).Length > MaxText)
                 {
-                    return (null, $"Ein Text von höchstens {MaxText} Zeichen.", field + ".name");
+                    return (null, F("Ein Text von höchstens {0} Zeichen.", "A text of at most {0} characters.", MaxText), field + ".name");
                 }
             }
 
@@ -485,7 +485,7 @@ public static class InboxRules
             {
                 if (enabledElement.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 {
-                    return (null, "Die Regeln lassen sich nicht lesen.", field + ".enabled");
+                    return (null, T("Die Regeln lassen sich nicht lesen.", "The rules cannot be read."), field + ".enabled");
                 }
 
                 enabled = enabledElement.GetBoolean();
@@ -493,7 +493,7 @@ public static class InboxRules
 
             if (!element.TryGetProperty("then", out var thenElement) || thenElement.ValueKind != JsonValueKind.String || ActionOf(thenElement.GetString()) is not { } then)
             {
-                return (null, "Dann: vorschlagen, ablehnen oder verwerfen.", field + ".then");
+                return (null, T("Dann: vorschlagen, ablehnen oder verwerfen.", "Then: suggest, reject or discard."), field + ".then");
             }
 
             var rule = new InboxRule { Name = name, Enabled = enabled, Then = then };
@@ -521,7 +521,7 @@ public static class InboxRules
                 {
                     if (similar.ValueKind != JsonValueKind.String || !SimilarKinds.Contains(similar.GetString()))
                     {
-                        return (null, "Ähnlich: locker, normal oder streng.", field + ".when.similar");
+                        return (null, T("Ähnlich: locker, normal oder streng.", "Similar: loose, normal or strict."), field + ".when.similar");
                     }
 
                     rule = rule with { Similar = similar.GetString() };
@@ -534,7 +534,7 @@ public static class InboxRules
                         if (day.ValueKind != JsonValueKind.String
                             || !DateOnly.TryParseExact(day.GetString(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var value))
                         {
-                            return (null, "Ein Tag als JJJJ-MM-TT.", $"{field}.when.{key}");
+                            return (null, T("Ein Tag als JJJJ-MM-TT.", "A day as YYYY-MM-DD."), $"{field}.when.{key}");
                         }
 
                         rule = key == "from" ? rule with { From = value } : rule with { To = value };
@@ -544,12 +544,12 @@ public static class InboxRules
 
             if (rule.From is { } first && rule.To is { } last && first > last)
             {
-                return (null, "Der letzte Tag liegt vor dem ersten.", field + ".when.to");
+                return (null, T("Der letzte Tag liegt vor dem ersten.", "The last day is before the first."), field + ".when.to");
             }
 
             if (!rule.HasCondition)
             {
-                return (null, "Eine Regel braucht mindestens eine Bedingung.", field + ".when");
+                return (null, T("Eine Regel braucht mindestens eine Bedingung.", "A rule needs at least one condition."), field + ".when");
             }
 
             rules.Add(rule);
@@ -568,7 +568,7 @@ public static class InboxRules
 
         if (element.ValueKind != JsonValueKind.Array || element.GetArrayLength() > MaxEntries)
         {
-            return ([], $"Höchstens {MaxEntries} Einträge.");
+            return ([], F("Höchstens {0} Einträge.", "At most {0} entries.", MaxEntries));
         }
 
         var values = new List<string>();
@@ -577,12 +577,12 @@ public static class InboxRules
             var value = entry.ValueKind == JsonValueKind.String ? entry.GetString()!.Trim() : null;
             if (value is null || value.Length == 0 || value.Length > MaxText)
             {
-                return ([], $"Ein Text von höchstens {MaxText} Zeichen.");
+                return ([], F("Ein Text von höchstens {0} Zeichen.", "A text of at most {0} characters.", MaxText));
             }
 
             if (allowed is not null && !allowed.Contains(value))
             {
-                return ([], key == "kinds" ? $"„{value}“ ist keine Art, die MatPhoto kennt." : $"„{value}“ ist kein Seitenverhältnis, das MatPhoto kennt.");
+                return ([], key == "kinds" ? F("„{0}“ ist keine Art, die MatPhoto kennt.", "“{0}” is not a kind MatPhoto knows.", value) : F("„{0}“ ist kein Seitenverhältnis, das MatPhoto kennt.", "“{0}” is not an aspect ratio MatPhoto knows.", value));
             }
 
             if (!values.Contains(value, StringComparer.OrdinalIgnoreCase))

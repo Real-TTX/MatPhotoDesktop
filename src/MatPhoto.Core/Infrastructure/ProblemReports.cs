@@ -36,7 +36,7 @@ public static class ProblemReports
             var exception = e.ExceptionObject as Exception;
             var text = exception?.ToString() ?? e.ExceptionObject?.ToString() ?? "unknown error";
             Log.Error("Crash", exception);
-            var path = Write("crash", "MatPhoto wurde wegen eines unerwarteten Fehlers beendet.", text);
+            var path = Write("crash", T("MatPhoto wurde wegen eines unerwarteten Fehlers beendet.", "MatPhoto was closed because of an unexpected error."), text);
             if (showMessageBox && OperatingSystem.IsWindows())
             {
                 ShowMessageBox(exception, path);
@@ -55,11 +55,14 @@ public static class ProblemReports
     /// <summary>Writes a hang report (and on Windows a dump); returns the report file.</summary>
     public static string? WriteHang(TimeSpan blockedFor, bool withDump = true)
     {
-        var path = Write("hang", $"MatPhoto hat {blockedFor.TotalSeconds:0} Sekunden lang nicht reagiert (die Oberfläche war blockiert).",
+        var path = Write("hang", F("MatPhoto hat {0:0} Sekunden lang nicht reagiert (die Oberfläche war blockiert).",
+                "MatPhoto did not respond for {0:0} seconds (the window was blocked).", blockedFor.TotalSeconds),
             string.Join(Environment.NewLine,
-                "Unter Windows liegt ein Speicherabbild dieses Moments als .dmp-Datei daneben.",
-                "Es enthält den Speicher von MatPhoto, also auch Datei- und Ordnernamen –",
-                "gib es nur weiter, wenn du das möchtest."));
+                T("Unter Windows liegt ein Speicherabbild dieses Moments als .dmp-Datei daneben.",
+                    "On Windows a memory dump of this moment lies beside it as a .dmp file."),
+                T("Es enthält den Speicher von MatPhoto, also auch Datei- und Ordnernamen –",
+                    "It contains MatPhoto’s memory, including file and folder names –"),
+                T("gib es nur weiter, wenn du das möchtest.", "only pass it on if you want to.")));
         if (withDump && path is not null && OperatingSystem.IsWindows())
         {
             WriteDump(Path.ChangeExtension(path, ".dmp"));
@@ -121,7 +124,7 @@ public static class ProblemReports
             var text = new StringBuilder()
                 .AppendLine(headline)
                 .AppendLine()
-                .AppendLine($"Zeit:     {now:dd.MM.yyyy HH:mm:ss}")
+                .AppendLine(T("Zeit:     ", "Time:     ") + now.ToString("G", System.Globalization.CultureInfo.CurrentCulture))
                 .AppendLine($"Version:  {AppInfo.Version} ({RuntimeInformation.RuntimeIdentifier})")
                 .AppendLine($"System:   {RuntimeInformation.OSDescription}, .NET {Environment.Version}")
                 .AppendLine($"Thread:   {Thread.CurrentThread.Name ?? Environment.CurrentManagedThreadId.ToString()}")
@@ -199,11 +202,11 @@ public static class ProblemReports
 
     private static void ShowMessageBox(Exception? exception, string? path)
     {
-        var text = $"MatPhoto wurde wegen eines unerwarteten Fehlers beendet.\n\n{exception?.GetType().FullName}: {exception?.Message}\n\n" +
-                   (path is null ? "" : $"Der vollständige Bericht liegt hier:\n{path}\n\n") +
-                   "Strg+C kopiert diese Meldung.";
+        var text = T("MatPhoto wurde wegen eines unerwarteten Fehlers beendet.", "MatPhoto was closed because of an unexpected error.") + $"\n\n{exception?.GetType().FullName}: {exception?.Message}\n\n" +
+                   (path is null ? "" : F("Der vollständige Bericht liegt hier:\n{0}\n\n", "The full report is here:\n{0}\n\n", path)) +
+                   T("Strg+C kopiert diese Meldung.", "Ctrl+C copies this message.");
         const uint iconError = 0x10, topMost = 0x40000, setForeground = 0x10000;
-        _ = MessageBoxW(IntPtr.Zero, text, "MatPhoto – unerwarteter Fehler", iconError | topMost | setForeground);
+        _ = MessageBoxW(IntPtr.Zero, text, T("MatPhoto – unerwarteter Fehler", "MatPhoto – unexpected error"), iconError | topMost | setForeground);
     }
 
     /// <summary>A dump with the private memory (managed heap) and thread data: enough for the managed stacks of every thread.</summary>

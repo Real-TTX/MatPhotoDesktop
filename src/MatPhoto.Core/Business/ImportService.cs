@@ -51,12 +51,12 @@ public static class ImportService
         LibraryService.BindTo(session);
         if (!Directory.Exists(sourceFolder))
         {
-            throw new BusinessException("Diesen Ordner gibt es nicht (ist die Karte noch eingesteckt?).", "Folder");
+            throw new BusinessException(T("Diesen Ordner gibt es nicht (ist die Karte noch eingesteckt?).", "This folder doesn’t exist (is the card still inserted?)."), "Folder");
         }
 
         if (session.Source.Root is { } root && Path.GetFullPath(sourceFolder).StartsWith(Path.GetFullPath(root), StringComparison.OrdinalIgnoreCase))
         {
-            throw new BusinessException("Der Ordner liegt schon in der Bibliothek.", "Folder");
+            throw new BusinessException(T("Der Ordner liegt schon in der Bibliothek.", "The folder is already in the library."), "Folder");
         }
 
         var skipDuplicates = SettingsService.Get().ImportSkipsDuplicates;
@@ -92,7 +92,7 @@ public static class ImportService
                     cancellationToken.ThrowIfCancellationRequested();
                     if (grouped[index].Kind == MediaKind.Photo)
                     {
-                        progress?.Report(new WorkProgress(index, grouped.Count, $"Bildmodell: {grouped[index].FileName}"));
+                        progress?.Report(new WorkProgress(index, grouped.Count, F("Bildmodell: {0}", "Image model: {0}", grouped[index].FileName)));
                         grouped[index] = grouped[index] with { Embedding = ImageModelService.EmbedFile(grouped[index].SourcePath) };
                     }
                 }
@@ -134,7 +134,8 @@ public static class ImportService
         session.EnsureWritable();
         if (!(await session.Source.ReadInboxRulesAsync(cancellationToken)).CanChange)
         {
-            throw new BusinessException("Die Regeln dieser Bibliothek kannst du hier nicht ändern (in MatPhoto: nur wer die Bibliothek bearbeiten darf, und ab der MatPhoto-Version mit den Regeln).");
+            throw new BusinessException(T("Die Regeln dieser Bibliothek kannst du hier nicht ändern (in MatPhoto: nur wer die Bibliothek bearbeiten darf, und ab der MatPhoto-Version mit den Regeln).",
+                "You can’t change the rules of this library here (in MatPhoto: only someone who may edit the library, and from the MatPhoto version with the rules on)."));
         }
 
         if (rules is not null)
@@ -143,12 +144,12 @@ public static class ImportService
             {
                 if (!rule.HasCondition)
                 {
-                    throw new BusinessException($"Regel {index + 1} braucht mindestens eine Bedingung.", "Rules");
+                    throw new BusinessException(F("Regel {0} braucht mindestens eine Bedingung.", "Rule {0} needs at least one condition.", index + 1), "Rules");
                 }
 
                 if (rule.From is { } from && rule.To is { } to && from > to)
                 {
-                    throw new BusinessException($"Regel {index + 1}: Der letzte Tag liegt vor dem ersten.", "Rules");
+                    throw new BusinessException(F("Regel {0}: Der letzte Tag liegt vor dem ersten.", "Rule {0}: the last day is before the first.", index + 1), "Rules");
                 }
             }
         }
@@ -284,14 +285,14 @@ public static class ImportService
         var discarding = plan.Groups.SelectMany(group => group.Items.Where(group.Discards)).ToList();
         if (chosen.Count == 0 && discarding.Count == 0)
         {
-            throw new BusinessException("Es ist nichts zum Importieren ausgewählt.");
+            throw new BusinessException(T("Es ist nichts zum Importieren ausgewählt.", "Nothing is selected to import."));
         }
 
         foreach (var group in chosen.Where(group => group.ExistingAlbumPath.Length == 0))
         {
             if (AlbumNames.Compose(group.Date, group.Title, session.Library.AlbumDateFormat).Length == 0)
             {
-                throw new BusinessException("Jedes Album braucht einen Namen oder ein Datum.", "Title");
+                throw new BusinessException(T("Jedes Album braucht einen Namen oder ein Datum.", "Every album needs a name or a date."), "Title");
             }
         }
 
@@ -346,7 +347,7 @@ public static class ImportService
                     albumPath = group.ExistingAlbumPath;
                     if (AlbumService.Find(albumPath) is null && !await session.Source.HasFolderAsync(session.Store, albumPath, cancellationToken))
                     {
-                        throw new BusinessException($"Das Album „{LibraryLayout.NameOf(albumPath)}“ gibt es nicht mehr – wähle ein anderes.", "Album");
+                        throw new BusinessException(F("Das Album „{0}“ gibt es nicht mehr – wähle ein anderes.", "The album “{0}” no longer exists – choose another one.", LibraryLayout.NameOf(albumPath)), "Album");
                     }
                 }
                 else
@@ -415,7 +416,7 @@ public static class ImportService
                     }
                     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or HttpRequestException or BusinessException)
                     {
-                        errors.Add($"Abgelehnt werden konnten {rejectHere.Count} Dateien nicht: {ex.Message}");
+                        errors.Add(F("Abgelehnt werden konnten {0} Dateien nicht: {1}", "{0} files could not be rejected: {1}", rejectHere.Count, ex.Message));
                     }
                 }
 
@@ -610,7 +611,7 @@ public static class ImportService
             if (hash is null)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                progress?.Report(new WorkProgress(index, candidates.Count, "Vergleiche mit " + photo.FileName));
+                progress?.Report(new WorkProgress(index, candidates.Count, T("Vergleiche mit ", "Comparing with ") + photo.FileName));
                 try
                 {
                     var original = await session.Source.GetOriginalAsync(photo, cancellationToken);

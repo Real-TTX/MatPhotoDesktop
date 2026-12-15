@@ -27,7 +27,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
 
     private static readonly string ColorNoiseReductionName = JsonNamingPolicy.CamelCase.ConvertName(nameof(DevelopSettings.ColorNoiseReduction));
 
-    private const string VideoUpdateMessage = "Zum Bearbeiten von Videos braucht MatPhoto ein Update.";
+    private static string VideoUpdateMessage => T("Zum Bearbeiten von Videos braucht MatPhoto ein Update.", "MatPhoto needs an update to edit videos.");
 
     private readonly MatPhotoClient _client = MatPhotoClient.Create(library.ServerUrl, token);
     private readonly string _downloads = Path.Combine(Path.GetTempPath(), "MatPhoto", library.Id.ToString("N"));
@@ -58,12 +58,12 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     {
         if (string.IsNullOrEmpty(token))
         {
-            throw new StorageException(StorageErrorKind.Authentication, "Diese App ist beim MatPhoto-Server nicht angemeldet. Bitte in der Bibliothek neu anmelden.");
+            throw new StorageException(StorageErrorKind.Authentication, T("Diese App ist beim MatPhoto-Server nicht angemeldet. Bitte in der Bibliothek neu anmelden.", "This app is not signed in to the MatPhoto server. Please sign in again in the library."));
         }
 
         var libraries = await _client.GetLibrariesAsync(cancellationToken);
         var remote = libraries.FirstOrDefault(item => item.Id == RemoteId)
-            ?? throw new StorageException(StorageErrorKind.Unreachable, "Die Bibliothek gibt es in MatPhoto nicht mehr (oder sie ist nicht mehr freigegeben).");
+            ?? throw new StorageException(StorageErrorKind.Unreachable, T("Die Bibliothek gibt es in MatPhoto nicht mehr (oder sie ist nicht mehr freigegeben).", "The library no longer exists in MatPhoto (or it is no longer shared)."));
         CanWrite = remote.CanWrite;
         _rejectedTrashDays = remote.RejectedTrashDays is { } days && days > 0 ? days : 0;
 
@@ -185,14 +185,14 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         catch (StorageException ex) when (ex.IsNotFound)
         {
             throw ex.IsAnswered ? new BusinessException(GoneMessage)
-                : photo.Video is { HasVideo: false } ? new BusinessException("Dieses Video hat kein Bild – ohne seinen Ton macht MatPhoto kein MP4 daraus.")
+                : photo.Video is { HasVideo: false } ? new BusinessException(T("Dieses Video hat kein Bild – ohne seinen Ton macht MatPhoto kein MP4 daraus.", "This video has no picture – without its sound MatPhoto makes no MP4 of it."))
                 : new BusinessException(RenderUpdateMessage);
         }
     }
 
-    private const string RenderUpdateMessage = "Als MP4 umwandeln kann MatPhoto erst nach einem Update.";
+    private static string RenderUpdateMessage => T("Als MP4 umwandeln kann MatPhoto erst nach einem Update.", "MatPhoto can convert to MP4 only after an update.");
 
-    private const string GoneMessage = "Dieses Video gibt es nicht mehr.";
+    private static string GoneMessage => T("Dieses Video gibt es nicht mehr.", "This video no longer exists.");
 
     /// <summary>
     /// A file the system's player opens: <c>play</c> – MatPhoto's H.264 rendition when the original is not one every player knows (a 3GP), else the original –;
@@ -464,7 +464,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
             }
             catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
-                throw new StorageException(StorageErrorKind.Unreachable, "MatPhoto antwortet nicht.", ex);
+                throw new StorageException(StorageErrorKind.Unreachable, T("MatPhoto antwortet nicht.", "MatPhoto does not answer."), ex);
             }
         }
 
@@ -583,7 +583,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         Task.FromResult(new RejectedTrash(_rejectedTrashDays, IsSetInMatPhoto: true, CanChange: false));
 
     public Task WriteRejectedTrashDaysAsync(int days, CancellationToken cancellationToken) =>
-        throw new BusinessException("Das stellst du in MatPhoto ein (Verwaltung › Speicher › die Bibliothek).", "RejectedTrashDays");
+        throw new BusinessException(T("Das stellst du in MatPhoto ein (Verwaltung › Speicher › die Bibliothek).", "You set this in MatPhoto (Administration › Storage › the library)."), "RejectedTrashDays");
 
     /// <summary>MatPhoto's rules of the library (<c>GET libraries/{id}/inbox-rules</c>); an older MatPhoto without them: the default, not changeable here.</summary>
     public async Task<InboxRuleSet> ReadInboxRulesAsync(CancellationToken cancellationToken)
@@ -720,7 +720,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     {
         if (!CanWrite)
         {
-            throw new BusinessException($"In MatPhoto darfst du die Bibliothek „{Library.Name}“ nur ansehen.");
+            throw new BusinessException(F("In MatPhoto darfst du die Bibliothek „{0}“ nur ansehen.", "In MatPhoto you may only view the library “{0}”.", Library.Name));
         }
     }
 

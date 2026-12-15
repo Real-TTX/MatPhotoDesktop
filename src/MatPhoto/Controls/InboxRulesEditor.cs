@@ -18,8 +18,8 @@ public sealed class InboxRulesEditor : UserControl
 {
     private readonly StackPanel _cards = new() { Spacing = 12 };
     private readonly TextBlock _note = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _add = Ui.Button("plus", "Regel hinzufügen");
-    private readonly Button _reset = Ui.Button("undo", "Zurück zum Standard");
+    private readonly Button _add = Ui.Button("plus", T("Regel hinzufügen", "Add rule"));
+    private readonly Button _reset = Ui.Button("undo", T("Zurück zum Standard", "Back to the default"));
     private readonly ToggleSwitch _model = new() { OnContent = "", OffContent = "" };
     private readonly TextBlock _modelText = new() { TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm };
     private bool _loadingModel;
@@ -45,7 +45,7 @@ public sealed class InboxRulesEditor : UserControl
             _toDefault = true;
             Rebuild();
         };
-        AutomationProperties.SetName(_model, "Bildmodell auf diesem Computer");
+        AutomationProperties.SetName(_model, T("Bildmodell auf diesem Computer", "Image model on this computer"));
         _modelText.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _model.IsCheckedChanged += async (_, _) => await SwitchModelAsync();
         ShowModel();
@@ -58,7 +58,7 @@ public sealed class InboxRulesEditor : UserControl
                 {
                     Orientation = Orientation.Horizontal,
                     Spacing = 10,
-                    Children = { _model, new TextBlock { Text = "Bildmodell auf diesem Computer", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center } },
+                    Children = { _model, new TextBlock { Text = T("Bildmodell auf diesem Computer", "Image model on this computer"), FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center } },
                 },
                 _modelText,
             },
@@ -90,10 +90,12 @@ public sealed class InboxRulesEditor : UserControl
 
         _loaded = set is null ? "" : InboxRules.ToJson(set.Rules);
         _note.Text = set is null ? whyUnknown ?? ""
-            : "Jede Regel sagt wenn und dann; die erste, die zu einer Datei passt, gewinnt. Vorgeschlagene Dateien warten beim Import in „Aufräumen?“; "
-              + "eine Regel, die ablehnt oder verwirft, handelt von selbst. Die Regeln gehören der Bibliothek: Jeder Computer und MatPhoto entscheiden gleich."
-              + (set.Custom ? "" : " Diese Bibliothek hat noch keine eigenen Regeln: Bildschirmfotos werden vorgeschlagen.")
-              + (_canChange ? "" : " Hier kannst du sie nur ansehen.");
+            : T("Jede Regel sagt wenn und dann; die erste, die zu einer Datei passt, gewinnt. Vorgeschlagene Dateien warten beim Import in „Aufräumen?“; "
+                  + "eine Regel, die ablehnt oder verwirft, handelt von selbst. Die Regeln gehören der Bibliothek: Jeder Computer und MatPhoto entscheiden gleich.",
+                  "Each rule says if and then; the first one that fits a file wins. Suggested files wait in “Clean up?” when you import; "
+                  + "a rule that rejects or discards acts by itself. The rules belong to the library: every computer and MatPhoto decide the same way.")
+              + (set.Custom ? "" : T(" Diese Bibliothek hat noch keine eigenen Regeln: Bildschirmfotos werden vorgeschlagen.", " This library has no rules of its own yet: screenshots are suggested."))
+              + (_canChange ? "" : T(" Hier kannst du sie nur ansehen.", " You can only view them here."));
         Rebuild();
     }
 
@@ -112,9 +114,10 @@ public sealed class InboxRulesEditor : UserControl
         _model.IsChecked = ImageModelService.IsEnabled;
         _model.IsEnabled = !AccessPolicy.IsAiDisabled;
         _modelText.Text = AccessPolicy.IsAiDisabled
-            ? "Die KI wurde von einem Administrator deaktiviert (Richtlinie DisableAi)."
-            : "Nur damit wirken „Ähnlich wie abgelehnte Fotos“ und „Inhalt“: Ein Bildmodell (SigLIP 2 von Google) sieht sich die Fotos eines Imports an, kein Foto verlässt den Computer."
-              + (ImageModelService.ModelsThere ? "" : $" Beim ersten Einschalten lädt MatPhoto es ({MatPhoto.Core.Imaging.ImageModels.DownloadMegabytes} MB).");
+            ? T("Die KI wurde von einem Administrator deaktiviert (Richtlinie DisableAi).", "AI was turned off by an administrator (policy DisableAi).")
+            : T("Nur damit wirken „Ähnlich wie abgelehnte Fotos“ und „Inhalt“: Ein Bildmodell (SigLIP 2 von Google) sieht sich die Fotos eines Imports an, kein Foto verlässt den Computer.",
+                "Only with it do “Similar to rejected photos” and “Content” work: an image model (SigLIP 2 by Google) looks at the photos of an import, no photo leaves the computer.")
+              + (ImageModelService.ModelsThere ? "" : F(" Beim ersten Einschalten lädt MatPhoto es ({0} MB).", " MatPhoto downloads it when you first turn it on ({0} MB).", MatPhoto.Core.Imaging.ImageModels.DownloadMegabytes));
         _loadingModel = false;
     }
 
@@ -127,7 +130,7 @@ public sealed class InboxRulesEditor : UserControl
 
         var on = _model.IsChecked == true;
         _model.IsEnabled = false;
-        var progress = new Progress<WorkProgress>(step => _modelText.Text = $"Lädt das Bildmodell … {step.Done / 1024} von {step.Total / 1024} MB");
+        var progress = new Progress<WorkProgress>(step => _modelText.Text = F("Lädt das Bildmodell … {0} von {1} MB", "Downloading the image model … {0} of {1} MB", step.Done / 1024, step.Total / 1024));
         try
         {
             await ImageModelService.SetEnabledAsync(on, progress);
@@ -160,7 +163,7 @@ public sealed class InboxRulesEditor : UserControl
 
         if (_rules.Count == 0)
         {
-            _cards.Children.Add(Ui.Text("Keine Regeln: Der Import schlägt nichts vor.", "MatText.Muted"));
+            _cards.Children.Add(Ui.Text(T("Keine Regeln: Der Import schlägt nichts vor.", "No rules: the import suggests nothing."), "MatText.Muted"));
         }
 
         _add.IsVisible = _reset.IsVisible = _canChange;
@@ -192,17 +195,21 @@ public sealed class InboxRulesEditor : UserControl
     internal sealed class RuleFields
     {
         private readonly InboxRulesEditor _owner;
-        private readonly TextBox _name = new() { MaxLength = InboxRules.MaxText, Watermark = "z. B. Kassenzettel (leer: die Bedingungen sagen es)", MinWidth = 320 };
+        private readonly TextBox _name = new() { MaxLength = InboxRules.MaxText, Watermark = T("z. B. Kassenzettel (leer: die Bedingungen sagen es)", "e.g. Receipts (empty: the conditions say it)"), MinWidth = 320 };
         private readonly Dictionary<string, CheckBox> _kinds = InboxRules.Kinds.ToDictionary(kind => kind, kind => new CheckBox { Content = InboxRules.KindName(kind), Margin = new Thickness(0, 0, 14, 4) });
         private readonly TextBox _sources = new() { Watermark = "WhatsApp, Download", MinWidth = 260 };
         private readonly TextBox _cameras = new() { Watermark = "iPhone, Nokia", MinWidth = 260 };
         private readonly Dictionary<string, CheckBox> _aspects = InboxRules.Aspects.ToDictionary(aspect => aspect, aspect => new CheckBox { Content = InboxRules.AspectName(aspect), Margin = new Thickness(0, 0, 14, 4) });
-        private readonly CalendarDatePicker _from = new() { Width = 170, Watermark = "Aufgenommen ab" };
-        private readonly CalendarDatePicker _to = new() { Width = 170, Watermark = "Aufgenommen bis" };
-        private readonly ComboBox _similar = new() { MinWidth = 260, ItemsSource = new[] { "Nein", "Locker (ungefähr ähnlich)", "Normal", "Streng (fast gleich)" } };
-        private readonly TextBox _contents = new() { Watermark = "Zähler, Heizung, Typenschild", MinWidth = 260 };
+        private readonly CalendarDatePicker _from = new() { Width = 170, Watermark = T("Aufgenommen ab", "Taken from") };
+        private readonly CalendarDatePicker _to = new() { Width = 170, Watermark = T("Aufgenommen bis", "Taken until") };
+        private readonly ComboBox _similar = new()
+        {
+            MinWidth = 260,
+            ItemsSource = new[] { T("Nein", "No"), T("Locker (ungefähr ähnlich)", "Loose (roughly similar)"), T("Normal", "Normal"), T("Streng (fast gleich)", "Strict (almost the same)") },
+        };
+        private readonly TextBox _contents = new() { Watermark = T("Zähler, Heizung, Typenschild", "Meter, heating, rating plate"), MinWidth = 260 };
         private readonly ComboBox _then = new() { MinWidth = 320, ItemsSource = new[] { InboxRuleAction.Suggest, InboxRuleAction.Reject, InboxRuleAction.Discard }.Select(InboxRules.ActionText).ToList() };
-        private readonly CheckBox _enabled = new() { Content = "Regel an" };
+        private readonly CheckBox _enabled = new() { Content = T("Regel an", "Rule on") };
 
         public RuleFields(InboxRulesEditor owner, InboxRule rule)
         {
@@ -269,13 +276,13 @@ public sealed class InboxRulesEditor : UserControl
             }
 
             var number = index + 1;
-            AutomationProperties.SetName(_name, $"Name von Regel {number}");
-            AutomationProperties.SetName(_sources, $"Quelle von Regel {number}");
-            AutomationProperties.SetName(_cameras, $"Kamera von Regel {number}");
-            AutomationProperties.SetName(_then, $"Dann bei Regel {number}");
+            AutomationProperties.SetName(_name, F("Name von Regel {0}", "Name of rule {0}", number));
+            AutomationProperties.SetName(_sources, F("Quelle von Regel {0}", "Source of rule {0}", number));
+            AutomationProperties.SetName(_cameras, F("Kamera von Regel {0}", "Camera of rule {0}", number));
+            AutomationProperties.SetName(_then, F("Dann bei Regel {0}", "Then of rule {0}", number));
             var editable = _owner._canChange;
-            AutomationProperties.SetName(_similar, $"Ähnlich wie abgelehnte Fotos bei Regel {number}");
-            AutomationProperties.SetName(_contents, $"Inhalt von Regel {number}");
+            AutomationProperties.SetName(_similar, F("Ähnlich wie abgelehnte Fotos bei Regel {0}", "Similar to rejected photos in rule {0}", number));
+            AutomationProperties.SetName(_contents, F("Inhalt von Regel {0}", "Content of rule {0}", number));
             foreach (var control in new Control[] { _name, _sources, _cameras, _from, _to, _then, _enabled, _similar, _contents }.Concat(_kinds.Values).Concat(_aspects.Values))
             {
                 control.IsEnabled = editable;
@@ -283,10 +290,10 @@ public sealed class InboxRulesEditor : UserControl
 
             var up = new Button { Content = new MatIcon { Icon = "chevron-up", Size = 14 }, IsVisible = editable && index > 0 }.Themed("MatButton.Icon");
             var remove = new Button { Content = new MatIcon { Icon = "trash", Size = 14 }, IsVisible = editable }.Themed("MatButton.Icon");
-            AutomationProperties.SetName(up, $"Regel {number} nach oben");
-            AutomationProperties.SetName(remove, $"Regel {number} entfernen");
-            ToolTip.SetTip(up, "Nach oben");
-            ToolTip.SetTip(remove, "Entfernen");
+            AutomationProperties.SetName(up, F("Regel {0} nach oben", "Move rule {0} up", number));
+            AutomationProperties.SetName(remove, F("Regel {0} entfernen", "Remove rule {0}", number));
+            ToolTip.SetTip(up, T("Nach oben", "Move up"));
+            ToolTip.SetTip(remove, T("Entfernen", "Remove"));
             up.Click += (_, _) => _owner.Move(this, -1);
             remove.Click += (_, _) => _owner.Remove(this);
 
@@ -299,7 +306,7 @@ public sealed class InboxRulesEditor : UserControl
                 Children =
                 {
                     new MatIcon { Icon = "sparkles", Size = 16, VerticalAlignment = VerticalAlignment.Center },
-                    new TextBlock { Text = $"Regel {number}", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center },
+                    new TextBlock { Text = F("Regel {0}", "Rule {0}", number), FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center },
                 },
             }, Dock.Left));
 
@@ -322,27 +329,27 @@ public sealed class InboxRulesEditor : UserControl
                 {
                     head,
                     Labeled("Name", _name),
-                    Part("WENN"),
-                    Labeled("Art", kinds),
+                    Part(T("WENN", "IF")),
+                    Labeled(T("Art", "Kind"), kinds),
                     new WrapPanel
                     {
                         Children =
                         {
-                            Labeled("Quelle (Wörter des Ordners, mit Kommas)", _sources),
-                            Labeled("Kamera (Wörter des Modells, mit Kommas)", _cameras),
+                            Labeled(T("Quelle (Wörter des Ordners, mit Kommas)", "Source (words of the folder, separated by commas)"), _sources),
+                            Labeled(T("Kamera (Wörter des Modells, mit Kommas)", "Camera (words of the model, separated by commas)"), _cameras),
                         },
                     },
-                    Labeled("Seitenverhältnis", aspects),
-                    new WrapPanel { Children = { Labeled("Aufgenommen ab", _from), Labeled("Aufgenommen bis", _to) } },
+                    Labeled(T("Seitenverhältnis", "Aspect ratio"), aspects),
+                    new WrapPanel { Children = { Labeled(T("Aufgenommen ab", "Taken from"), _from), Labeled(T("Aufgenommen bis", "Taken until"), _to) } },
                     new WrapPanel
                     {
                         Children =
                         {
-                            Labeled("Ähnlich wie abgelehnte Fotos (Bildmodell)", _similar),
-                            Labeled("Inhalt (Bildmodell, Wörter mit Kommas)", _contents),
+                            Labeled(T("Ähnlich wie abgelehnte Fotos (Bildmodell)", "Similar to rejected photos (image model)"), _similar),
+                            Labeled(T("Inhalt (Bildmodell, Wörter mit Kommas)", "Content (image model, words separated by commas)"), _contents),
                         },
                     },
-                    Part("DANN"),
+                    Part(T("DANN", "THEN")),
                     _then,
                     _enabled,
                 },

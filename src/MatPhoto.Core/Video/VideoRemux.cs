@@ -19,8 +19,8 @@ public static unsafe class VideoRemux
         {
             ".mp4" or ".m4v" or ".mov" or ".3gp" or ".avi" or ".mkv" or ".webm" => extension,
             ".mts" or ".m2ts" => ".mkv",
-            ".wmv" => throw new BusinessException("WMV-Videos kann MatPhoto noch nicht verlustfrei kürzen."),
-            _ => throw new BusinessException($"{extension.TrimStart('.').ToUpperInvariant()}-Videos kann MatPhoto noch nicht verlustfrei kopieren."),
+            ".wmv" => throw new BusinessException(T("WMV-Videos kann MatPhoto noch nicht verlustfrei kürzen.", "MatPhoto can’t trim WMV videos losslessly yet.")),
+            _ => throw new BusinessException(F("{0}-Videos kann MatPhoto noch nicht verlustfrei kopieren.", "MatPhoto can’t copy {0} videos losslessly yet.", extension.TrimStart('.').ToUpperInvariant())),
         };
     }
 
@@ -36,7 +36,7 @@ public static unsafe class VideoRemux
         VideoSupport.EnsureAvailable();
         if (flip)
         {
-            throw new BusinessException("Ein gespiegeltes Video kann MatPhoto noch nicht verlustfrei speichern.");
+            throw new BusinessException(T("Ein gespiegeltes Video kann MatPhoto noch nicht verlustfrei speichern.", "MatPhoto can’t save a flipped video losslessly yet."));
         }
 
         var muxer = Path.GetExtension(output).ToLowerInvariant() switch
@@ -47,7 +47,7 @@ public static unsafe class VideoRemux
             ".avi" => "avi",
             ".mkv" => "matroska",
             ".webm" => "webm",
-            var other => throw new BusinessException($"In {other} speichert MatPhoto keine Kopie."),
+            var other => throw new BusinessException(F("In {0} speichert MatPhoto keine Kopie.", "MatPhoto saves no copy as {0}.", other)),
         };
 
         // a build without the 3GP writer (FFmpeg calls it "tgp" in configure): the QuickTime writer takes the same streams (H.263, AMR) – the copy keeps
@@ -62,13 +62,13 @@ public static unsafe class VideoRemux
         var facts = reader.Facts;
         if (facts.Container.StartsWith("asf", StringComparison.Ordinal))
         {
-            throw new BusinessException("WMV-Videos kann MatPhoto noch nicht verlustfrei kürzen.");
+            throw new BusinessException(T("WMV-Videos kann MatPhoto noch nicht verlustfrei kürzen.", "MatPhoto can’t trim WMV videos losslessly yet."));
         }
 
         var quarters = ((facts.FileQuarters + rotation) % 4 + 4) % 4;
         if (quarters != facts.FileQuarters && muxer is not ("mp4" or "mov" or "3gp"))
         {
-            throw new BusinessException("Gedreht speichern kann MatPhoto nur MP4-, MOV- und 3GP-Videos verlustfrei.");
+            throw new BusinessException(T("Gedreht speichern kann MatPhoto nur MP4-, MOV- und 3GP-Videos verlustfrei.", "MatPhoto can save a turned video losslessly only as MP4, MOV or 3GP."));
         }
 
         var (start, end) = edit.Range(durationMs > 0 ? durationMs : facts.DurationMs);

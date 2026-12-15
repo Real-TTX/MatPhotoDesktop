@@ -20,7 +20,7 @@
       <mat:MatTitleBar.Center>
         <StackPanel Orientation="Horizontal" Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center">
           <!-- The open library: a click lists the others -->
-          <Button x:Name="LibraryButton" Theme="{StaticResource MatButton.Ghost}" AutomationProperties.Name="Bibliothek wechseln">
+          <Button x:Name="LibraryButton" Theme="{StaticResource MatButton.Ghost}" AutomationProperties.Name="{mat:T 'Bibliothek wechseln', 'Switch library'}">
             <StackPanel Orientation="Horizontal" Spacing="8">
               <Ellipse x:Name="LibraryDot" Width="8" Height="8" VerticalAlignment="Center" />
               <TextBlock x:Name="LibraryText" VerticalAlignment="Center" FontWeight="SemiBold" MaxWidth="300" TextTrimming="CharacterEllipsis" Foreground="{DynamicResource Mat.Text}" />

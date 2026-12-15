@@ -70,16 +70,16 @@ public static class FaceModels
             }
             catch (HttpRequestException ex)
             {
-                throw new BusinessException($"Die Modelle der Gesichtserkennung konnten nicht geladen werden: {ex.Message}");
+                throw new BusinessException(F("Die Modelle der Gesichtserkennung konnten nicht geladen werden: {0}", "The face recognition models could not be downloaded: {0}", ex.Message));
             }
             catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                throw new BusinessException("Die Modelle der Gesichtserkennung konnten nicht geladen werden: keine Antwort.");
+                throw new BusinessException(T("Die Modelle der Gesichtserkennung konnten nicht geladen werden: keine Antwort.", "The face recognition models could not be downloaded: no answer."));
             }
 
             if (!Convert.ToHexStringLower(SHA256.HashData(data)).Equals(sha256, StringComparison.Ordinal))
             {
-                throw new BusinessException("Die Modelle der Gesichtserkennung kamen nicht unverändert an (die Prüfsumme stimmt nicht). Versuch es später noch einmal.");
+                throw new BusinessException(T("Die Modelle der Gesichtserkennung kamen nicht unverändert an (die Prüfsumme stimmt nicht). Versuch es später noch einmal.", "The face recognition models did not arrive intact (the checksum does not match). Try again later."));
             }
 
             var temporary = target + ".tmp-" + Guid.NewGuid().ToString("N")[..8];

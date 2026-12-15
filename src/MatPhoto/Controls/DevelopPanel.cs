@@ -36,59 +36,60 @@ internal sealed class DevelopPanel : StackPanel
     {
         _isForPhoto = withGeometry;
         Spacing = 2;
-        AddGroup("Wesentliches", "sparkles", s => s with
+        AddGroup("Wesentliches", "Essentials", "sparkles", s => s with
         {
             Enhance = 0, Exposure = 0, Contrast = 0, Highlights = 0, Shadows = 0, Whites = 0, Blacks = 0,
         },
         [
-            new("Verstärken", 0, 100, 1, s => s.Enhance, (s, v) => s with { Enhance = v },
-                tip: "Ein Regler für Licht, Farbe und Details: MatPhoto erkennt, was das Foto braucht."),
-            new("Belichtung", -5, 5, 0.05, s => s.Exposure, (s, v) => s with { Exposure = v }, isExposure: true),
-            new("Kontrast", -100, 100, 1, s => s.Contrast, (s, v) => s with { Contrast = v }),
-            new("Lichter", -100, 100, 1, s => s.Highlights, (s, v) => s with { Highlights = v }),
-            new("Tiefen", -100, 100, 1, s => s.Shadows, (s, v) => s with { Shadows = v }),
-            new("Weiß", -100, 100, 1, s => s.Whites, (s, v) => s with { Whites = v }),
-            new("Schwarz", -100, 100, 1, s => s.Blacks, (s, v) => s with { Blacks = v }),
+            new("Verstärken", "Enhance", 0, 100, 1, s => s.Enhance, (s, v) => s with { Enhance = v },
+                tip: T("Ein Regler für Licht, Farbe und Details: MatPhoto erkennt, was das Foto braucht.", "One slider for light, color and detail: MatPhoto sees what the photo needs.")),
+            new("Belichtung", "Exposure", -5, 5, 0.05, s => s.Exposure, (s, v) => s with { Exposure = v }, isExposure: true),
+            new("Kontrast", "Contrast", -100, 100, 1, s => s.Contrast, (s, v) => s with { Contrast = v }),
+            new("Lichter", "Highlights", -100, 100, 1, s => s.Highlights, (s, v) => s with { Highlights = v }),
+            new("Tiefen", "Shadows", -100, 100, 1, s => s.Shadows, (s, v) => s with { Shadows = v }),
+            new("Weiß", "Whites", -100, 100, 1, s => s.Whites, (s, v) => s with { Whites = v }),
+            new("Schwarz", "Blacks", -100, 100, 1, s => s.Blacks, (s, v) => s with { Blacks = v }),
         ]);
-        var color = AddGroup("Farbe", "palette", s => s with { Temperature = 0, Tint = 0, Vibrance = 0, Saturation = 0, Grayscale = false },
+        var color = AddGroup("Farbe", "Color", "palette", s => s with { Temperature = 0, Tint = 0, Vibrance = 0, Saturation = 0, Grayscale = false },
         [
-            new("Temperatur", -100, 100, 1, s => s.Temperature, (s, v) => s with { Temperature = v }),
-            new("Tönung", -100, 100, 1, s => s.Tint, (s, v) => s with { Tint = v }),
-            new("Dynamik", -100, 100, 1, s => s.Vibrance, (s, v) => s with { Vibrance = v }),
-            new("Sättigung", -100, 100, 1, s => s.Saturation, (s, v) => s with { Saturation = v }),
+            new("Temperatur", "Temperature", -100, 100, 1, s => s.Temperature, (s, v) => s with { Temperature = v }),
+            new("Tönung", "Tint", -100, 100, 1, s => s.Tint, (s, v) => s with { Tint = v }),
+            new("Dynamik", "Vibrance", -100, 100, 1, s => s.Vibrance, (s, v) => s with { Vibrance = v }),
+            new("Sättigung", "Saturation", -100, 100, 1, s => s.Saturation, (s, v) => s with { Saturation = v }),
         ]);
-        AutomationProperties.SetName(_grayscale, "Schwarzweiß");
-        color.Body.Children.Add(SwitchRow("Schwarzweiß", _grayscale));
+        AutomationProperties.SetName(_grayscale, T("Schwarzweiß", "Black & white"));
+        color.Body.Children.Add(SwitchRow(T("Schwarzweiß", "Black & white"), _grayscale));
         _grayscale.IsCheckedChanged += (_, _) => Change(_settings with { Grayscale = _grayscale.IsChecked == true });
-        AddGroup("Landschaft", "image", s => s with { Sky = 0, GoldenHour = 0, Foliage = 0, Dehaze = 0 },
+        AddGroup("Landschaft", "Landscape", "image", s => s with { Sky = 0, GoldenHour = 0, Foliage = 0, Dehaze = 0 },
         [
-            new("Himmel", 0, 100, 1, s => s.Sky, (s, v) => s with { Sky = v }, tip: "Ein tieferer, satterer Himmel – MatPhoto findet ihn selbst."),
-            new("Goldene Stunde", 0, 100, 1, s => s.GoldenHour, (s, v) => s with { GoldenHour = v }, tip: "Das warme Licht des Abends."),
-            new("Laub und Grün", 0, 100, 1, s => s.Foliage, (s, v) => s with { Foliage = v }, tip: "Frischeres, satteres Grün von Wiesen und Bäumen."),
-            new("Dunst entfernen", -100, 100, 1, s => s.Dehaze, (s, v) => s with { Dehaze = v }),
+            new("Himmel", "Sky", 0, 100, 1, s => s.Sky, (s, v) => s with { Sky = v }, tip: T("Ein tieferer, satterer Himmel – MatPhoto findet ihn selbst.", "A deeper, richer sky – MatPhoto finds it by itself.")),
+            new("Goldene Stunde", "Golden hour", 0, 100, 1, s => s.GoldenHour, (s, v) => s with { GoldenHour = v }, tip: T("Das warme Licht des Abends.", "The warm light of the evening.")),
+            new("Laub und Grün", "Foliage", 0, 100, 1, s => s.Foliage, (s, v) => s with { Foliage = v }, tip: T("Frischeres, satteres Grün von Wiesen und Bäumen.", "Fresher, richer green of meadows and trees.")),
+            new("Dunst entfernen", "Dehaze", -100, 100, 1, s => s.Dehaze, (s, v) => s with { Dehaze = v }),
         ]);
-        AddGroup("Kreativ", "fill", s => s with
+        AddGroup("Kreativ", "Creative", "fill", s => s with
         {
             ShadowHue = 0, ShadowSaturation = 0, HighlightHue = 0, HighlightSaturation = 0, ToningBalance = 0, Glow = 0, Grain = 0, Vignette = 0,
         },
         [
-            new("Farbton der Tiefen", 0, 360, 1, s => s.ShadowHue, (s, v) => s with { ShadowHue = v }, unit: "°", isHue: true),
-            new("Farbe der Tiefen", 0, 100, 1, s => s.ShadowSaturation, (s, v) => s with { ShadowSaturation = v }),
-            new("Farbton der Lichter", 0, 360, 1, s => s.HighlightHue, (s, v) => s with { HighlightHue = v }, unit: "°", isHue: true),
-            new("Farbe der Lichter", 0, 100, 1, s => s.HighlightSaturation, (s, v) => s with { HighlightSaturation = v }),
-            new("Balance", -100, 100, 1, s => s.ToningBalance, (s, v) => s with { ToningBalance = v }, tip: "Mehr Farbe der Tiefen (−) oder der Lichter (+)."),
-            new("Leuchten", 0, 100, 1, s => s.Glow, (s, v) => s with { Glow = v }, tip: "Ein weicher Schein der hellen Stellen."),
-            new("Filmkorn", 0, 100, 1, s => s.Grain, (s, v) => s with { Grain = v }),
-            new("Vignette", -100, 100, 1, s => s.Vignette, (s, v) => s with { Vignette = v }),
+            new("Farbton der Tiefen", "Shadow hue", 0, 360, 1, s => s.ShadowHue, (s, v) => s with { ShadowHue = v }, unit: "°", isHue: true),
+            new("Farbe der Tiefen", "Shadow color", 0, 100, 1, s => s.ShadowSaturation, (s, v) => s with { ShadowSaturation = v }),
+            new("Farbton der Lichter", "Highlight hue", 0, 360, 1, s => s.HighlightHue, (s, v) => s with { HighlightHue = v }, unit: "°", isHue: true),
+            new("Farbe der Lichter", "Highlight color", 0, 100, 1, s => s.HighlightSaturation, (s, v) => s with { HighlightSaturation = v }),
+            new("Balance", "Balance", -100, 100, 1, s => s.ToningBalance, (s, v) => s with { ToningBalance = v }, tip: T("Mehr Farbe der Tiefen (−) oder der Lichter (+).", "More shadow color (−) or highlight color (+).")),
+            new("Leuchten", "Glow", 0, 100, 1, s => s.Glow, (s, v) => s with { Glow = v }, tip: T("Ein weicher Schein der hellen Stellen.", "A soft glow of the bright areas.")),
+            new("Filmkorn", "Grain", 0, 100, 1, s => s.Grain, (s, v) => s with { Grain = v }),
+            new("Vignette", "Vignette", -100, 100, 1, s => s.Vignette, (s, v) => s with { Vignette = v }),
         ]);
-        AddGroup("Details", "zoom-in", s => s with { Texture = 0, Clarity = 0, Sharpness = 0, NoiseReduction = 0, ColorNoiseReduction = 0 },
+        AddGroup("Details", "Details", "zoom-in", s => s with { Texture = 0, Clarity = 0, Sharpness = 0, NoiseReduction = 0, ColorNoiseReduction = 0 },
         [
-            new("Struktur", -100, 100, 1, s => s.Texture, (s, v) => s with { Texture = v }, tip: "Feine Details hervorheben (+) oder glätten (−)."),
-            new("Klarheit", -100, 100, 1, s => s.Clarity, (s, v) => s with { Clarity = v }),
-            new("Schärfen", 0, 150, 1, s => s.Sharpness, (s, v) => s with { Sharpness = v }),
-            new("Rauschen entfernen", 0, 100, 1, s => s.NoiseReduction, (s, v) => s with { NoiseReduction = v }),
-            new("Farbrauschen entfernen", 0, 100, 1, s => s.ColorNoiseReduction, (s, v) => s with { ColorNoiseReduction = v },
-                tip: "Bunte Flecken in dunklen, glatten Flächen glätten. Wirkt erst über 25 – so viel stellt Lightroom bei RAW-Dateien von sich aus ein."),
+            new("Struktur", "Texture", -100, 100, 1, s => s.Texture, (s, v) => s with { Texture = v }, tip: T("Feine Details hervorheben (+) oder glätten (−).", "Bring out fine detail (+) or smooth it (−).")),
+            new("Klarheit", "Clarity", -100, 100, 1, s => s.Clarity, (s, v) => s with { Clarity = v }),
+            new("Schärfen", "Sharpening", 0, 150, 1, s => s.Sharpness, (s, v) => s with { Sharpness = v }),
+            new("Rauschen entfernen", "Noise reduction", 0, 100, 1, s => s.NoiseReduction, (s, v) => s with { NoiseReduction = v }),
+            new("Farbrauschen entfernen", "Color noise reduction", 0, 100, 1, s => s.ColorNoiseReduction, (s, v) => s with { ColorNoiseReduction = v },
+                tip: T("Bunte Flecken in dunklen, glatten Flächen glätten. Wirkt erst über 25 – so viel stellt Lightroom bei RAW-Dateien von sich aus ein.",
+                    "Smooths colored specks in dark, even areas. Takes effect only above 25 – what Lightroom sets by itself for RAW files.")),
         ]);
 
         if (withGeometry)
@@ -128,10 +129,10 @@ internal sealed class DevelopPanel : StackPanel
         }
     }
 
-    /// <summary>The slider of a setting by its German name (tests, keys).</summary>
+    /// <summary>The slider of a setting by its German name (tests, keys) – the name it shows is <c>T(German, English)</c>.</summary>
     public Slider SliderOf(string name) => _rows.First(row => row.Name == name).Slider;
 
-    /// <summary>A group of tools by its title (tests).</summary>
+    /// <summary>A group of tools by its German title (tests).</summary>
     internal ToolGroup GroupOf(string title) => _groups.First(group => group.Title == title);
 
     private void Change(DevelopSettings settings, string? slider = null)
@@ -159,9 +160,9 @@ internal sealed class DevelopPanel : StackPanel
         }
     }
 
-    private ToolGroup AddGroup(string title, string icon, Func<DevelopSettings, DevelopSettings> reset, IReadOnlyList<SliderRow> rows)
+    private ToolGroup AddGroup(string title, string titleEnglish, string icon, Func<DevelopSettings, DevelopSettings> reset, IReadOnlyList<SliderRow> rows)
     {
-        var group = new ToolGroup(title, icon, reset, isOpen: !_isForPhoto || OpenGroups.Contains(title));
+        var group = new ToolGroup(title, titleEnglish, icon, reset, isOpen: !_isForPhoto || OpenGroups.Contains(title));
         group.Opened += (_, open) =>
         {
             if (_isForPhoto && !open)
@@ -201,7 +202,7 @@ internal sealed class DevelopPanel : StackPanel
 
     private void BuildGeometry()
     {
-        var geometry = new ToolGroup("Geometrie", "crop", s => s with { Rotation = 0, FlipHorizontal = false, Angle = 0, CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 },
+        var geometry = new ToolGroup("Geometrie", "Geometry", "crop", s => s with { Rotation = 0, FlipHorizontal = false, Angle = 0, CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 },
             isOpen: OpenGroups.Contains("Geometrie"));
         geometry.Opened += (_, open) =>
         {
@@ -216,13 +217,13 @@ internal sealed class DevelopPanel : StackPanel
         };
         geometry.ResetRequested += (_, _) => Change(geometry.Reset(_settings));
         // the arrows round (not the arrow of the group's reset, not the arrows of undo and redo); the crop turns with the photo
-        var left = new Button { Content = new IconLabel { Icon = Ui.TurnIconName, Text = "Links", IsIconMirrored = true } };
-        var right = new Button { Content = new IconLabel { Icon = Ui.TurnIconName, Text = "Rechts" } };
-        ToolTip.SetTip(left, $"Um 90° nach links drehen ({Ui.CommandKey.Name}+←)");
-        ToolTip.SetTip(right, $"Um 90° nach rechts drehen ({Ui.CommandKey.Name}+→)");
+        var left = new Button { Content = new IconLabel { Icon = Ui.TurnIconName, Text = T("Links", "Left"), IsIconMirrored = true } };
+        var right = new Button { Content = new IconLabel { Icon = Ui.TurnIconName, Text = T("Rechts", "Right") } };
+        ToolTip.SetTip(left, F("Um 90° nach links drehen ({0}+←)", "Rotate 90° left ({0}+←)", Ui.CommandKey.Name));
+        ToolTip.SetTip(right, F("Um 90° nach rechts drehen ({0}+→)", "Rotate 90° right ({0}+→)", Ui.CommandKey.Name));
         left.Click += (_, _) => Change(_settings.Turned(-1));
         right.Click += (_, _) => Change(_settings.Turned(1));
-        AutomationProperties.SetName(_flip, "Spiegeln");
+        AutomationProperties.SetName(_flip, T("Spiegeln", "Flip"));
         _flip.IsCheckedChanged += (_, _) =>
         {
             if ((_flip.IsChecked == true) != _settings.FlipHorizontal)
@@ -230,15 +231,15 @@ internal sealed class DevelopPanel : StackPanel
                 Change(_settings.Mirrored());
             }
         };
-        var crop = Ui.Button("crop", "Zuschneiden …");
-        ToolTip.SetTip(crop, "Den Rahmen am Foto ziehen, Seitenverhältnis und Ausrichten (R)");
+        var crop = Ui.Button("crop", T("Zuschneiden …", "Crop …"));
+        ToolTip.SetTip(crop, T("Den Rahmen am Foto ziehen, Seitenverhältnis und Ausrichten (R)", "Drag the frame on the photo, aspect ratio and straighten (R)"));
         crop.Click += (_, _) => CropRequested?.Invoke(this, EventArgs.Empty);
-        var resetCrop = Ui.Button("x", "Zuschnitt aufheben", "MatButton.Ghost");
+        var resetCrop = Ui.Button("x", T("Zuschnitt aufheben", "Remove crop"), "MatButton.Ghost");
         resetCrop.Click += (_, _) => Change(_settings with { Angle = 0, CropLeft = 0, CropTop = 0, CropRight = 1, CropBottom = 1 });
 
         geometry.Body.Children.Add(new WrapPanel { Children = { Spaced(left), Spaced(right), Spaced(crop) } });
-        geometry.Body.Children.Add(SwitchRow("Spiegeln", _flip));
-        var straighten = new SliderRow("Ausrichten", -45, 45, 0.1, s => s.Angle, (s, v) => s with { Angle = v }, unit: "°");
+        geometry.Body.Children.Add(SwitchRow(T("Spiegeln", "Flip"), _flip));
+        var straighten = new SliderRow("Ausrichten", "Straighten", -45, 45, 0.1, s => s.Angle, (s, v) => s with { Angle = v }, unit: "°");
         straighten.Slider.ValueChanged += (_, _) =>
         {
             if (!_isLoading)
@@ -271,24 +272,25 @@ internal sealed class DevelopPanel : StackPanel
         private readonly Button _resetButton = new Button { Content = new MatIcon { Icon = "restore", Size = 14 }, IsVisible = false, Padding = new Thickness(4) }.Themed("MatButton.Icon");
         private readonly Func<DevelopSettings, DevelopSettings> _reset;
 
-        public ToolGroup(string title, string icon, Func<DevelopSettings, DevelopSettings> reset, bool isOpen)
+        public ToolGroup(string title, string titleEnglish, string icon, Func<DevelopSettings, DevelopSettings> reset, bool isOpen)
         {
             Title = title;
+            var shown = T(title, titleEnglish);
             _reset = reset;
             Body.IsVisible = isOpen;
             _header.Themed("MatButton.Ghost");
             _header.Padding = new Thickness(6, 6);
             _dot.Use(Border.BackgroundProperty, "Mat.Accent");
-            AutomationProperties.SetName(_header, title);
-            AutomationProperties.SetName(_resetButton, $"{title} zurücksetzen");
-            ToolTip.SetTip(_resetButton, $"{title} zurücksetzen");
+            AutomationProperties.SetName(_header, shown);
+            AutomationProperties.SetName(_resetButton, F("{0} zurücksetzen", "Reset {0}", shown));
+            ToolTip.SetTip(_resetButton, F("{0} zurücksetzen", "Reset {0}", shown));
             var row = new DockPanel();
             row.Children.Add(Ui.Docked(_chevron, Dock.Right));
             row.Children.Add(Ui.Docked(new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 10,
-                Children = { new MatIcon { Icon = icon, Size = 16 }.Use(MatIcon.ForegroundProperty, "Mat.AccentText"), Ui.Text(title, "MatText.SectionTitle", MatTokens.Type.FsMd), _dot },
+                Children = { new MatIcon { Icon = icon, Size = 16 }.Use(MatIcon.ForegroundProperty, "Mat.AccentText"), Ui.Text(shown, "MatText.SectionTitle", MatTokens.Type.FsMd), _dot },
             }, Dock.Left));
             _header.Content = row;
             _header.Click += (_, _) => Toggle();
@@ -303,6 +305,7 @@ internal sealed class DevelopPanel : StackPanel
 
         public event EventHandler? ResetRequested;
 
+        /// <summary>The German title (the key of the group; it shows <c>T(German, English)</c>).</summary>
         public string Title { get; }
 
         public StackPanel Body { get; } = new() { Spacing = 2, Margin = new Thickness(6, 2, 0, 10) };
@@ -339,7 +342,7 @@ internal sealed class DevelopPanel : StackPanel
         private readonly bool _isExposure;
         private readonly string _unit;
 
-        public SliderRow(string name, double min, double max, double step, Func<DevelopSettings, double> get, Func<DevelopSettings, double, DevelopSettings> set,
+        public SliderRow(string name, string nameEnglish, double min, double max, double step, Func<DevelopSettings, double> get, Func<DevelopSettings, double, DevelopSettings> set,
             bool isExposure = false, string unit = "", double resetValue = 0, bool isHue = false, string? tip = null)
         {
             Name = name;
@@ -355,11 +358,12 @@ internal sealed class DevelopPanel : StackPanel
                 Slider.IsSnapToTickEnabled = true;
             }
 
-            AutomationProperties.SetName(Slider, name);
+            var shown = T(name, nameEnglish);
+            AutomationProperties.SetName(Slider, shown);
             _value.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
-            var label = Ui.Text(name, size: MatTokens.Type.FsSm);
+            var label = Ui.Text(shown, size: MatTokens.Type.FsSm);
             label.Cursor = new Cursor(StandardCursorType.Hand);
-            ToolTip.SetTip(label, tip is null ? "Doppelklick: zurücksetzen" : $"{tip}\nDoppelklick: zurücksetzen");
+            ToolTip.SetTip(label, tip is null ? T("Doppelklick: zurücksetzen", "Double-click: reset") : tip + T("\nDoppelklick: zurücksetzen", "\nDouble-click: reset"));
             label.DoubleTapped += (_, _) => Reset?.Invoke(this, EventArgs.Empty);
             var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _value } };
             if (isHue)
@@ -375,6 +379,7 @@ internal sealed class DevelopPanel : StackPanel
 
         public event EventHandler? Reset;
 
+        /// <summary>The German name (the key of the slider: <see cref="SliderOf"/>, the history).</summary>
         public new string Name { get; }
 
         public Slider Slider { get; }
@@ -395,8 +400,8 @@ internal sealed class DevelopPanel : StackPanel
         {
             var value = _get(settings);
             _value.Text = _isExposure
-                ? (value > 0 ? "+" : "") + value.ToString("0.00", Formats.German)
-                : (value > 0 && _unit.Length == 0 && Slider.Minimum < 0 ? "+" : "") + value.ToString(_unit == "°" && Slider.Maximum < 90 ? "0.0" : "0", Formats.German) + _unit;
+                ? (value > 0 ? "+" : "") + value.ToString("0.00", Formats.Culture)
+                : (value > 0 && _unit.Length == 0 && Slider.Minimum < 0 ? "+" : "") + value.ToString(_unit == "°" && Slider.Maximum < 90 ? "0.0" : "0", Formats.Culture) + _unit;
             if (_swatch is not null)
             {
                 _swatch.Background = new SolidColorBrush(HueColor(value));

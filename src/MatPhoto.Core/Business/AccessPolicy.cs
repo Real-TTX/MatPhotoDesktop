@@ -52,7 +52,7 @@ public static class AccessPolicy
     {
         if (IsAiDisabled)
         {
-            throw new BusinessException("Die KI wurde von einem Administrator deaktiviert (Richtlinie DisableAi).");
+            throw new BusinessException(T("Die KI wurde von einem Administrator deaktiviert (Richtlinie DisableAi).", "AI was turned off by an administrator (policy DisableAi)."));
         }
     }
 
@@ -60,7 +60,7 @@ public static class AccessPolicy
     {
         if (IsDeleteDisabled)
         {
-            throw new BusinessException("Löschen wurde von einem Administrator deaktiviert (Richtlinie DisableDelete).");
+            throw new BusinessException(T("Löschen wurde von einem Administrator deaktiviert (Richtlinie DisableDelete).", "Deleting was turned off by an administrator (policy DisableDelete)."));
         }
     }
 
@@ -71,7 +71,7 @@ public static class AccessPolicy
     {
         if (!IsLibraryKindAllowed(kind))
         {
-            throw new BusinessException("Bibliotheken in MatPhoto wurden von einem Administrator deaktiviert (Richtlinie DisableMatPhoto).", nameof(Library.Kind));
+            throw new BusinessException(T("Bibliotheken in MatPhoto wurden von einem Administrator deaktiviert (Richtlinie DisableMatPhoto).", "Libraries in MatPhoto were turned off by an administrator (policy DisableMatPhoto)."), nameof(Library.Kind));
         }
     }
 
@@ -80,7 +80,7 @@ public static class AccessPolicy
     {
         if (!canWrite)
         {
-            throw new BusinessException($"Die Bibliothek „{libraryName}“ kann nur gelesen werden.");
+            throw new BusinessException(F("Die Bibliothek „{0}“ kann nur gelesen werden.", "The library “{0}” is read only.", libraryName));
         }
     }
 
@@ -88,7 +88,7 @@ public static class AccessPolicy
     {
         if (IsConfigurationLocked)
         {
-            throw new BusinessException("Die Einstellungen wurden von einem Administrator gesperrt (Richtlinie LockConfiguration).");
+            throw new BusinessException(T("Die Einstellungen wurden von einem Administrator gesperrt (Richtlinie LockConfiguration).", "Settings were locked by an administrator (policy LockConfiguration)."));
         }
     }
 
@@ -96,7 +96,7 @@ public static class AccessPolicy
     {
         if (IsCloudDisabled)
         {
-            throw new BusinessException("Die Cloud-Synchronisierung wurde von einem Administrator deaktiviert (Richtlinie DisableCloud).");
+            throw new BusinessException(T("Die Cloud-Synchronisierung wurde von einem Administrator deaktiviert (Richtlinie DisableCloud).", "Cloud sync was turned off by an administrator (policy DisableCloud)."));
         }
     }
 
@@ -104,7 +104,7 @@ public static class AccessPolicy
     {
         if (AreUpdatesDisabled)
         {
-            throw new BusinessException("Updates wurden von einem Administrator deaktiviert (Richtlinie DisableUpdates).");
+            throw new BusinessException(T("Updates wurden von einem Administrator deaktiviert (Richtlinie DisableUpdates).", "Updates were turned off by an administrator (policy DisableUpdates)."));
         }
     }
 

@@ -24,30 +24,30 @@ public static class CollectionService
         var clean = name.Trim();
         if (clean.Length == 0)
         {
-            throw new BusinessException("Gib der Sammlung einen Namen.", nameof(PhotoCollection.Name));
+            throw new BusinessException(T("Gib der Sammlung einen Namen.", "Give the collection a name."), nameof(PhotoCollection.Name));
         }
 
         if (clean.Length > 100)
         {
-            throw new BusinessException("Der Name ist zu lang (höchstens 100 Zeichen).", nameof(PhotoCollection.Name));
+            throw new BusinessException(T("Der Name ist zu lang (höchstens 100 Zeichen).", "The name is too long (at most 100 characters)."), nameof(PhotoCollection.Name));
         }
 
         if (List().Any(collection => collection.Id != id && collection.Name.Equals(clean, StringComparison.CurrentCultureIgnoreCase)))
         {
-            throw new BusinessException($"Eine Sammlung „{clean}“ gibt es schon.", nameof(PhotoCollection.Name));
+            throw new BusinessException(F("Eine Sammlung „{0}“ gibt es schon.", "There is already a collection “{0}”.", clean), nameof(PhotoCollection.Name));
         }
 
         if (smartFilter is not null && smartFilter.IsEmpty)
         {
-            throw new BusinessException("Eine intelligente Sammlung braucht mindestens eine Bedingung.", nameof(PhotoCollection.SmartFilter));
+            throw new BusinessException(T("Eine intelligente Sammlung braucht mindestens eine Bedingung.", "A smart collection needs at least one condition."), nameof(PhotoCollection.SmartFilter));
         }
 
         if (description.Length > 1000)
         {
-            throw new BusinessException("Die Beschreibung ist zu lang (höchstens 1000 Zeichen).", nameof(PhotoCollection.Description));
+            throw new BusinessException(T("Die Beschreibung ist zu lang (höchstens 1000 Zeichen).", "The description is too long (at most 1000 characters)."), nameof(PhotoCollection.Description));
         }
 
-        var existing = id is { } known ? Find(known) ?? throw new BusinessException("Diese Sammlung gibt es nicht mehr.") : null;
+        var existing = id is { } known ? Find(known) ?? throw new BusinessException(T("Diese Sammlung gibt es nicht mehr.", "This collection no longer exists.")) : null;
         var now = AppClock.Now;
         var collection = (existing ?? new PhotoCollection { CreateDate = now }) with
         {
@@ -65,7 +65,7 @@ public static class CollectionService
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
-        _ = Find(id) ?? throw new BusinessException("Diese Sammlung gibt es nicht mehr.");
+        _ = Find(id) ?? throw new BusinessException(T("Diese Sammlung gibt es nicht mehr.", "This collection no longer exists."));
         await session.Source.DeleteCollectionAsync(id, cancellationToken);
         session.SetCollections([.. session.Collections.Where(collection => collection.Id != id)]);
         LibraryService.RaiseChanged();
@@ -75,10 +75,10 @@ public static class CollectionService
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
-        var collection = Find(id) ?? throw new BusinessException("Diese Sammlung gibt es nicht mehr.");
+        var collection = Find(id) ?? throw new BusinessException(T("Diese Sammlung gibt es nicht mehr.", "This collection no longer exists."));
         if (collection.IsSmart)
         {
-            throw new BusinessException("In eine intelligente Sammlung kommen Fotos durch ihre Bedingungen, nicht von Hand.");
+            throw new BusinessException(T("In eine intelligente Sammlung kommen Fotos durch ihre Bedingungen, nicht von Hand.", "Photos get into a smart collection through its conditions, not by hand."));
         }
 
         var keys = session.Store.FindMany(photoIds).Select(KeyOf);
@@ -90,7 +90,7 @@ public static class CollectionService
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
-        var collection = Find(id) ?? throw new BusinessException("Diese Sammlung gibt es nicht mehr.");
+        var collection = Find(id) ?? throw new BusinessException(T("Diese Sammlung gibt es nicht mehr.", "This collection no longer exists."));
         var keys = session.Store.FindMany(photoIds).SelectMany(photo => new[] { photo.Path, KeyOf(photo) }).ToHashSet(StringComparer.OrdinalIgnoreCase);
         await StoreAsync(session, collection with { Items = [.. collection.Items.Where(item => !keys.Contains(item))], UpdateDate = AppClock.Now }, cancellationToken);
     }

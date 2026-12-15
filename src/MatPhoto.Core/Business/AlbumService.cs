@@ -14,10 +14,10 @@ namespace MatPhoto.Core.Business;
 public static class AlbumService
 {
     /// <summary>The name of the place of an album's date in the lists ("Oberste Ebene").</summary>
-    public const string TopLevelName = "Oberste Ebene";
+    public static string TopLevelName => T("Oberste Ebene", "Top level");
 
     /// <summary>The name of the top of a library with year folders in the lists, where it is not "Oberste Ebene".</summary>
-    public const string LibraryTopName = "Bibliothek (ganz oben)";
+    public static string LibraryTopName => T("Bibliothek (ganz oben)", "Library (very top)");
 
     /// <summary>
     /// Every album, newest first – also one that holds only albums (whatever its name), or nothing yet. Left out without photos of their own: the top of the
@@ -46,11 +46,11 @@ public static class AlbumService
     /// <summary>The folder an album with this date and title gets: in <paramref name="parent"/>, else at "Oberste Ebene" (its year folder when the library uses them).</summary>
     public static string PathFor(DateOnly? date, string title, string? parent = null)
     {
-        var library = LibraryService.Current ?? throw new BusinessException("Es ist keine Bibliothek geöffnet.");
+        var library = LibraryService.Current ?? throw new BusinessException(T("Es ist keine Bibliothek geöffnet.", "No library is open."));
         var name = AlbumNames.Compose(date, title, library.AlbumDateFormat);
         if (name.Length == 0)
         {
-            throw new BusinessException("Gib dem Album einen Namen oder ein Datum.", "Title");
+            throw new BusinessException(T("Gib dem Album einen Namen oder ein Datum.", "Give the album a name or a date."), "Title");
         }
 
         return LibraryLayout.Join(parent ?? TopLevelOf(date), name);
@@ -103,7 +103,7 @@ public static class AlbumService
             return [];
         }
 
-        var places = new List<AlbumPlace> { new("", session.Library.UsesYearFolders ? $"{TopLevelName} (Jahresordner)" : TopLevelName, 0) };
+        var places = new List<AlbumPlace> { new("", session.Library.UsesYearFolders ? TopLevelName + T(" (Jahresordner)", " (year folder)") : TopLevelName, 0) };
         if (session.Library.UsesYearFolders)
         {
             places.Add(new AlbumPlace(AlbumPlace.LibraryTopPath, LibraryTopName, 0));
@@ -168,7 +168,7 @@ public static class AlbumService
         EnsureNamesTaken(session, path, "Title");
         if (IsTaken(session, path))
         {
-            throw new BusinessException($"Das Album „{LibraryLayout.NameOf(path)}“ gibt es dort schon.", "Title");
+            throw new BusinessException(F("Das Album „{0}“ gibt es dort schon.", "There is already an album “{0}” there.", LibraryLayout.NameOf(path)), "Title");
         }
 
         await session.Source.CreateAlbumAsync(session.Store, path, cancellationToken);
@@ -308,7 +308,7 @@ public static class AlbumService
         AccessPolicy.EnsureDeleteAllowed();
         if (path.Length == 0)
         {
-            throw new BusinessException("Die oberste Ebene der Bibliothek ist kein Album.");
+            throw new BusinessException(T("Die oberste Ebene der Bibliothek ist kein Album.", "The top level of the library is not an album."));
         }
 
         await session.Source.TrashAlbumAsync(session.Store, path, cancellationToken);
@@ -352,8 +352,8 @@ public static class AlbumService
         {
             var parent = LibraryLayout.ParentOf(newPath);
             throw new BusinessException(parent.Length == 0
-                ? $"Ein Album „{LibraryLayout.NameOf(newPath)}“ gibt es dort schon."
-                : $"In „{LibraryLayout.NameOf(parent)}“ liegt schon ein Album „{LibraryLayout.NameOf(newPath)}“.", field);
+                ? F("Ein Album „{0}“ gibt es dort schon.", "There is already an album “{0}” there.", LibraryLayout.NameOf(newPath))
+                : F("In „{0}“ liegt schon ein Album „{1}“.", "“{0}” already holds an album “{1}”.", LibraryLayout.NameOf(parent), LibraryLayout.NameOf(newPath)), field);
         }
 
         await session.Source.RenameAlbumAsync(session.Store, path, newPath, cancellationToken);
@@ -405,13 +405,13 @@ public static class AlbumService
     {
         if (path.Length == 0)
         {
-            throw new BusinessException("Die oberste Ebene der Bibliothek ist kein Album.");
+            throw new BusinessException(T("Die oberste Ebene der Bibliothek ist kein Album.", "The top level of the library is not an album."));
         }
 
-        var album = Find(path) ?? throw new BusinessException("Dieses Album gibt es nicht mehr.");
+        var album = Find(path) ?? throw new BusinessException(T("Dieses Album gibt es nicht mehr.", "This album no longer exists."));
         if (LibraryLayout.IsYearFolder(path))
         {
-            throw new BusinessException($"„{path}“ ist ein Jahresordner: Er behält seinen Namen und seinen Platz – verschiebe die Alben darin.");
+            throw new BusinessException(F("„{0}“ ist ein Jahresordner: Er behält seinen Namen und seinen Platz – verschiebe die Alben darin.", "“{0}” is a year folder: it keeps its name and its place – move the albums inside it.", path));
         }
 
         EnsureNamesTaken(session, path, null);
@@ -423,12 +423,12 @@ public static class AlbumService
     {
         if (into.Equals(path, StringComparison.OrdinalIgnoreCase))
         {
-            throw new BusinessException("Ein Album kann nicht in sich selbst liegen.", "Parent");
+            throw new BusinessException(T("Ein Album kann nicht in sich selbst liegen.", "An album can’t be inside itself."), "Parent");
         }
 
         if (LibraryLayout.IsSameOrInside(into, path))
         {
-            throw new BusinessException("Ein Album kann nicht in ein Album, das in ihm liegt.", "Parent");
+            throw new BusinessException(T("Ein Album kann nicht in ein Album, das in ihm liegt.", "An album can’t go into an album inside it."), "Parent");
         }
 
         await EnsureFolderAsync(session, into, cancellationToken);
@@ -443,13 +443,13 @@ public static class AlbumService
     {
         if (folder.Split('/').Any(part => part.Length == 0 || !MediaFormats.IsScanned(part)))
         {
-            throw new BusinessException($"In „{LibraryLayout.NameOf(folder)}“ können keine Alben liegen.", "Parent");
+            throw new BusinessException(F("In „{0}“ können keine Alben liegen.", "“{0}” can’t hold albums.", LibraryLayout.NameOf(folder)), "Parent");
         }
 
         EnsureNamesTaken(session, folder, "Parent");
         if (!await session.Source.HasFolderAsync(session.Store, folder, cancellationToken))
         {
-            throw new BusinessException($"Den Ordner „{LibraryLayout.NameOf(folder)}“ gibt es nicht mehr.", "Parent");
+            throw new BusinessException(F("Den Ordner „{0}“ gibt es nicht mehr.", "The folder “{0}” no longer exists.", LibraryLayout.NameOf(folder)), "Parent");
         }
     }
 
@@ -462,7 +462,8 @@ public static class AlbumService
         if (session.Source.RefusedFolderName(path) is { } name)
         {
             throw new BusinessException(
-                $"„{name}“ nimmt die Bibliothek nicht als Ordnernamen – keine zwei Leerzeichen hintereinander, kein Punkt oder Leerzeichen am Ende, der ganze Pfad höchstens 1000 Zeichen.",
+                F("„{0}“ nimmt die Bibliothek nicht als Ordnernamen – keine zwei Leerzeichen hintereinander, kein Punkt oder Leerzeichen am Ende, der ganze Pfad höchstens 1000 Zeichen.",
+                    "The library doesn’t take “{0}” as a folder name – no two spaces in a row, no period or space at the end, the whole path at most 1000 characters.", name),
                 field);
         }
     }
@@ -523,7 +524,7 @@ public static class AlbumService
     {
         if (LibraryLayout.IsYearFolder(path))
         {
-            throw new BusinessException($"Ganz oben in der Bibliothek wäre „{path}“ ein Jahresordner – gib dem Album ein Datum oder einen anderen Titel.", field);
+            throw new BusinessException(F("Ganz oben in der Bibliothek wäre „{0}“ ein Jahresordner – gib dem Album ein Datum oder einen anderen Titel.", "At the top of the library “{0}” would be a year folder – give the album a date or another title.", path), field);
         }
     }
 }

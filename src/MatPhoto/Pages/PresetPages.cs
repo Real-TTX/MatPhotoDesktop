@@ -20,33 +20,34 @@ public sealed class PresetsPage : UserControl
     public const string DevelopTab = "develop";
     public const string ExportTab = "export";
 
-    private readonly PageFrame _frame = new("Vorgaben", "Entwicklungen und Exporte, die du immer wieder brauchst – mit der Cloud auf allen Computern gleich.");
+    private readonly PageFrame _frame = new(T("Vorgaben", "Presets"), T("Entwicklungen und Exporte, die du immer wieder brauchst – mit der Cloud auf allen Computern gleich.",
+        "Developments and exports you need again and again – the same on every computer with the cloud."));
     private readonly TabControl _tabs = new();
     private readonly EntryList<DevelopPreset> _develop;
     private readonly EntryList<ExportPreset> _export;
 
     public PresetsPage()
     {
-        _develop = new EntryList<DevelopPreset>("Vorgaben suchen", "Entwicklungsvorgaben", PresetService.ListDevelop,
+        _develop = new EntryList<DevelopPreset>(T("Vorgaben suchen", "Search presets"), T("Entwicklungsvorgaben", "Develop presets"), PresetService.ListDevelop,
             (preset, search) => EntryList<DevelopPreset>.Has(preset.Name, search) || EntryList<DevelopPreset>.Has(preset.Group, search), preset => preset.Id);
         _develop.Arrange = entries => entries.OrderBy(preset => preset.Group, StringComparer.CurrentCultureIgnoreCase).ThenBy(preset => preset.Name, StringComparer.CurrentCultureIgnoreCase);
         _develop.Table
-            .AddColumn("Vorgabe", "2*", preset => DataTable<DevelopPreset>.TextCell(preset.Name, isStrong: true))
-            .AddColumn("Gruppe", "*", preset => DataTable<DevelopPreset>.TextCell(preset.Group, "Mat.TextMuted"))
-            .AddColumn("Einstellungen", "3*", preset => DataTable<DevelopPreset>.TextCell(Describe(preset.Settings), "Mat.TextMuted"));
+            .AddColumn(T("Vorgabe", "Preset"), "2*", preset => DataTable<DevelopPreset>.TextCell(preset.Name, isStrong: true))
+            .AddColumn(T("Gruppe", "Group"), "*", preset => DataTable<DevelopPreset>.TextCell(preset.Group, "Mat.TextMuted"))
+            .AddColumn(T("Einstellungen", "Settings"), "3*", preset => DataTable<DevelopPreset>.TextCell(Describe(preset.Settings), "Mat.TextMuted"));
         _develop.Table.ItemActivated += (_, preset) => Ui.MainOf(this)?.ShowDevelopPresetForm(preset.Id, null);
 
-        _export = new EntryList<ExportPreset>("Vorgaben suchen", "Exportvorgaben", PresetService.ListExport, (preset, search) => EntryList<ExportPreset>.Has(preset.Name, search), preset => preset.Id);
+        _export = new EntryList<ExportPreset>(T("Vorgaben suchen", "Search presets"), T("Exportvorgaben", "Export presets"), PresetService.ListExport, (preset, search) => EntryList<ExportPreset>.Has(preset.Name, search), preset => preset.Id);
         _export.Arrange = entries => entries.OrderBy(preset => preset.Name, StringComparer.CurrentCultureIgnoreCase);
         _export.Table
-            .AddColumn("Vorgabe", "2*", preset => DataTable<ExportPreset>.TextCell(preset.Name, isStrong: true))
+            .AddColumn(T("Vorgabe", "Preset"), "2*", preset => DataTable<ExportPreset>.TextCell(preset.Name, isStrong: true))
             .AddColumn("Format", "90", preset => DataTable<ExportPreset>.TextCell(preset.Format.ToString().ToUpperInvariant()))
-            .AddColumn("Größe", "140", preset => DataTable<ExportPreset>.TextCell(preset.LongEdge > 0 ? $"{preset.LongEdge} px" : "Original", "Mat.TextMuted"))
-            .AddColumn("Qualität", "90", preset => DataTable<ExportPreset>.TextCell(preset.Format == ExportFormat.Png ? "–" : preset.Quality.ToString(), "Mat.TextMuted"), alignRight: true)
-            .AddColumn("Dateiname", "2*", preset => DataTable<ExportPreset>.TextCell(preset.FileNamePattern + preset.Extension, "Mat.TextMuted"));
+            .AddColumn(T("Größe", "Size"), "140", preset => DataTable<ExportPreset>.TextCell(preset.LongEdge > 0 ? $"{preset.LongEdge} px" : "Original", "Mat.TextMuted"))
+            .AddColumn(T("Qualität", "Quality"), "90", preset => DataTable<ExportPreset>.TextCell(preset.Format == ExportFormat.Png ? "–" : preset.Quality.ToString(), "Mat.TextMuted"), alignRight: true)
+            .AddColumn(T("Dateiname", "File name"), "2*", preset => DataTable<ExportPreset>.TextCell(preset.FileNamePattern + preset.Extension, "Mat.TextMuted"));
         _export.Table.ItemActivated += (_, preset) => Ui.MainOf(this)?.ShowExportPresetForm(preset.Id);
 
-        _tabs.Items.Add(new TabItem { Header = "Entwicklung", Content = ListTab(_develop, isDevelop: true) });
+        _tabs.Items.Add(new TabItem { Header = T("Entwicklung", "Develop"), Content = ListTab(_develop, isDevelop: true) });
         _tabs.Items.Add(new TabItem { Header = "Export", Content = ListTab(_export, isDevelop: false) });
         _frame.Body = _tabs;
         Content = _frame;
@@ -79,26 +80,26 @@ public sealed class PresetsPage : UserControl
             }
         }
 
-        Add("Belichtung", settings.Exposure, "0.00");
-        Add("Kontrast", settings.Contrast);
-        Add("Lichter", settings.Highlights);
-        Add("Tiefen", settings.Shadows);
-        Add("Weiß", settings.Whites);
-        Add("Schwarz", settings.Blacks);
-        Add("Temperatur", settings.Temperature);
-        Add("Tönung", settings.Tint);
-        Add("Dynamik", settings.Vibrance);
-        Add("Sättigung", settings.Saturation);
-        Add("Klarheit", settings.Clarity);
-        Add("Dunst", settings.Dehaze);
-        Add("Schärfen", settings.Sharpness);
+        Add(T("Belichtung", "Exposure"), settings.Exposure, "0.00");
+        Add(T("Kontrast", "Contrast"), settings.Contrast);
+        Add(T("Lichter", "Highlights"), settings.Highlights);
+        Add(T("Tiefen", "Shadows"), settings.Shadows);
+        Add(T("Weiß", "Whites"), settings.Whites);
+        Add(T("Schwarz", "Blacks"), settings.Blacks);
+        Add(T("Temperatur", "Temperature"), settings.Temperature);
+        Add(T("Tönung", "Tint"), settings.Tint);
+        Add(T("Dynamik", "Vibrance"), settings.Vibrance);
+        Add(T("Sättigung", "Saturation"), settings.Saturation);
+        Add(T("Klarheit", "Clarity"), settings.Clarity);
+        Add(T("Dunst", "Dehaze"), settings.Dehaze);
+        Add(T("Schärfen", "Sharpening"), settings.Sharpness);
         Add("Vignette", settings.Vignette);
         if (settings.Grayscale)
         {
-            parts.Add("Schwarzweiß");
+            parts.Add(T("Schwarzweiß", "Black & white"));
         }
 
-        return parts.Count == 0 ? "Keine Änderung" : string.Join(" · ", parts);
+        return parts.Count == 0 ? T("Keine Änderung", "No change") : string.Join(" · ", parts);
     }
 
     private void OnChanged(object? sender, EventArgs e) => Ui.Post(Refresh);
@@ -106,9 +107,9 @@ public sealed class PresetsPage : UserControl
     private Control ListTab<T>(EntryList<T> list, bool isDevelop)
         where T : class
     {
-        var add = Ui.Button("plus", "Neue Vorgabe", "MatButton.Primary");
-        var edit = Ui.Button("edit", "Bearbeiten");
-        var delete = Ui.Button("trash", "Löschen", "MatButton.Danger");
+        var add = Ui.Button("plus", MatLanguage.T("Neue Vorgabe", "New preset"), "MatButton.Primary");
+        var edit = Ui.Button("edit", MatLanguage.T("Bearbeiten", "Edit"));
+        var delete = Ui.Button("trash", MatLanguage.T("Löschen", "Delete"), "MatButton.Danger");
         ActionBar.SetSeparated(delete, true);
         add.Click += (_, _) =>
         {
@@ -141,7 +142,8 @@ public sealed class PresetsPage : UserControl
                 ExportPreset export => (export.Id, export.Name),
                 _ => (Guid.Empty, ""),
             };
-            if (id == Guid.Empty || !await ConfirmDialog.AskAsync(Ui.WindowOf(this), $"„{name}“ löschen?", "Fotos, die mit dieser Vorgabe entwickelt sind, bleiben, wie sie sind.", "Löschen", isDestructive: true))
+            if (id == Guid.Empty || !await ConfirmDialog.AskAsync(Ui.WindowOf(this), MatLanguage.F("„{0}“ löschen?", "Delete “{0}”?", name),
+                    MatLanguage.T("Fotos, die mit dieser Vorgabe entwickelt sind, bleiben, wie sie sind.", "Photos developed with this preset stay as they are."), MatLanguage.T("Löschen", "Delete"), isDestructive: true))
             {
                 return;
             }
@@ -157,7 +159,7 @@ public sealed class PresetsPage : UserControl
                     PresetService.DeleteExport(id);
                 }
 
-                ShowMessage($"„{name}“ ist gelöscht.", InfoSeverity.Success);
+                ShowMessage(MatLanguage.F("„{0}“ ist gelöscht.", "“{0}” is deleted.", name), InfoSeverity.Success);
             }
             catch (BusinessException exception)
             {
@@ -177,26 +179,27 @@ public sealed class PresetsPage : UserControl
 /// <summary>A develop preset: name, group and the sliders (without the crop, which belongs to each photo).</summary>
 public sealed class DevelopPresetForm : UserControl
 {
-    private readonly PageFrame _frame = new("Neue Entwicklungsvorgabe");
+    private readonly PageFrame _frame = new(T("Neue Entwicklungsvorgabe", "New develop preset"));
     private readonly FormFields _fields = new();
     private readonly TextBox _name = new();
     private readonly AutoCompleteBox _group = new() { MinimumPrefixLength = 0, FilterMode = AutoCompleteFilterMode.StartsWith };
     private readonly DevelopPanel _panel = new(withGeometry: false);
-    private readonly Button _save = Ui.Button("save", "Speichern", "MatButton.Primary");
-    private readonly Button _back = Ui.Button("back", "Zurück");
-    private readonly Button _delete = Ui.Button("trash", "Löschen", "MatButton.Danger");
+    private readonly Button _save = Ui.Button("save", T("Speichern", "Save"), "MatButton.Primary");
+    private readonly Button _back = Ui.Button("back", T("Zurück", "Back"));
+    private readonly Button _delete = Ui.Button("trash", T("Löschen", "Delete"), "MatButton.Danger");
     private Guid? _id;
 
     public DevelopPresetForm()
     {
         AutomationProperties.SetName(_name, "Name");
-        AutomationProperties.SetName(_group, "Gruppe");
+        AutomationProperties.SetName(_group, T("Gruppe", "Group"));
         _save.IsDefault = true;
         _save.Click += (_, _) => Save();
         _back.Click += (_, _) => Ui.MainOf(this)?.GoBack();
         _delete.Click += async (_, _) =>
         {
-            if (_id is { } id && await ConfirmDialog.AskAsync(Ui.WindowOf(this), $"„{_name.Text}“ löschen?", "Fotos, die mit dieser Vorgabe entwickelt sind, bleiben, wie sie sind.", "Löschen", isDestructive: true))
+            if (_id is { } id && await ConfirmDialog.AskAsync(Ui.WindowOf(this), F("„{0}“ löschen?", "Delete “{0}”?", _name.Text),
+                    T("Fotos, die mit dieser Vorgabe entwickelt sind, bleiben, wie sie sind.", "Photos developed with this preset stay as they are."), T("Löschen", "Delete"), isDestructive: true))
             {
                 Run(() =>
                 {
@@ -210,7 +213,8 @@ public sealed class DevelopPresetForm : UserControl
             Spacing = 4,
             Children =
             {
-                FormFields.Pair(_fields.Add(nameof(DevelopPreset.Name), "Name", _name), _fields.Add(nameof(DevelopPreset.Group), "Gruppe", _group, "Vorgaben einer Gruppe stehen beieinander.")),
+                FormFields.Pair(_fields.Add(nameof(DevelopPreset.Name), "Name", _name),
+                    _fields.Add(nameof(DevelopPreset.Group), T("Gruppe", "Group"), _group, T("Vorgaben einer Gruppe stehen beieinander.", "Presets of one group are shown together."))),
                 new Border { Child = _panel, MaxWidth = 420, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 8, 0, 0) },
             },
         };
@@ -234,11 +238,11 @@ public sealed class DevelopPresetForm : UserControl
         _fields.Clear();
         _frame.Message.Hide();
         var preset = id is { } known ? PresetService.FindDevelop(known) : null;
-        _frame.TitleText.Text = preset is null ? "Neue Entwicklungsvorgabe" : $"Vorgabe „{preset.Name}“";
-        _frame.Subtitle = preset is null && from is not null ? "Aus der Entwicklung des Fotos – ohne Zuschnitt und Drehung." : "";
+        _frame.TitleText.Text = preset is null ? T("Neue Entwicklungsvorgabe", "New develop preset") : F("Vorgabe „{0}“", "Preset “{0}”", preset.Name);
+        _frame.Subtitle = preset is null && from is not null ? T("Aus der Entwicklung des Fotos – ohne Zuschnitt und Drehung.", "From the development of the photo – without crop and rotation.") : "";
         _name.Text = preset?.Name ?? "";
         _group.ItemsSource = PresetService.ListDevelop().Select(each => each.Group).Where(group => group.Length > 0).Distinct().ToList();
-        _group.Text = preset?.Group ?? "Eigene";
+        _group.Text = preset?.Group ?? T("Eigene", "Custom");
         _panel.Settings = preset?.Settings ?? from?.ToneOnly() ?? DevelopSettings.Default;
         _delete.IsVisible = preset is not null;
     }
@@ -266,20 +270,20 @@ public sealed class DevelopPresetForm : UserControl
 /// <summary>An export preset: format, quality (not for PNG), size, the file name with its placeholders and a watermark.</summary>
 public sealed class ExportPresetForm : UserControl
 {
-    private readonly PageFrame _frame = new("Neue Exportvorgabe");
+    private readonly PageFrame _frame = new(T("Neue Exportvorgabe", "New export preset"));
     private readonly FormFields _fields = new();
     private readonly TextBox _name = new();
     private readonly ComboBox _format = new() { MinWidth = 200, ItemsSource = new[] { "JPEG", "PNG", "WebP" } };
     private readonly NumericUpDown _quality = new() { Minimum = 1, Maximum = 100, Increment = 1, FormatString = "0", Width = 160 };
-    private readonly ComboBox _size = new() { MinWidth = 200, ItemsSource = Sizes.Select(size => size == 0 ? "Originalgröße" : $"{size} px").Append("Eigene …").ToList() };
+    private readonly ComboBox _size = new() { MinWidth = 200, ItemsSource = Sizes.Select(size => size == 0 ? T("Originalgröße", "Original size") : $"{size} px").Append(T("Eigene …", "Custom …")).ToList() };
     private readonly NumericUpDown _edge = new() { Minimum = 64, Maximum = 30000, Increment = 100, FormatString = "0", Width = 160 };
     private readonly TextBox _pattern = new();
-    private readonly TextBox _watermark = new() { Watermark = "z. B. © Matthias" };
+    private readonly TextBox _watermark = new() { Watermark = T("z. B. © Matthias", "e.g. © Matthias") };
     private readonly MatFormField _qualityField;
     private readonly MatFormField _edgeField;
-    private readonly Button _save = Ui.Button("save", "Speichern", "MatButton.Primary");
-    private readonly Button _back = Ui.Button("back", "Zurück");
-    private readonly Button _delete = Ui.Button("trash", "Löschen", "MatButton.Danger");
+    private readonly Button _save = Ui.Button("save", T("Speichern", "Save"), "MatButton.Primary");
+    private readonly Button _back = Ui.Button("back", T("Zurück", "Back"));
+    private readonly Button _delete = Ui.Button("trash", T("Löschen", "Delete"), "MatButton.Danger");
     private Guid? _id;
 
     private static readonly int[] Sizes = [0, 1080, 2048, 3840];
@@ -288,13 +292,13 @@ public sealed class ExportPresetForm : UserControl
     {
         AutomationProperties.SetName(_name, "Name");
         AutomationProperties.SetName(_format, "Format");
-        AutomationProperties.SetName(_quality, "Qualität");
-        AutomationProperties.SetName(_size, "Größe");
-        AutomationProperties.SetName(_edge, "Lange Kante");
-        AutomationProperties.SetName(_pattern, "Dateiname");
-        AutomationProperties.SetName(_watermark, "Wasserzeichen");
-        _qualityField = _fields.Add(nameof(ExportPreset.Quality), "Qualität", _quality, "90 ist kaum vom Original zu unterscheiden; 75 halbiert etwa die Größe.");
-        _edgeField = _fields.Add(nameof(ExportPreset.LongEdge), "Lange Kante in Pixel", _edge);
+        AutomationProperties.SetName(_quality, T("Qualität", "Quality"));
+        AutomationProperties.SetName(_size, T("Größe", "Size"));
+        AutomationProperties.SetName(_edge, T("Lange Kante", "Long edge"));
+        AutomationProperties.SetName(_pattern, T("Dateiname", "File name"));
+        AutomationProperties.SetName(_watermark, T("Wasserzeichen", "Watermark"));
+        _qualityField = _fields.Add(nameof(ExportPreset.Quality), T("Qualität", "Quality"), _quality, T("90 ist kaum vom Original zu unterscheiden; 75 halbiert etwa die Größe.", "90 is hard to tell from the original; 75 roughly halves the size."));
+        _edgeField = _fields.Add(nameof(ExportPreset.LongEdge), T("Lange Kante in Pixel", "Long edge in pixels"), _edge);
         _format.SelectionChanged += (_, _) => _qualityField.IsVisible = _format.SelectedIndex != (int)ExportFormat.Png;
         _size.SelectionChanged += (_, _) => _edgeField.IsVisible = _size.SelectedIndex == Sizes.Length;
         _save.IsDefault = true;
@@ -302,7 +306,7 @@ public sealed class ExportPresetForm : UserControl
         _back.Click += (_, _) => Ui.MainOf(this)?.GoBack();
         _delete.Click += async (_, _) =>
         {
-            if (_id is { } id && await ConfirmDialog.AskAsync(Ui.WindowOf(this), $"„{_name.Text}“ löschen?", "Bereits exportierte Fotos bleiben.", "Löschen", isDestructive: true))
+            if (_id is { } id && await ConfirmDialog.AskAsync(Ui.WindowOf(this), F("„{0}“ löschen?", "Delete “{0}”?", _name.Text), T("Bereits exportierte Fotos bleiben.", "Photos already exported stay."), T("Löschen", "Delete"), isDestructive: true))
             {
                 Run(() =>
                 {
@@ -318,9 +322,10 @@ public sealed class ExportPresetForm : UserControl
             {
                 _fields.Add(nameof(ExportPreset.Name), "Name", _name),
                 FormFields.Pair(_fields.Add(nameof(ExportPreset.Format), "Format", _format), _qualityField),
-                FormFields.Pair(_fields.Add("Size", "Größe", _size), _edgeField),
-                _fields.Add(nameof(ExportPreset.FileNamePattern), "Dateiname", _pattern, "Platzhalter: {name} Name des Originals, {album} Album, {date} Aufnahmetag, {n} laufende Nummer."),
-                _fields.Add(nameof(ExportPreset.Watermark), "Wasserzeichen", _watermark, "Ein Text unten rechts im Bild. Leer: keines."),
+                FormFields.Pair(_fields.Add("Size", T("Größe", "Size"), _size), _edgeField),
+                _fields.Add(nameof(ExportPreset.FileNamePattern), T("Dateiname", "File name"), _pattern,
+                    T("Platzhalter: {name} Name des Originals, {album} Album, {date} Aufnahmetag, {n} laufende Nummer.", "Placeholders: {name} name of the original, {album} album, {date} day taken, {n} running number.")),
+                _fields.Add(nameof(ExportPreset.Watermark), T("Wasserzeichen", "Watermark"), _watermark, T("Ein Text unten rechts im Bild. Leer: keines.", "A text at the bottom right of the picture. Empty: none.")),
             },
         };
         _frame.Body = PageFrame.FormBody(form, 680);
@@ -341,7 +346,7 @@ public sealed class ExportPresetForm : UserControl
         _frame.Message.Hide();
         var preset = id is { } known ? PresetService.FindExport(known) : null;
         var value = preset ?? new ExportPreset { Name = "", LongEdge = 2048, FileNamePattern = "{album} {n}" };
-        _frame.TitleText.Text = preset is null ? "Neue Exportvorgabe" : $"Vorgabe „{preset.Name}“";
+        _frame.TitleText.Text = preset is null ? T("Neue Exportvorgabe", "New export preset") : F("Vorgabe „{0}“", "Preset “{0}”", preset.Name);
         _name.Text = value.Name;
         _format.SelectedIndex = (int)value.Format;
         _quality.Value = value.Quality;

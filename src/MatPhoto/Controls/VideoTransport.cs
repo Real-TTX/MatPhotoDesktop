@@ -33,18 +33,18 @@ public sealed class VideoTransport : Border
     public VideoTransport()
     {
         Padding = new Thickness(10, 4);
-        PlayButton = Button(new MatIcon { Icon = "play", Size = 18, IsFilled = true }, "Abspielen (Leertaste)");
-        FrameBack = Button(Ui.VideoIcon("video-frame-back"), "Einzelbild zurück (,)");
-        FrameForward = Button(Ui.VideoIcon("video-frame-forward"), "Einzelbild vor (.)");
+        PlayButton = Button(new MatIcon { Icon = "play", Size = 18, IsFilled = true }, T("Abspielen (Leertaste)", "Play (Space)"));
+        FrameBack = Button(Ui.VideoIcon("video-frame-back"), T("Einzelbild zurück (,)", "Previous frame (,)"));
+        FrameForward = Button(Ui.VideoIcon("video-frame-forward"), T("Einzelbild vor (.)", "Next frame (.)"));
         Loop = new ToggleButton { Content = Ui.VideoIcon("video-loop"), Padding = new Thickness(8, 6), MinHeight = 34 }.Themed("MatRibbon.Toggle");
-        ToolTip.SetTip(Loop, "Schleife");
-        AutomationProperties.SetName(Loop, "Schleife");
+        ToolTip.SetTip(Loop, T("Schleife", "Loop"));
+        AutomationProperties.SetName(Loop, T("Schleife", "Loop"));
         Mute = new ToggleButton { Content = Ui.VideoIcon("video-sound"), Padding = new Thickness(8, 6), MinHeight = 34 }.Themed("MatRibbon.Toggle");
-        FullScreen = Button(Ui.VideoIcon("video-fullscreen"), "Vollbild (F11)");
-        AutomationProperties.SetName(_timeline, "Zeitleiste");
-        AutomationProperties.SetName(_volume, "Lautstärke");
-        AutomationProperties.SetName(_time, "Zeit");
-        ToolTip.SetTip(_volume, "Lautstärke");
+        FullScreen = Button(Ui.VideoIcon("video-fullscreen"), T("Vollbild (F11)", "Full screen (F11)"));
+        AutomationProperties.SetName(_timeline, T("Zeitleiste", "Timeline"));
+        AutomationProperties.SetName(_volume, T("Lautstärke", "Volume"));
+        AutomationProperties.SetName(_time, T("Zeit", "Time"));
+        ToolTip.SetTip(_volume, T("Lautstärke", "Volume"));
 
         PlayButton.Click += (_, _) => PlayRequested?.Invoke(this, EventArgs.Empty);
         FrameBack.Click += (_, _) => StepRequested?.Invoke(this, -1);
@@ -155,7 +155,7 @@ public sealed class VideoTransport : Border
         var length = _range.End - _range.Start;
         var shown = Math.Clamp(positionMs - _range.Start, 0, length);
         _time.Text = $"{Formats.VideoTime(shown)} / {Formats.VideoTime(length, isLength: true)}";
-        AutomationProperties.SetItemStatus(_timeline, $"{Formats.VideoTime(shown)} von {Formats.VideoTime(length, isLength: true)}");
+        AutomationProperties.SetItemStatus(_timeline, F("{0} von {1}", "{0} of {1}", Formats.VideoTime(shown), Formats.VideoTime(length, isLength: true)));
         if (_isDragging)
         {
             return;
@@ -169,9 +169,9 @@ public sealed class VideoTransport : Border
     public void ShowPlaying(bool playing)
     {
         PlayButton.Content = new MatIcon { Icon = playing ? "pause" : "play", Size = 18, IsFilled = true };
-        var text = playing ? "Pause (Leertaste)" : "Abspielen (Leertaste)";
+        var text = playing ? T("Pause (Leertaste)", "Pause (Space)") : T("Abspielen (Leertaste)", "Play (Space)");
         ToolTip.SetTip(PlayButton, text);
-        AutomationProperties.SetName(PlayButton, playing ? "Pause" : "Abspielen");
+        AutomationProperties.SetName(PlayButton, playing ? T("Pause", "Pause") : T("Abspielen", "Play"));
     }
 
     public void ShowLoop(bool loop)
@@ -237,9 +237,9 @@ public sealed class VideoTransport : Border
     {
         var muted = Mute.IsChecked == true;
         Mute.Content = Ui.VideoIcon(muted ? "video-mute" : "video-sound");
-        var text = muted ? "Ton an (M)" : "Ton aus (M)";
+        var text = muted ? T("Ton an (M)", "Sound on (M)") : T("Ton aus (M)", "Sound off (M)");
         ToolTip.SetTip(Mute, text);
-        AutomationProperties.SetName(Mute, muted ? "Ton an" : "Ton aus");
+        AutomationProperties.SetName(Mute, muted ? T("Ton an", "Sound on") : T("Ton aus", "Sound off"));
     }
 
     private int TimeOf(double fraction) => _range.Start + (int)Math.Round(Math.Clamp(fraction, 0, 1) * (_range.End - _range.Start));

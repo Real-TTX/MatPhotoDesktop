@@ -47,8 +47,8 @@ public sealed class PhotoSidebar : Border
     private readonly StackPanel _collections = new() { Spacing = 1 };
     private readonly StackPanel _bottom = new() { Spacing = 2 };
     private readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Button _addAlbum = AddButton("Neues Album");
-    private readonly Button _addCollection = AddButton("Neue Sammlung");
+    private readonly Button _addAlbum = AddButton(T("Neues Album", "New album"));
+    private readonly Button _addCollection = AddButton(T("Neue Sammlung", "New collection"));
     private readonly TextBlock _versionText = new() { TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly Button _version = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _updateText = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -80,24 +80,24 @@ public sealed class PhotoSidebar : Border
         this.Use(BackgroundProperty, "Mat.NavBg");
         this.Use(BorderBrushProperty, "Mat.Border");
         var command = Ui.CommandKey.Name;
-        _main.Children.Add(Item(AllKey, "image", "Alle Fotos", $"{command}+1"));
-        _main.Children.Add(Item(FavoritesKey, "heart", "Favoriten", $"{command}+2"));
-        _main.Children.Add(Item(EditedKey, "sliders", "Bearbeitet"));
-        _main.Children.Add(Item(ExploreKey, "compass", "Entdecken"));
-        _main.Children.Add(Item(PeopleKey, "users", "Personen"));
-        _main.Children.Add(Item(TrashKey, "trash", "Papierkorb"));
-        _main.Children.Add(Item(RejectedKey, "x-circle", "Abgelehnt"));
-        var albumsItem = Item(AlbumsKey, "folder", "Alben", $"{command}+3");
+        _main.Children.Add(Item(AllKey, "image", T("Alle Fotos", "All photos"), $"{command}+1"));
+        _main.Children.Add(Item(FavoritesKey, "heart", T("Favoriten", "Favorites"), $"{command}+2"));
+        _main.Children.Add(Item(EditedKey, "sliders", T("Bearbeitet", "Edited")));
+        _main.Children.Add(Item(ExploreKey, "compass", T("Entdecken", "Explore")));
+        _main.Children.Add(Item(PeopleKey, "users", T("Personen", "People")));
+        _main.Children.Add(Item(TrashKey, "trash", T("Papierkorb", "Trash")));
+        _main.Children.Add(Item(RejectedKey, "x-circle", T("Abgelehnt", "Rejected")));
+        var albumsItem = Item(AlbumsKey, "folder", T("Alben", "Albums"), $"{command}+3");
         AcceptDrop(albumsItem, null, "");
         _albumsHeader = Header(albumsItem, _addAlbum);
-        _collectionsHeader = Header(Item(CollectionsKey, "layers", "Sammlungen", $"{command}+4"), _addCollection);
+        _collectionsHeader = Header(Item(CollectionsKey, "layers", T("Sammlungen", "Collections"), $"{command}+4"), _addCollection);
         _addAlbum.Click += (_, _) => AddAlbumRequested?.Invoke(this, EventArgs.Empty);
         _addCollection.Click += (_, _) => AddCollectionRequested?.Invoke(this, EventArgs.Empty);
-        _bottom.Children.Add(Item(ImportKey, "download", "Importieren", $"{command}+I"));
-        _bottom.Children.Add(Item(LibrariesKey, "database", "Bibliotheken"));
-        _bottom.Children.Add(Item(PresetsKey, "template", "Vorgaben"));
+        _bottom.Children.Add(Item(ImportKey, "download", T("Importieren", "Import"), $"{command}+I"));
+        _bottom.Children.Add(Item(LibrariesKey, "database", T("Bibliotheken", "Libraries")));
+        _bottom.Children.Add(Item(PresetsKey, "template", T("Vorgaben", "Presets")));
         _bottom.Children.Add(Line());
-        _bottom.Children.Add(Item(SettingsKey, "settings", "Einstellungen", $"{command}+,"));
+        _bottom.Children.Add(Item(SettingsKey, "settings", T("Einstellungen", "Settings"), $"{command}+,"));
 
         var scrolled = new StackPanel
         {
@@ -122,7 +122,7 @@ public sealed class PhotoSidebar : Border
         dock.Children.Add(Ui.Docked(foot, Dock.Bottom));
         dock.Children.Add(new MenuPanel { Children = { scroll, new StackPanel { Children = { Line(), _bottom } } } });
         Child = dock;
-        AutomationProperties.SetName(this, "Menü");
+        AutomationProperties.SetName(this, T("Menü", "Menu"));
         Refresh();
     }
 
@@ -177,7 +177,7 @@ public sealed class PhotoSidebar : Border
         set
         {
             _update.IsVisible = value is not null;
-            _updateText.Text = value is null ? "" : $"Update auf {value}";
+            _updateText.Text = value is null ? "" : F("Update auf {0}", "Update to {0}", value);
             Refresh();
         }
     }
@@ -350,7 +350,7 @@ public sealed class PhotoSidebar : Border
             var item = Item(AlbumPrefix + node.Path, icon, node.Name, isSmall: true);
             item.Margin = new Thickness(14 + depth * 14, 0, 0, 0);
             var count = node.Album?.PhotoCount ?? 0;
-            ToolTip.SetTip(item, count > 0 ? $"{node.Name} · {Formats.Count(count)} {(count == 1 ? "Foto" : "Fotos")}" : node.Name);
+            ToolTip.SetTip(item, count > 0 ? $"{node.Name} · {Formats.Count(count)} {(count == 1 ? T("Foto", "photo") : T("Fotos", "photos"))}" : node.Name);
             if (hasChildren)
             {
                 var path = node.Path;
@@ -501,8 +501,8 @@ public sealed class PhotoSidebar : Border
         ToolTip.SetTip(_version, MatVersion.Format(Version, Channel));
         _update.IsVisible = _updateText.Text is { Length: > 0 };
         _fold.Content = new MatIcon { Icon = "sidebar", Size = 18 };
-        ToolTip.SetTip(_fold, _isFolded ? $"Menü öffnen ({FoldShortcut})" : $"Menü einklappen ({FoldShortcut})");
-        AutomationProperties.SetName(_fold, _isFolded ? "Menü öffnen" : "Menü einklappen");
+        ToolTip.SetTip(_fold, _isFolded ? F("Menü öffnen ({0})", "Open menu ({0})", FoldShortcut) : F("Menü einklappen ({0})", "Collapse menu ({0})", FoldShortcut));
+        AutomationProperties.SetName(_fold, _isFolded ? T("Menü öffnen", "Open menu") : T("Menü einklappen", "Collapse menu"));
         Grid.SetColumn(_fold, _isFolded ? 0 : 1);
         _version.IsVisible = !_isFolded;
     }

@@ -96,27 +96,27 @@ public static partial class AiService
     {
         if (!Enum.IsDefined(settings.Provider) || !Enum.IsDefined(settings.KeywordMode))
         {
-            throw new BusinessException("Diese Auswahl gibt es nicht.");
+            throw new BusinessException(T("Diese Auswahl gibt es nicht.", "This choice doesn’t exist."));
         }
 
         if (!Uri.TryCreate(settings.Endpoint.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
-            throw new BusinessException("Gib die Adresse des KI-Dienstes an, z. B. http://localhost:11434/v1.", nameof(AiSettings.Endpoint));
+            throw new BusinessException(T("Gib die Adresse des KI-Dienstes an, z. B. http://localhost:11434/v1.", "Enter the address of the AI service, e.g. http://localhost:11434/v1."), nameof(AiSettings.Endpoint));
         }
 
         if (settings.VisionModel.Length > 200 || settings.EmbeddingModel.Length > 200)
         {
-            throw new BusinessException("Der Name eines Modells hat höchstens 200 Zeichen.", nameof(AiSettings.VisionModel));
+            throw new BusinessException(T("Der Name eines Modells hat höchstens 200 Zeichen.", "The name of a model has at most 200 characters."), nameof(AiSettings.VisionModel));
         }
 
         if (settings.Language is not ("de" or "en"))
         {
-            throw new BusinessException("Die KI schreibt Deutsch oder Englisch.", nameof(AiSettings.Language));
+            throw new BusinessException(T("Die KI schreibt Deutsch oder Englisch.", "The AI writes German or English."), nameof(AiSettings.Language));
         }
 
         if (settings.IsEnabled && settings.VisionModel.Trim().Length == 0 && settings.EmbeddingModel.Trim().Length == 0)
         {
-            throw new BusinessException("Wähle ein Bildmodell, ein Textmodell oder beide.", nameof(AiSettings.VisionModel));
+            throw new BusinessException(T("Wähle ein Bildmodell, ein Textmodell oder beide.", "Choose an image model, a text model or both."), nameof(AiSettings.VisionModel));
         }
     }
 
@@ -165,7 +165,7 @@ public static partial class AiService
         var settings = Settings;
         if (!settings.IsEnabled || settings.VisionModel.Length == 0)
         {
-            throw new BusinessException("Schalte die KI ein und wähle ein Bildmodell (Einstellungen › KI).");
+            throw new BusinessException(T("Schalte die KI ein und wähle ein Bildmodell (Einstellungen › KI).", "Turn on the AI and choose an image model (Settings › AI)."));
         }
 
         var session = LibraryService.RequireSession();
@@ -206,7 +206,7 @@ public static partial class AiService
                 // another library was opened while the model answered: the answer belongs to a photo of the library before (bound: never written elsewhere)
                 break;
             }
-            catch (BusinessException ex) when (errors.Count == 0 && described == 0 && ex.Message.StartsWith("Der KI-Dienst", StringComparison.Ordinal))
+            catch (BusinessException ex) when (errors.Count == 0 && described == 0 && ex.Message.StartsWith(T("Der KI-Dienst", "The AI service"), StringComparison.Ordinal))
             {
                 // the service itself does not answer: the next photos would only fail the same way
                 throw;
@@ -376,18 +376,18 @@ public static partial class AiService
         var settings = Settings;
         if (!settings.IsEnabled || settings.VisionModel.Length == 0)
         {
-            throw new BusinessException("Schalte die KI ein und wähle ein Bildmodell (Einstellungen › KI).");
+            throw new BusinessException(T("Schalte die KI ein und wähle ein Bildmodell (Einstellungen › KI).", "Turn on the AI and choose an image model (Settings › AI)."));
         }
 
         wish = wish.Trim();
         if (wish.Length == 0)
         {
-            throw new BusinessException("Schreib, was sich ändern soll – zum Beispiel „wärmer und etwas dramatischer“.", "Wish");
+            throw new BusinessException(T("Schreib, was sich ändern soll – zum Beispiel „wärmer und etwas dramatischer“.", "Write what should change – for example “warmer and a bit more dramatic”."), "Wish");
         }
 
         if (wish.Length > 500)
         {
-            throw new BusinessException("Der Wunsch ist zu lang (höchstens 500 Zeichen).", "Wish");
+            throw new BusinessException(T("Der Wunsch ist zu lang (höchstens 500 Zeichen).", "The wish is too long (at most 500 characters)."), "Wish");
         }
 
         current = DevelopService.Validate(current);
@@ -425,8 +425,8 @@ public static partial class AiService
     /// </summary>
     internal static AiAdjustment ParseAdjustment(string answer, DevelopSettings current)
     {
-        using var document = ReadJson(answer, "Die KI hat keine Werte geschickt – versuch es mit anderen Worten.",
-            "Die KI hat keine lesbaren Werte geschickt – versuch es noch einmal.");
+        using var document = ReadJson(answer, T("Die KI hat keine Werte geschickt – versuch es mit anderen Worten.", "The AI sent no values – try other words."),
+            T("Die KI hat keine lesbaren Werte geschickt – versuch es noch einmal.", "The AI sent no readable values – try again."));
         var root = document.RootElement;
         var changes = root.TryGetProperty("changes", out var named) && named.ValueKind == JsonValueKind.Object ? named : root;
         var settings = current;
@@ -459,14 +459,14 @@ public static partial class AiService
             {
                 values[control.Name] = after;
                 described.Add(control.Name == GrayscaleControl
-                    ? $"{control.Label} {(after >= 0.5 ? "an" : "aus")}"
-                    : $"{control.Label} {Show(control.Name, control.Min, control.Max, before)} → {Show(control.Name, control.Min, control.Max, after)}");
+                    ? $"{Shown(control.Name, control.Label)} {(after >= 0.5 ? T("an", "on") : T("aus", "off"))}"
+                    : $"{Shown(control.Name, control.Label)} {Show(control.Name, control.Min, control.Max, before)} → {Show(control.Name, control.Min, control.Max, after)}");
             }
         }
 
         var note = root.TryGetProperty("note", out var text) && text.ValueKind == JsonValueKind.String ? Clean(text.GetString()) : "";
         return described.Count == 0
-            ? throw new BusinessException(note.Length > 0 ? $"Die KI hat nichts geändert: {note}" : "Die KI hat nichts geändert – versuch es mit anderen Worten.")
+            ? throw new BusinessException(note.Length > 0 ? F("Die KI hat nichts geändert: {0}", "The AI changed nothing: {0}", note) : T("Die KI hat nichts geändert – versuch es mit anderen Worten.", "The AI changed nothing – try other words."))
             : new AiAdjustment(settings, described, Cut(note, 300), values);
     }
 
@@ -516,6 +516,19 @@ public static partial class AiService
         return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : null;
     }
 
+    /// <summary>The names of <see cref="Controls"/> as the develop panel shows them in English (the German ones are the labels the model sees).</summary>
+    private static readonly Dictionary<string, string> EnglishLabels = new(StringComparer.Ordinal)
+    {
+        ["Exposure"] = "Exposure", ["Contrast"] = "Contrast", ["Highlights"] = "Highlights", ["Shadows"] = "Shadows", ["Whites"] = "Whites", ["Blacks"] = "Blacks",
+        ["Temperature"] = "Temperature", ["Tint"] = "Tint", ["Vibrance"] = "Vibrance", ["Saturation"] = "Saturation", [GrayscaleControl] = "Black & white",
+        ["Enhance"] = "Enhance", ["Texture"] = "Texture", ["Clarity"] = "Clarity", ["Dehaze"] = "Dehaze", ["Sky"] = "Sky", ["GoldenHour"] = "Golden hour",
+        ["Foliage"] = "Foliage", ["Glow"] = "Glow", ["ShadowHue"] = "Shadow hue", ["ShadowSaturation"] = "Shadow color", ["HighlightHue"] = "Highlight hue",
+        ["HighlightSaturation"] = "Highlight color", ["Vignette"] = "Vignette", ["Grain"] = "Grain", ["Sharpness"] = "Sharpening", ["NoiseReduction"] = "Noise reduction",
+    };
+
+    /// <summary>The name of a slider a person reads: the German label, or its English name.</summary>
+    private static string Shown(string name, string label) => IsGerman ? label : EnglishLabels.GetValueOrDefault(name, label);
+
     /// <summary>A value as the develop panel shows it: exposure with two decimals and a sign, hues in degrees, a sign on the sliders that go below zero.</summary>
     private static string Show(string name, double min, double max, double value)
     {
@@ -555,7 +568,7 @@ public static partial class AiService
     [GeneratedRegex(@"""(?:[^""\\]|\\.)*""|//[^\n]*|/\*[\s\S]*?\*/|\+(?=[0-9.])")]
     private static partial Regex PlusSignPattern();
 
-    private static readonly CultureInfo Culture = CultureInfo.GetCultureInfo("de-DE");
+    private static CultureInfo Culture => IsGerman ? CultureInfo.GetCultureInfo("de-DE") : CultureInfo.CurrentCulture;
 
     private static string Number(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
 
@@ -582,8 +595,8 @@ public static partial class AiService
     /// <summary>Reads the model's answer: the JSON in it (also inside a code block or with words around it, also a little off as <see cref="ReadJson"/> takes it).</summary>
     internal static AiDescription Parse(string answer)
     {
-        using var document = ReadJson(answer, "Die Antwort der KI enthält keine Beschreibung (kein JSON) – sieht das Modell Bilder?",
-            "Die Antwort der KI ist kein lesbares JSON – versuch es noch einmal.");
+        using var document = ReadJson(answer, T("Die Antwort der KI enthält keine Beschreibung (kein JSON) – sieht das Modell Bilder?", "The AI’s answer holds no description (no JSON) – does the model see pictures?"),
+            T("Die Antwort der KI ist kein lesbares JSON – versuch es noch einmal.", "The AI’s answer is no readable JSON – try again."));
         var root = document.RootElement;
         string Text(string name) => root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? Clean(value.GetString()) : "";
         var keywords = new List<string>();
@@ -604,7 +617,7 @@ public static partial class AiService
 
         var description = new AiDescription(Cut(Text("title"), 250), Cut(Text("description"), 4000), keywords);
         return description.Title.Length == 0 && description.Description.Length == 0 && keywords.Count == 0
-            ? throw new BusinessException("Die Antwort der KI war leer.")
+            ? throw new BusinessException(T("Die Antwort der KI war leer.", "The AI’s answer was empty."))
             : description;
     }
 
@@ -640,7 +653,7 @@ public static partial class AiService
         var settings = Settings;
         if (!settings.IsEnabled || settings.EmbeddingModel.Length == 0)
         {
-            throw new BusinessException("Für die Suche nach Bedeutung braucht die KI ein Textmodell (Einstellungen › KI).");
+            throw new BusinessException(T("Für die Suche nach Bedeutung braucht die KI ein Textmodell (Einstellungen › KI).", "The search by meaning needs a text model (Settings › AI)."));
         }
 
         if (query.Filter.Search.Trim().Length == 0)
@@ -783,10 +796,10 @@ public static partial class AiService
     {
         // the photo as developed (a turned or cropped photo is described as it is shown)
         var preview = await ThumbnailService.GetPreviewAsync(photo, cancellationToken)
-            ?? throw new BusinessException("Das Foto kann nicht gelesen werden.");
+            ?? throw new BusinessException(T("Das Foto kann nicht gelesen werden.", "The photo can’t be read."));
         return await Task.Run(() =>
         {
-            var decoded = ImageDecoder.DecodeBytes(preview) ?? throw new ImageDecodeException("Das Foto kann nicht gelesen werden.");
+            var decoded = ImageDecoder.DecodeBytes(preview) ?? throw new ImageDecodeException(T("Das Foto kann nicht gelesen werden.", "The photo can’t be read."));
             using var fitted = ImageDecoder.Fit(decoded, PictureEdge);
             return ImageEncoder.Jpeg(fitted, 82);
         }, cancellationToken);

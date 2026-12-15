@@ -339,8 +339,8 @@ internal sealed class MatPhotoClient : IDisposable
                 else if (DateTime.UtcNow - last.At > PreparationPatience)
                 {
                     throw new StorageException(StorageErrorKind.Unknown, response.StatusCode == HttpStatusCode.ServiceUnavailable
-                        ? "MatPhoto kommt gerade nicht an das Video – später noch einmal versuchen."
-                        : "MatPhoto wird mit dem Video nicht fertig – später noch einmal versuchen.");
+                        ? T("MatPhoto kommt gerade nicht an das Video – später noch einmal versuchen.", "MatPhoto can’t get to the video right now – try again later.")
+                        : T("MatPhoto wird mit dem Video nicht fertig – später noch einmal versuchen.", "MatPhoto can’t finish the video – try again later."));
                 }
 
                 progress?.Report(new WorkProgress(percent, 100, kind));
@@ -352,7 +352,7 @@ internal sealed class MatPhotoClient : IDisposable
 
             if (response.StatusCode == HttpStatusCode.UnprocessableEntity)
             {
-                var message = "MatPhoto kann dieses Video nicht umwandeln.";
+                var message = T("MatPhoto kann dieses Video nicht umwandeln.", "MatPhoto can’t convert this video.");
                 try
                 {
                     var error = await response.Content.ReadFromJsonAsync<JsonElement>(Json, cancellationToken);
@@ -393,11 +393,11 @@ internal sealed class MatPhotoClient : IDisposable
                         }
                         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
                         {
-                            throw new StorageException(StorageErrorKind.Unreachable, "MatPhoto sendet nicht weiter.");
+                            throw new StorageException(StorageErrorKind.Unreachable, T("MatPhoto sendet nicht weiter.", "MatPhoto stopped sending."));
                         }
                         catch (Exception ex) when (ex is HttpRequestException or IOException)
                         {
-                            throw new StorageException(StorageErrorKind.Unreachable, $"MatPhoto hat die Verbindung verloren ({ex.Message}).", ex);
+                            throw new StorageException(StorageErrorKind.Unreachable, F("MatPhoto hat die Verbindung verloren ({0}).", "MatPhoto lost the connection ({0}).", ex.Message), ex);
                         }
 
                         if (read == 0)
@@ -415,7 +415,7 @@ internal sealed class MatPhotoClient : IDisposable
 
                     if (length is { } expected && done != expected)
                     {
-                        throw new StorageException(StorageErrorKind.Unreachable, $"MatPhoto hat das Video nach {done} von {expected} Bytes abgebrochen.");
+                        throw new StorageException(StorageErrorKind.Unreachable, F("MatPhoto hat das Video nach {0} von {1} Bytes abgebrochen.", "MatPhoto stopped the video after {0} of {1} bytes.", done, expected));
                     }
                 }
 
@@ -452,11 +452,11 @@ internal sealed class MatPhotoClient : IDisposable
         }
         catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new StorageException(StorageErrorKind.Unreachable, "MatPhoto antwortet nicht.", ex);
+            throw new StorageException(StorageErrorKind.Unreachable, T("MatPhoto antwortet nicht.", "MatPhoto does not answer."), ex);
         }
         catch (HttpRequestException ex)
         {
-            throw new StorageException(StorageErrorKind.Unreachable, $"MatPhoto ist nicht erreichbar ({ex.Message}).", ex);
+            throw new StorageException(StorageErrorKind.Unreachable, F("MatPhoto ist nicht erreichbar ({0}).", "MatPhoto cannot be reached ({0}).", ex.Message), ex);
         }
     }
 
@@ -590,7 +590,7 @@ internal sealed class MatPhotoClient : IDisposable
                 return default!;
             }
 
-            throw new StorageException(StorageErrorKind.Unknown, "MatPhoto hat unerwartet geantwortet (ist es eine MatPhoto-Version mit der API für Apps?).", ex);
+            throw new StorageException(StorageErrorKind.Unknown, Infrastructure.CoreLanguage.T("MatPhoto hat unerwartet geantwortet (ist es eine MatPhoto-Version mit der API für Apps?).", "MatPhoto answered unexpectedly (is it a MatPhoto version with the API for apps?)."), ex);
         }
     }
 
@@ -603,11 +603,11 @@ internal sealed class MatPhotoClient : IDisposable
         }
         catch (HttpRequestException ex)
         {
-            throw new StorageException(StorageErrorKind.Unreachable, $"MatPhoto ist nicht erreichbar ({ex.Message}).", ex);
+            throw new StorageException(StorageErrorKind.Unreachable, F("MatPhoto ist nicht erreichbar ({0}).", "MatPhoto cannot be reached ({0}).", ex.Message), ex);
         }
         catch (TaskCanceledException ex) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new StorageException(StorageErrorKind.Unreachable, "MatPhoto antwortet nicht.", ex);
+            throw new StorageException(StorageErrorKind.Unreachable, T("MatPhoto antwortet nicht.", "MatPhoto does not answer."), ex);
         }
     }
 
@@ -640,14 +640,14 @@ internal sealed class MatPhotoClient : IDisposable
         detail = detail.Length > 200 || detail.TrimStart().StartsWith('<') ? "" : detail;
         throw response.StatusCode switch
         {
-            HttpStatusCode.Unauthorized => new StorageException(StorageErrorKind.Authentication, "Die Anmeldung bei MatPhoto ist abgelaufen. Bitte neu anmelden."),
-            HttpStatusCode.Forbidden => new StorageException(StorageErrorKind.AccessDenied, "MatPhoto erlaubt das nicht" + (detail.Length > 0 ? $": {detail}" : ".")),
+            HttpStatusCode.Unauthorized => new StorageException(StorageErrorKind.Authentication, T("Die Anmeldung bei MatPhoto ist abgelaufen. Bitte neu anmelden.", "The sign-in to MatPhoto has expired. Please sign in again.")),
+            HttpStatusCode.Forbidden => new StorageException(StorageErrorKind.AccessDenied, T("MatPhoto erlaubt das nicht", "MatPhoto does not allow that") + (detail.Length > 0 ? $": {detail}" : ".")),
             HttpStatusCode.NotFound => new StorageException(StorageErrorKind.Unreachable,
-                "MatPhoto kennt das nicht (oder hat noch keine API für Apps – MatPhoto aktualisieren).") { IsNotFound = true, IsAnswered = answered },
+                T("MatPhoto kennt das nicht (oder hat noch keine API für Apps – MatPhoto aktualisieren).", "MatPhoto does not know that (or has no API for apps yet – update MatPhoto).")) { IsNotFound = true, IsAnswered = answered },
             HttpStatusCode.BadRequest when detail.Length > 0 => new BusinessException(detail, field),
-            HttpStatusCode.RequestEntityTooLarge => new BusinessException("Die Datei ist größer, als MatPhoto annimmt (Einstellung von MatPhoto)."),
-            HttpStatusCode.Conflict => new BusinessException(detail.Length > 0 ? detail : "Das wurde inzwischen in MatPhoto geändert."),
-            _ => new StorageException(StorageErrorKind.Unknown, $"MatPhoto meldet einen Fehler ({(int)response.StatusCode})" + (detail.Length > 0 ? $": {detail}" : ".")),
+            HttpStatusCode.RequestEntityTooLarge => new BusinessException(T("Die Datei ist größer, als MatPhoto annimmt (Einstellung von MatPhoto).", "The file is larger than MatPhoto accepts (a setting of MatPhoto).")),
+            HttpStatusCode.Conflict => new BusinessException(detail.Length > 0 ? detail : T("Das wurde inzwischen in MatPhoto geändert.", "That was changed in MatPhoto meanwhile.")),
+            _ => new StorageException(StorageErrorKind.Unknown, F("MatPhoto meldet einen Fehler ({0})", "MatPhoto reports an error ({0})", (int)response.StatusCode) + (detail.Length > 0 ? $": {detail}" : ".")),
         };
     }
 

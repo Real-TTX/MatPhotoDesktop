@@ -12,17 +12,17 @@ namespace MatPhoto.Pages;
 /// </summary>
 public sealed class TrashPage : UserControl
 {
-    private readonly PageFrame _frame = new("Papierkorb", "Gelöschte Fotos bleiben hier, bis du den Papierkorb leerst – auf jedem Computer der Bibliothek derselbe.");
+    private readonly PageFrame _frame = new(T("Papierkorb", "Trash"), T("Gelöschte Fotos bleiben hier, bis du den Papierkorb leerst – auf jedem Computer der Bibliothek derselbe.", "Deleted photos stay here until you empty the trash – the same on every computer of the library."));
     private readonly EntryList<TrashEntry> _list;
-    private readonly Button _restore = Ui.Button("restore", "Wiederherstellen", "MatButton.Primary");
-    private readonly Button _empty = Ui.Button("trash", "Papierkorb leeren", "MatButton.Danger");
+    private readonly Button _restore = Ui.Button("restore", T("Wiederherstellen", "Restore"), "MatButton.Primary");
+    private readonly Button _empty = Ui.Button("trash", T("Papierkorb leeren", "Empty trash"), "MatButton.Danger");
     private IReadOnlyList<TrashEntry> _entries = [];
 
     public TrashPage()
     {
-        _list = new EntryList<TrashEntry>("Im Papierkorb suchen", "Papierkorb", () => _entries,
+        _list = new EntryList<TrashEntry>(T("Im Papierkorb suchen", "Search the trash"), T("Papierkorb", "Trash"), () => _entries,
             (entry, search) => EntryList<TrashEntry>.Has(entry.OriginalPath, search), entry => entry.Id, pageSize: 100);
-        var sort = _list.Toolbar.AddChoice("Sortierung", ["Zuletzt gelöscht", "Name", "Größe"], 170);
+        var sort = _list.Toolbar.AddChoice(T("Sortierung", "Sort"), [T("Zuletzt gelöscht", "Last deleted"), T("Name", "Name"), T("Größe", "Size")], 170);
         _list.Arrange = entries => sort.SelectedIndex switch
         {
             1 => entries.OrderBy(entry => entry.FileName, StringComparer.CurrentCultureIgnoreCase),
@@ -31,24 +31,24 @@ public sealed class TrashPage : UserControl
         };
         _list.Table.List.SelectionMode = SelectionMode.Multiple;
         _list.Table
-            .AddColumn("Datei", "2*", entry => DataTable<TrashEntry>.TextCell(entry.FileName, isStrong: true))
-            .AddColumn("Ursprünglicher Ort", "3*", entry => DataTable<TrashEntry>.TextCell(entry.OriginalPath, "Mat.TextMuted"))
-            .AddColumn("Größe", "110", entry => DataTable<TrashEntry>.TextCell(Formats.Bytes(entry.Size)), alignRight: true)
-            .AddColumn("Gelöscht", "170", entry => DataTable<TrashEntry>.TextCell(Formats.When(entry.DeletedDate), "Mat.TextMuted"));
-        _list.Table.EmptyText = "Der Papierkorb ist leer.";
+            .AddColumn(T("Datei", "File"), "2*", entry => DataTable<TrashEntry>.TextCell(entry.FileName, isStrong: true))
+            .AddColumn(T("Ursprünglicher Ort", "Original location"), "3*", entry => DataTable<TrashEntry>.TextCell(entry.OriginalPath, "Mat.TextMuted"))
+            .AddColumn(T("Größe", "Size"), "110", entry => DataTable<TrashEntry>.TextCell(Formats.Bytes(entry.Size)), alignRight: true)
+            .AddColumn(T("Gelöscht", "Deleted"), "170", entry => DataTable<TrashEntry>.TextCell(Formats.When(entry.DeletedDate), "Mat.TextMuted"));
+        _list.Table.EmptyText = T("Der Papierkorb ist leer.", "The trash is empty.");
         _list.Table.SelectionChanged += (_, _) => UpdateActions();
         _restore.Click += async (_, _) =>
         {
             var chosen = _list.Table.List.SelectedItems?.OfType<TrashEntry>().ToList() ?? [];
-            await RunAsync(() => TrashService.RestoreAsync(chosen), chosen.Count == 1 ? "1 Foto ist zurück an seinem Ort." : $"{chosen.Count} Fotos sind zurück an ihrem Ort.");
+            await RunAsync(() => TrashService.RestoreAsync(chosen), chosen.Count == 1 ? T("1 Foto ist zurück an seinem Ort.", "1 photo is back in its place.") : F("{0} Fotos sind zurück an ihrem Ort.", "{0} photos are back in their place.", chosen.Count));
         };
         _empty.Click += async (_, _) =>
         {
-            if (await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Papierkorb leeren?",
-                    $"{Formats.Count(_entries.Count)} Dateien ({Formats.Bytes(_entries.Sum(entry => entry.Size))}) werden endgültig gelöscht – für alle Computer der Bibliothek. Das lässt sich nicht rückgängig machen.",
-                    "Endgültig löschen", isDestructive: true))
+            if (await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Papierkorb leeren?", "Empty the trash?"),
+                    F("{0} Dateien ({1}) werden endgültig gelöscht – für alle Computer der Bibliothek. Das lässt sich nicht rückgängig machen.", "{0} files ({1}) will be deleted for good – for every computer of the library. This can’t be undone.", Formats.Count(_entries.Count), Formats.Bytes(_entries.Sum(entry => entry.Size))),
+                    T("Endgültig löschen", "Delete for good"), isDestructive: true))
             {
-                await RunAsync(() => TrashService.EmptyAsync(), "Der Papierkorb ist leer.");
+                await RunAsync(() => TrashService.EmptyAsync(), T("Der Papierkorb ist leer.", "The trash is empty."));
             }
         };
         ActionBar.SetSeparated(_empty, true);

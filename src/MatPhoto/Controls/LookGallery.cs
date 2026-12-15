@@ -22,7 +22,7 @@ internal sealed record LookChoice(string Key, string Name, string Group, string 
 /// </summary>
 internal sealed class LookGallery : DockPanel
 {
-    public const string OwnGroup = "Eigene Vorgaben";
+    public static string OwnGroup => T("Eigene Vorgaben", "My presets");
     private const int PreviewEdge = 240;
 
     private readonly StackPanel _sections = new() { Spacing = 6 };
@@ -43,12 +43,12 @@ internal sealed class LookGallery : DockPanel
         _status.Themed("MatText.Muted");
         _strengthValue.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _strengthCard.Use(Border.BackgroundProperty, "Mat.Surface2");
-        AutomationProperties.SetName(_strength, "Stärke des Looks");
+        AutomationProperties.SetName(_strength, T("Stärke des Looks", "Strength of the look"));
         _strength.ValueChanged += (_, _) =>
         {
             if (!_isShowingStrength)
             {
-                _strengthValue.Text = $"{_strength.Value:0} %";
+                _strengthValue.Text = F("{0:0} %", "{0:0}%", _strength.Value);
                 StrengthChanged?.Invoke(this, _strength.Value / 100);
             }
         };
@@ -116,14 +116,14 @@ internal sealed class LookGallery : DockPanel
 
         _isShowingStrength = true;
         _strength.IsEnabled = _canApply && choice is not null;
-        _strengthTitle.Text = choice?.Name ?? "Stärke: erst einen Look wählen";
+        _strengthTitle.Text = choice?.Name ?? T("Stärke: erst einen Look wählen", "Strength: choose a look first");
         _strengthTitle.Use(TextBlock.ForegroundProperty, choice is null ? "Mat.TextMuted" : "Mat.Text");
         if (choice is not null)
         {
             _strength.Value = Math.Round(strength * 100);
         }
 
-        _strengthValue.Text = choice is null ? "" : $"{_strength.Value:0} %";
+        _strengthValue.Text = choice is null ? "" : F("{0:0} %", "{0:0}%", _strength.Value);
         _isShowingStrength = false;
     }
 
@@ -135,7 +135,7 @@ internal sealed class LookGallery : DockPanel
         choices.AddRange(LookService.All.Select(look => new LookChoice("look:" + look.Key, look.Name, look.Group, look.Description, look.Settings)));
         choices.AddRange(PresetService.ListDevelop().Select(preset =>
             new LookChoice("preset:" + preset.Id.ToString("N"), preset.Name, OwnGroup, preset.Group, preset.Settings.ToneOnly())));
-        _status.Text = "Die Looks werden auf dieses Foto gerechnet …";
+        _status.Text = T("Die Looks werden auf dieses Foto gerechnet …", "Rendering the looks on this photo …");
         _status.IsVisible = true;
         LookPreviews previews;
         try
@@ -148,7 +148,7 @@ internal sealed class LookGallery : DockPanel
             Log.Warning($"Looks of {photo.Path}: {exception.Message}");
             if (version == _version)
             {
-                _status.Text = $"Die Vorschauen konnten nicht gerechnet werden: {exception.Message}";
+                _status.Text = F("Die Vorschauen konnten nicht gerechnet werden: {0}", "The previews could not be rendered: {0}", exception.Message);
             }
 
             return;

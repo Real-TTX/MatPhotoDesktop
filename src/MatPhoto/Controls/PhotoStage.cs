@@ -27,8 +27,8 @@ internal sealed class PhotoStage : Panel
     private readonly Image _before = new() { Stretch = Stretch.Fill, IsVisible = false };
     private readonly Border _divider = new() { Width = 2, IsVisible = false, IsHitTestVisible = false };
     private readonly Border _grip = new() { Width = 30, Height = 30, CornerRadius = new CornerRadius(15), IsVisible = false, IsHitTestVisible = false };
-    private readonly Border _beforeLabel = Badge("Vorher");
-    private readonly Border _afterLabel = Badge("Nachher");
+    private readonly Border _beforeLabel = Badge(T("Vorher", "Before"));
+    private readonly Border _afterLabel = Badge(T("Nachher", "After"));
     private TopLevel? _topLevel;
     private Size _requestedSize;
     private double? _zoom;

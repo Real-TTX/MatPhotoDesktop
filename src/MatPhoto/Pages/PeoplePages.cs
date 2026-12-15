@@ -51,16 +51,17 @@ internal sealed class FacePicture : Border
 /// </summary>
 public sealed class PeoplePage : UserControl
 {
-    private readonly PageFrame _frame = new("Personen", "Die Gesichter auf den Fotos, zu Personen zusammengefasst. Ein Name kommt in die XMP-Dateien der Fotos.");
-    private readonly ListToolbar _toolbar = new("Personen suchen");
+    private readonly PageFrame _frame = new(T("Personen", "People"), T("Die Gesichter auf den Fotos, zu Personen zusammengefasst. Ein Name kommt in die XMP-Dateien der Fotos.",
+        "The faces in the photos, grouped into people. A name goes into the XMP files of the photos."));
+    private readonly ListToolbar _toolbar = new(T("Personen suchen", "Search people"));
     private readonly ComboBox _filter;
     private readonly WrapPanel _cards = new() { Orientation = Orientation.Horizontal };
     private readonly TextBlock _empty = Ui.Text("", "MatText.Muted");
-    private readonly Button _settings = Ui.Button("settings", "Gesichtserkennung einschalten …");
+    private readonly Button _settings = Ui.Button("settings", T("Gesichtserkennung einschalten …", "Turn on face recognition …"));
 
     public PeoplePage()
     {
-        _filter = _toolbar.AddChoice("Personen", ["Alle Personen", "Mit Namen", "Ohne Namen"], 160);
+        _filter = _toolbar.AddChoice(T("Personen", "People"), [T("Alle Personen", "All people"), T("Mit Namen", "With a name"), T("Ohne Namen", "Without a name")], 160);
         _toolbar.Changed += (_, _) => Refresh();
         _empty.TextWrapping = TextWrapping.Wrap;
         _empty.MaxWidth = 640;
@@ -100,22 +101,23 @@ public sealed class PeoplePage : UserControl
         var status = FaceService.Status();
         _settings.IsVisible = !status.IsEnabled && !Core.Business.AccessPolicy.IsAiDisabled;
         _empty.IsVisible = Shown.Count == 0 || !status.IsEnabled;
-        _empty.Text = LibraryService.Current is null ? "Keine Bibliothek geöffnet."
-            : Shown.Count > 0 ? "Die Gesichtserkennung ist aus: hier stehen die Personen, die die XMP-Dateien nennen."
-            : _toolbar.SearchText.Length > 0 || filter != PeopleFilter.All ? "Keine Person passt dazu."
-            : status.IsEnabled ? $"Noch keine Personen – MatPhoto sieht sich die Fotos an ({Formats.Count(status.Looked)} von {Formats.Count(status.Photos)})."
-            : "Noch keine Personen. Schalte die Gesichtserkennung ein: MatPhoto findet die Gesichter auf diesem Computer und fasst sie zu Personen zusammen.";
+        _empty.Text = LibraryService.Current is null ? T("Keine Bibliothek geöffnet.", "No library open.")
+            : Shown.Count > 0 ? T("Die Gesichtserkennung ist aus: hier stehen die Personen, die die XMP-Dateien nennen.", "Face recognition is off: here are the people the XMP files name.")
+            : _toolbar.SearchText.Length > 0 || filter != PeopleFilter.All ? T("Keine Person passt dazu.", "No person matches.")
+            : status.IsEnabled ? F("Noch keine Personen – MatPhoto sieht sich die Fotos an ({0} von {1}).", "No people yet – MatPhoto is looking at the photos ({0} of {1}).", Formats.Count(status.Looked), Formats.Count(status.Photos))
+            : T("Noch keine Personen. Schalte die Gesichtserkennung ein: MatPhoto findet die Gesichter auf diesem Computer und fasst sie zu Personen zusammen.",
+                "No people yet. Turn on face recognition: MatPhoto finds the faces on this computer and groups them into people.");
         _frame.Subtitle = status.IsEnabled && status.Looked < status.Photos
-            ? $"MatPhoto sieht sich die Fotos an: {Formats.Count(status.Looked)} von {Formats.Count(status.Photos)}."
-            : "Die Gesichter auf den Fotos, zu Personen zusammengefasst. Ein Name kommt in die XMP-Dateien der Fotos.";
+            ? F("MatPhoto sieht sich die Fotos an: {0} von {1}.", "MatPhoto is looking at the photos: {0} of {1}.", Formats.Count(status.Looked), Formats.Count(status.Photos))
+            : T("Die Gesichter auf den Fotos, zu Personen zusammengefasst. Ein Name kommt in die XMP-Dateien der Fotos.", "The faces in the photos, grouped into people. A name goes into the XMP files of the photos.");
     }
 
     private Control Card(PersonCard person)
     {
-        var name = Ui.Text(person.Name ?? "Wer ist das?", person.Name is null ? "MatText.Muted" : null, weight: FontWeight.SemiBold);
+        var name = Ui.Text(person.Name ?? T("Wer ist das?", "Who is this?"), person.Name is null ? "MatText.Muted" : null, weight: FontWeight.SemiBold);
         name.TextAlignment = TextAlignment.Center;
         name.TextTrimming = TextTrimming.CharacterEllipsis;
-        var count = Ui.Text(person.Photos == 1 ? "1 Foto" : $"{Formats.Count(person.Photos)} Fotos", "MatText.Muted", 12);
+        var count = Ui.Text(person.Photos == 1 ? T("1 Foto", "1 photo") : F("{0} Fotos", "{0} photos", Formats.Count(person.Photos)), "MatText.Muted", 12);
         count.TextAlignment = TextAlignment.Center;
         var card = new Button
         {
@@ -132,7 +134,7 @@ public sealed class PeoplePage : UserControl
                 Children = { new FacePicture(person.CoverFaceId, 104) { HorizontalAlignment = HorizontalAlignment.Center }, name, count },
             },
         };
-        AutomationProperties.SetName(card, person.Name ?? "Person ohne Namen");
+        AutomationProperties.SetName(card, person.Name ?? T("Person ohne Namen", "Person without a name"));
         card.Click += (_, _) => Ui.MainOf(this)?.ShowPerson(person.Id);
         return card;
     }
@@ -147,15 +149,15 @@ public sealed class PeoplePage : UserControl
 public sealed class PersonPage : UserControl
 {
     private readonly PageFrame _frame = new("Person");
-    private readonly TextBox _name = new() { Watermark = "Wer ist das?", MinWidth = 320 };
-    private readonly Button _saveName = Ui.Button("check", "Speichern", "MatButton.Primary");
+    private readonly TextBox _name = new() { Watermark = T("Wer ist das?", "Who is this?"), MinWidth = 320 };
+    private readonly Button _saveName = Ui.Button("check", T("Speichern", "Save"), "MatButton.Primary");
     private readonly WrapPanel _faces = new() { Orientation = Orientation.Horizontal };
-    private readonly Button _photos = Ui.Button("image", "Fotos zeigen", "MatButton.Primary");
-    private readonly Button _merge = Ui.Button("users", "Dieselbe Person wie …");
-    private readonly Button _move = Ui.Button("user", "Verschieben zu …");
-    private readonly Button _reject = Ui.Button("x", "Nicht diese Person");
-    private readonly Button _cover = Ui.Button("image", "Als Bild der Person");
-    private readonly Button _forget = Ui.Button("trash", "Vergessen", "MatButton.Danger");
+    private readonly Button _photos = Ui.Button("image", T("Fotos zeigen", "Show photos"), "MatButton.Primary");
+    private readonly Button _merge = Ui.Button("users", T("Dieselbe Person wie …", "Same person as …"));
+    private readonly Button _move = Ui.Button("user", T("Verschieben zu …", "Move to …"));
+    private readonly Button _reject = Ui.Button("x", T("Nicht diese Person", "Not this person"));
+    private readonly Button _cover = Ui.Button("image", T("Als Bild der Person", "Use as the person’s picture"));
+    private readonly Button _forget = Ui.Button("trash", T("Vergessen", "Forget"), "MatButton.Danger");
     private readonly HashSet<long> _ticked = [];
     private long _personId;
 
@@ -182,13 +184,14 @@ public sealed class PersonPage : UserControl
         _cover.Click += async (_, _) => await Run(() =>
         {
             PeopleService.SetCover(_personId, _ticked.Single());
-            return Task.FromResult("Das ist jetzt das Bild der Person.");
+            return Task.FromResult(T("Das ist jetzt das Bild der Person.", "This is now the person’s picture."));
         });
         _forget.Click += async (_, _) => await ForgetAsync();
         ActionBar.SetSeparated(_forget, true);
 
         var nameRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _name, _saveName } };
-        var hint = Ui.Text("Hake Gesichter an, die nicht zu dieser Person gehören, und verschiebe sie oder sag „Nicht diese Person“.", "MatText.Muted");
+        var hint = Ui.Text(T("Hake Gesichter an, die nicht zu dieser Person gehören, und verschiebe sie oder sag „Nicht diese Person“.",
+            "Tick the faces that don’t belong to this person, then move them or choose “Not this person”."), "MatText.Muted");
         hint.TextWrapping = TextWrapping.Wrap;
         _frame.Body = new ScrollViewer
         {
@@ -234,14 +237,14 @@ public sealed class PersonPage : UserControl
         if (PeopleService.Get(_personId) is not { } person)
         {
             _frame.TitleText.Text = "Person";
-            _frame.Subtitle = "Diese Person gibt es nicht mehr.";
+            _frame.Subtitle = T("Diese Person gibt es nicht mehr.", "This person no longer exists.");
             _faces.Children.Clear();
             UpdateActions(canWrite: false);
             return;
         }
 
-        _frame.TitleText.Text = person.Name ?? "Wer ist das?";
-        _frame.Subtitle = person.Photos == 1 ? "Auf 1 Foto" : $"Auf {Formats.Count(person.Photos)} Fotos";
+        _frame.TitleText.Text = person.Name ?? T("Wer ist das?", "Who is this?");
+        _frame.Subtitle = person.Photos == 1 ? T("Auf 1 Foto", "In 1 photo") : F("Auf {0} Fotos", "In {0} photos", Formats.Count(person.Photos));
         if (!_name.IsFocused)
         {
             _name.Text = person.Name ?? "";
@@ -253,7 +256,7 @@ public sealed class PersonPage : UserControl
         foreach (var face in faces)
         {
             var box = new CheckBox { IsChecked = _ticked.Contains(face.Id), Margin = new Thickness(0, 4, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
-            AutomationProperties.SetName(box, "Gesicht auswählen");
+            AutomationProperties.SetName(box, T("Gesicht auswählen", "Select face"));
             box.IsCheckedChanged += (_, _) =>
             {
                 if (box.IsChecked == true)
@@ -289,7 +292,8 @@ public sealed class PersonPage : UserControl
         var before = _personId;
         _personId = await PeopleService.RenameAsync(_personId, _name.Text);
         var name = PeopleService.Get(_personId)?.Name;
-        return before != _personId ? $"Zusammengeführt mit „{name}“." : name is null ? "Der Name ist weg." : $"„{name}“ steht jetzt in den XMP-Dateien der Fotos.";
+        return before != _personId ? F("Zusammengeführt mit „{0}“.", "Merged with “{0}”.", name) : name is null ? T("Der Name ist weg.", "The name is gone.")
+            : F("„{0}“ steht jetzt in den XMP-Dateien der Fotos.", "“{0}” is now in the XMP files of the photos.", name);
     });
 
     private async Task MergeAsync()
@@ -297,13 +301,13 @@ public sealed class PersonPage : UserControl
         var others = PeopleService.List().Where(person => person.Id != _personId).ToList();
         if (others.Count == 0)
         {
-            ShowMessage("Es gibt keine andere Person.", InfoSeverity.Info);
+            ShowMessage(T("Es gibt keine andere Person.", "There is no other person."), InfoSeverity.Info);
             return;
         }
 
-        var entries = others.Select(person => new ChoiceEntry(person.Id.ToString(), "user", person.Name ?? "Person ohne Namen",
-            person.Photos == 1 ? "1 Foto" : $"{Formats.Count(person.Photos)} Fotos")).ToList();
-        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), "Dieselbe Person wie …", "Zusammenführen", entries) is not { } key)
+        var entries = others.Select(person => new ChoiceEntry(person.Id.ToString(), "user", person.Name ?? T("Person ohne Namen", "Person without a name"),
+            person.Photos == 1 ? T("1 Foto", "1 photo") : F("{0} Fotos", "{0} photos", Formats.Count(person.Photos)))).ToList();
+        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), T("Dieselbe Person wie …", "Same person as …"), T("Zusammenführen", "Merge"), entries) is not { } key)
         {
             return;
         }
@@ -311,21 +315,22 @@ public sealed class PersonPage : UserControl
         await Run(async () =>
         {
             _personId = await PeopleService.MergeAsync(_personId, long.Parse(key));
-            return "Zusammengeführt.";
+            return T("Zusammengeführt.", "Merged.");
         });
     }
 
     private async Task MoveAsync()
     {
         var entries = PeopleService.List().Where(person => person.Id != _personId).Select(person => new ChoiceEntry(person.Id.ToString(), "user",
-            person.Name ?? "Person ohne Namen", person.Photos == 1 ? "1 Foto" : $"{Formats.Count(person.Photos)} Fotos")).ToList();
+            person.Name ?? T("Person ohne Namen", "Person without a name"), person.Photos == 1 ? T("1 Foto", "1 photo") : F("{0} Fotos", "{0} photos", Formats.Count(person.Photos)))).ToList();
         if (entries.Count == 0)
         {
-            ShowMessage("Es gibt keine andere Person. Gib dem Gesicht auf dem Foto einen Namen (Informationen › Personen).", InfoSeverity.Info);
+            ShowMessage(T("Es gibt keine andere Person. Gib dem Gesicht auf dem Foto einen Namen (Informationen › Personen).",
+                "There is no other person. Give the face in the photo a name (Info › People)."), InfoSeverity.Info);
             return;
         }
 
-        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), "Verschieben zu …", "Verschieben", entries) is not { } key)
+        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), T("Verschieben zu …", "Move to …"), T("Verschieben", "Move"), entries) is not { } key)
         {
             return;
         }
@@ -334,7 +339,7 @@ public sealed class PersonPage : UserControl
         await Run(async () =>
         {
             await PeopleService.AssignToAsync(faces, long.Parse(key));
-            return faces.Count == 1 ? "1 Gesicht verschoben." : $"{faces.Count} Gesichter verschoben.";
+            return faces.Count == 1 ? T("1 Gesicht verschoben.", "1 face moved.") : F("{0} Gesichter verschoben.", "{0} faces moved.", faces.Count);
         });
     }
 
@@ -344,16 +349,17 @@ public sealed class PersonPage : UserControl
         return Run(async () =>
         {
             var count = await PeopleService.RejectAsync(_personId, faces);
-            return count == 1 ? "1 Gesicht gehört nicht mehr dazu." : $"{count} Gesichter gehören nicht mehr dazu.";
+            return count == 1 ? T("1 Gesicht gehört nicht mehr dazu.", "1 face no longer belongs to this person.") : F("{0} Gesichter gehören nicht mehr dazu.", "{0} faces no longer belong to this person.", count);
         });
     }
 
     private async Task ForgetAsync()
     {
         var name = PeopleService.Get(_personId)?.Name;
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Person vergessen?",
-                name is null ? "Die Gesichter bleiben ohne Person und werden nicht mehr zusammengefasst." : $"„{name}“ verschwindet aus den XMP-Dateien der Fotos; die Gesichter bleiben ohne Person.",
-                "Vergessen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Person vergessen?", "Forget person?"),
+                name is null ? T("Die Gesichter bleiben ohne Person und werden nicht mehr zusammengefasst.", "The faces stay without a person and are no longer grouped.")
+                    : F("„{0}“ verschwindet aus den XMP-Dateien der Fotos; die Gesichter bleiben ohne Person.", "“{0}” disappears from the XMP files of the photos; the faces stay without a person.", name),
+                T("Vergessen", "Forget"), isDestructive: true))
         {
             return;
         }
@@ -363,7 +369,7 @@ public sealed class PersonPage : UserControl
             await PeopleService.ForgetAsync(_personId);
             if (Ui.MainOf(this) is { } main)
             {
-                main.GoBackTo<PeoplePage>()?.ShowMessage(name is null ? "Vergessen." : $"„{name}“ ist vergessen.", InfoSeverity.Success);
+                main.GoBackTo<PeoplePage>()?.ShowMessage(name is null ? T("Vergessen.", "Forgotten.") : F("„{0}“ ist vergessen.", "“{0}” is forgotten.", name), InfoSeverity.Success);
             }
         }
         catch (BusinessException ex)

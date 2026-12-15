@@ -45,7 +45,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         if (Library.Kind == LibraryKind.NetworkShare)
         {
             var address = NetworkShares.Parse(Library.ShareAddress)
-                ?? throw new StorageException(StorageErrorKind.Unreachable, $"„{Library.ShareAddress}“ ist keine Adresse einer Freigabe.");
+                ?? throw new StorageException(StorageErrorKind.Unreachable, F("„{0}“ ist keine Adresse einer Freigabe.", "“{0}” is not the address of a share.", Library.ShareAddress));
             _root = await NetworkShares.ConnectAsync(address, Library.UserName, password, Library.Id, cancellationToken);
         }
         else
@@ -55,7 +55,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 
         if (!Directory.Exists(_root))
         {
-            throw new StorageException(StorageErrorKind.Unreachable, $"Der Ordner „{_root}“ ist nicht erreichbar.");
+            throw new StorageException(StorageErrorKind.Unreachable, F("Der Ordner „{0}“ ist nicht erreichbar.", "The folder “{0}” cannot be reached.", _root));
         }
 
         // a library of a newer MatPhoto (a newer format) is only read: this one does not know what the newer one writes
@@ -663,7 +663,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             // computer, elsewhere – and must not come back with this album in it
             if (!LibraryLayout.IsYearFolder(parentFolder))
             {
-                throw new BusinessException($"Den Ordner „{LibraryLayout.NameOf(parentFolder)}“ gibt es nicht mehr.", "Parent");
+                throw new BusinessException(F("Den Ordner „{0}“ gibt es nicht mehr.", "The folder “{0}” no longer exists.", LibraryLayout.NameOf(parentFolder)), "Parent");
             }
 
             Directory.CreateDirectory(parentLocal);
@@ -883,7 +883,8 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         if (read is null && File.Exists(LibraryLayout.ManifestFile(root)))
         {
             // there but not readable now (another computer writes it, the share hiccups): never written over with a new one
-            throw new BusinessException("Die Beschreibung der Bibliothek (.thixphoto/library.json) kann gerade nicht gelesen werden. Versuche es gleich noch einmal.");
+            throw new BusinessException(T("Die Beschreibung der Bibliothek (.thixphoto/library.json) kann gerade nicht gelesen werden. Versuche es gleich noch einmal.",
+                "The description of the library (.thixphoto/library.json) cannot be read right now. Try again in a moment."));
         }
 
         var manifest = read ?? new LibraryManifest
@@ -895,7 +896,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         };
         if (manifest.FormatVersion > LibraryLayout.FormatVersion)
         {
-            throw new BusinessException($"Die Bibliothek „{library.Name}“ kann nur gelesen werden.");
+            throw new BusinessException(F("Die Bibliothek „{0}“ kann nur gelesen werden.", "The library “{0}” is read only.", library.Name));
         }
 
         LibraryFiles.WriteManifest(root, manifest with { RejectedTrashDays = days });
@@ -1085,7 +1086,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     {
         if (!CanWrite)
         {
-            throw new BusinessException($"Die Bibliothek „{Library.Name}“ kann nur gelesen werden.");
+            throw new BusinessException(F("Die Bibliothek „{0}“ kann nur gelesen werden.", "The library “{0}” is read only.", Library.Name));
         }
     }
 
@@ -1112,8 +1113,10 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     {
         var content = XmpSidecar.Read(localPhotoPath, out var status);
         return status == SidecarStatus.Unreadable
-            ? throw new IOException($"Die XMP-Datei von „{fileName}“ kann gerade nicht gelesen werden – ein anderes Programm hat sie geöffnet, der Zugriff fehlt "
-                + "oder die Freigabe ist nicht erreichbar. Bitte später noch einmal versuchen.")
+            ? throw new IOException(F("Die XMP-Datei von „{0}“ kann gerade nicht gelesen werden – ein anderes Programm hat sie geöffnet, der Zugriff fehlt "
+                + "oder die Freigabe ist nicht erreichbar. Bitte später noch einmal versuchen.",
+                "The XMP file of “{0}” cannot be read right now – another program has it open, access is missing "
+                + "or the share cannot be reached. Please try again later.", fileName))
             : content;
     }
 

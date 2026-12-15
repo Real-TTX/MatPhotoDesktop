@@ -26,10 +26,10 @@ public static class PresetService
         var clean = CheckName(name, ListDevelop().Where(preset => preset.Id != id).Select(preset => preset.Name));
         if (group.Trim().Length > 60)
         {
-            throw new BusinessException("Die Gruppe hat höchstens 60 Zeichen.", nameof(DevelopPreset.Group));
+            throw new BusinessException(T("Die Gruppe hat höchstens 60 Zeichen.", "The group has at most 60 characters."), nameof(DevelopPreset.Group));
         }
 
-        var existing = id is { } known ? FindDevelop(known) ?? throw new BusinessException("Diese Vorgabe gibt es nicht mehr.") : null;
+        var existing = id is { } known ? FindDevelop(known) ?? throw new BusinessException(T("Diese Vorgabe gibt es nicht mehr.", "This preset no longer exists.")) : null;
         var now = AppClock.Now;
         var preset = new DevelopPreset
         {
@@ -52,28 +52,28 @@ public static class PresetService
         var clean = CheckName(input.Name, ListExport().Where(preset => preset.Id != input.Id).Select(preset => preset.Name));
         if (!Enum.IsDefined(input.Format))
         {
-            throw new BusinessException("Dieses Format gibt es nicht.", nameof(ExportPreset.Format));
+            throw new BusinessException(T("Dieses Format gibt es nicht.", "This format doesn’t exist."), nameof(ExportPreset.Format));
         }
 
         if (input.Quality is < 1 or > 100)
         {
-            throw new BusinessException("Die Qualität ist 1 bis 100.", nameof(ExportPreset.Quality));
+            throw new BusinessException(T("Die Qualität ist 1 bis 100.", "The quality is 1 to 100."), nameof(ExportPreset.Quality));
         }
 
         if (input.LongEdge is < 0 or > 30000 || input.LongEdge is > 0 and < 64)
         {
-            throw new BusinessException("Die lange Kante: 0 (Originalgröße) oder 64 bis 30000 Pixel.", nameof(ExportPreset.LongEdge));
+            throw new BusinessException(T("Die lange Kante: 0 (Originalgröße) oder 64 bis 30000 Pixel.", "The long edge: 0 (original size) or 64 to 30000 pixels."), nameof(ExportPreset.LongEdge));
         }
 
         var pattern = input.FileNamePattern.Trim();
         if (pattern.Length == 0 || pattern.IndexOfAny(['/', '\\', ':', '*', '?', '"', '<', '>', '|']) >= 0)
         {
-            throw new BusinessException("Der Dateiname braucht einen Platzhalter wie {name} und darf kein / \\ : * ? \" < > | enthalten.", nameof(ExportPreset.FileNamePattern));
+            throw new BusinessException(T("Der Dateiname braucht einen Platzhalter wie {name} und darf kein / \\ : * ? \" < > | enthalten.", "The file name needs a placeholder like {name} and must not contain / \\ : * ? \" < > |."), nameof(ExportPreset.FileNamePattern));
         }
 
         if (input.Watermark.Length > 100)
         {
-            throw new BusinessException("Das Wasserzeichen hat höchstens 100 Zeichen.", nameof(ExportPreset.Watermark));
+            throw new BusinessException(T("Das Wasserzeichen hat höchstens 100 Zeichen.", "The watermark has at most 100 characters."), nameof(ExportPreset.Watermark));
         }
 
         var now = AppClock.Now;
@@ -93,7 +93,7 @@ public static class PresetService
     public static void DeleteDevelop(Guid id)
     {
         AccessPolicy.EnsureConfigurationEditable();
-        _ = FindDevelop(id) ?? throw new BusinessException("Diese Vorgabe gibt es nicht mehr.");
+        _ = FindDevelop(id) ?? throw new BusinessException(T("Diese Vorgabe gibt es nicht mehr.", "This preset no longer exists."));
         AppStore.DeletePreset(AppStore.DevelopPresetTable, id, AppClock.Now, CloudSyncService.IsConnected);
         Saved();
     }
@@ -101,7 +101,7 @@ public static class PresetService
     public static void DeleteExport(Guid id)
     {
         AccessPolicy.EnsureConfigurationEditable();
-        _ = FindExport(id) ?? throw new BusinessException("Diese Vorgabe gibt es nicht mehr.");
+        _ = FindExport(id) ?? throw new BusinessException(T("Diese Vorgabe gibt es nicht mehr.", "This preset no longer exists."));
         AppStore.DeletePreset(AppStore.ExportPresetTable, id, AppClock.Now, CloudSyncService.IsConnected);
         Saved();
     }
@@ -121,16 +121,17 @@ public static class PresetService
             AppStore.SaveDevelopPreset(old with { Group = DefaultGroup, UpdateDate = now });
         }
 
+        // the presets of a new installation are named in the language of the program (then they are data of the person, synced as they are)
         if (ListDevelop().Count == 0)
         {
             foreach (var (name, settings) in new (string, DevelopSettings)[]
             {
-                ("Lebendig", new DevelopSettings { Contrast = 15, Vibrance = 30, Clarity = 10, Shadows = 15, Highlights = -15 }),
+                (T("Lebendig", "Vivid"), new DevelopSettings { Contrast = 15, Vibrance = 30, Clarity = 10, Shadows = 15, Highlights = -15 }),
                 ("Warm", new DevelopSettings { Temperature = 25, Vibrance = 10 }),
-                ("Kühl", new DevelopSettings { Temperature = -25, Tint = -5 }),
-                ("Weich", new DevelopSettings { Contrast = -20, Clarity = -25, Highlights = -20, Shadows = 20 }),
-                ("Schwarzweiß kontrastreich", new DevelopSettings { Grayscale = true, Contrast = 40, Clarity = 20, Blacks = -15 }),
-                ("Schwarzweiß weich", new DevelopSettings { Grayscale = true, Contrast = -10, Shadows = 25 }),
+                (T("Kühl", "Cool"), new DevelopSettings { Temperature = -25, Tint = -5 }),
+                (T("Weich", "Soft"), new DevelopSettings { Contrast = -20, Clarity = -25, Highlights = -20, Shadows = 20 }),
+                (T("Schwarzweiß kontrastreich", "Black and white, high contrast"), new DevelopSettings { Grayscale = true, Contrast = 40, Clarity = 20, Blacks = -15 }),
+                (T("Schwarzweiß weich", "Black and white, soft"), new DevelopSettings { Grayscale = true, Contrast = -10, Shadows = 25 }),
             })
             {
                 AppStore.SaveDevelopPreset(new DevelopPreset { Name = name, Group = DefaultGroup, Settings = settings, CreateDate = now, UpdateDate = now });
@@ -140,7 +141,7 @@ public static class PresetService
         if (ListExport().Count == 0)
         {
             AppStore.SaveExportPreset(new ExportPreset { Name = "Web (2048 px)", LongEdge = 2048, Quality = 85, CreateDate = now, UpdateDate = now });
-            AppStore.SaveExportPreset(new ExportPreset { Name = "Volle Größe (JPEG)", LongEdge = 0, Quality = 95, CreateDate = now, UpdateDate = now });
+            AppStore.SaveExportPreset(new ExportPreset { Name = T("Volle Größe (JPEG)", "Full size (JPEG)"), LongEdge = 0, Quality = 95, CreateDate = now, UpdateDate = now });
             AppStore.SaveExportPreset(new ExportPreset { Name = "Social Media (1080 px)", LongEdge = 1080, Quality = 88, CreateDate = now, UpdateDate = now });
         }
     }
@@ -169,17 +170,17 @@ public static class PresetService
         var clean = name.Trim();
         if (clean.Length == 0)
         {
-            throw new BusinessException("Gib der Vorgabe einen Namen.", "Name");
+            throw new BusinessException(T("Gib der Vorgabe einen Namen.", "Give the preset a name."), "Name");
         }
 
         if (clean.Length > 80)
         {
-            throw new BusinessException("Der Name ist zu lang (höchstens 80 Zeichen).", "Name");
+            throw new BusinessException(T("Der Name ist zu lang (höchstens 80 Zeichen).", "The name is too long (at most 80 characters)."), "Name");
         }
 
         if (others.Any(other => other.Equals(clean, StringComparison.CurrentCultureIgnoreCase)))
         {
-            throw new BusinessException($"Eine Vorgabe „{clean}“ gibt es schon.", "Name");
+            throw new BusinessException(F("Eine Vorgabe „{0}“ gibt es schon.", "There is already a preset “{0}”.", clean), "Name");
         }
 
         return clean;

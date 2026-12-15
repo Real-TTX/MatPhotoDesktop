@@ -29,7 +29,7 @@ internal sealed class RatingStars : StackPanel
                 Padding = new Thickness(3),
                 MinHeight = 0,
             }.Themed("MatButton.Icon");
-            AutomationProperties.SetName(button, star == 1 ? "1 Stern" : $"{star} Sterne");
+            AutomationProperties.SetName(button, star == 1 ? T("1 Stern", "1 star") : F("{0} Sterne", "{0} stars", star));
             ToolTip.SetTip(button, $"{star} ({star})");
             button.Click += (_, _) => Changed?.Invoke(this, _rating == star ? 0 : star);
             _stars.Add(button);
@@ -59,8 +59,8 @@ internal sealed class RatingStars : StackPanel
 /// <summary>Favourite (P), rejected (X) or neither (U) – Lightroom's flags; a favourite is the heart of Fotos.</summary>
 internal sealed class FlagButtons : StackPanel
 {
-    private readonly ToggleButton _pick = Toggle("heart", "Favorit (P)");
-    private readonly ToggleButton _reject = Toggle("x-circle", "Abgelehnt (X)");
+    private readonly ToggleButton _pick = Toggle("heart", T("Favorit (P)", "Favorite (P)"));
+    private readonly ToggleButton _reject = Toggle("x-circle", T("Abgelehnt (X)", "Rejected (X)"));
     private bool _isSetting;
 
     public FlagButtons()
@@ -129,7 +129,7 @@ internal sealed class LabelPicker : StackPanel
                 BorderBrush = Brushes.Transparent,
                 Cursor = new Cursor(StandardCursorType.Hand),
             };
-            AutomationProperties.SetName(dot, $"Farbe {LabelColors.Name(label)}");
+            AutomationProperties.SetName(dot, F("Farbe {0}", "Color {0}", LabelColors.Name(label)));
             ToolTip.SetTip(dot, LabelColors.Name(label));
             var chosen = label;
             dot.PointerPressed += (_, e) =>
@@ -169,12 +169,12 @@ internal sealed class LabelPicker : StackPanel
 internal sealed class KeywordEditor : StackPanel
 {
     private readonly WrapPanel _chips = new();
-    private readonly AutoCompleteBox _box = new() { Watermark = "Stichwort hinzufügen (Familie|Julius)", MinimumPrefixLength = 1, FilterMode = AutoCompleteFilterMode.ContainsOrdinal };
+    private readonly AutoCompleteBox _box = new() { Watermark = T("Stichwort hinzufügen (Familie|Julius)", "Add keyword (Family|Julius)"), MinimumPrefixLength = 1, FilterMode = AutoCompleteFilterMode.ContainsOrdinal };
 
     public KeywordEditor()
     {
         Spacing = 8;
-        AutomationProperties.SetName(_box, "Stichwort hinzufügen");
+        AutomationProperties.SetName(_box, T("Stichwort hinzufügen", "Add keyword"));
         _box.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter && !string.IsNullOrWhiteSpace(_box.Text))
@@ -199,7 +199,7 @@ internal sealed class KeywordEditor : StackPanel
         foreach (var keyword in keywords)
         {
             var remove = new Button { Content = new MatIcon { Icon = "x", Size = 12 }, Padding = new Thickness(2), MinHeight = 0, Margin = new Thickness(4, 0, 0, 0) }.Themed("MatButton.Icon");
-            AutomationProperties.SetName(remove, $"{keyword} entfernen");
+            AutomationProperties.SetName(remove, F("{0} entfernen", "Remove {0}", keyword));
             var word = keyword;
             remove.Click += (_, _) => Removed?.Invoke(this, word);
             var chip = new Border

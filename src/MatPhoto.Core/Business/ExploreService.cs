@@ -26,15 +26,15 @@ public static class ExploreService
 
     private static readonly Dictionary<string, string> TypeTitles = new()
     {
-        ["videos"] = "Videos",
-        ["screenshots"] = "Bildschirmfotos",
-        ["selfies"] = "Selfies",
-        ["panoramas"] = "Panoramen",
-        ["live"] = "Live Photos",
-        ["animated"] = "Animationen",
-        ["raw"] = "RAW-Fotos",
-        ["nodate"] = "Ohne Datum",
-        ["noplace"] = "Ohne Ort",
+        ["videos"] = T("Videos", "Videos"),
+        ["screenshots"] = T("Bildschirmfotos", "Screenshots"),
+        ["selfies"] = T("Selfies", "Selfies"),
+        ["panoramas"] = T("Panoramen", "Panoramas"),
+        ["live"] = T("Live Photos", "Live Photos"),
+        ["animated"] = T("Animationen", "Animations"),
+        ["raw"] = T("RAW-Fotos", "RAW photos"),
+        ["nodate"] = T("Ohne Datum", "No date"),
+        ["noplace"] = T("Ohne Ort", "No place"),
     };
 
     /// <summary>The automatic albums of the open library (none while no library is open); a type without photos is left out.</summary>
@@ -47,8 +47,8 @@ public static class ExploreService
 
         var groups = session.Store.ExploreGroups();
         return new ExploreModel(
-            [.. groups.Towns.Take(MaxTowns).Select(town => new ExploreCard(ExploreScope.ForPlace(town.Key, town.Second), town.Second!, GeoPlaces.CountryName(town.Key), town.Count, town.Cover))],
-            [.. groups.Countries.Take(MaxCountries).Select(country => new ExploreCard(ExploreScope.ForPlace(country.Key), GeoPlaces.CountryName(country.Key), null, country.Count, country.Cover))],
+            [.. groups.Towns.Take(MaxTowns).Select(town => new ExploreCard(ExploreScope.ForPlace(town.Key, town.Second), town.Second!, GeoPlaces.CountryDisplayName(town.Key), town.Count, town.Cover))],
+            [.. groups.Countries.Take(MaxCountries).Select(country => new ExploreCard(ExploreScope.ForPlace(country.Key), GeoPlaces.CountryDisplayName(country.Key), null, country.Count, country.Cover))],
             [.. groups.Types.Where(type => type.Count > 0).Select(type => new ExploreCard(new ExploreScope(type.Kind), TypeTitles[type.Kind], null, type.Count, type.Cover))],
             [.. groups.Cameras.Take(MaxCameras).Select(camera => new ExploreCard(ExploreScope.ForCamera(camera.Key), camera.Key, camera.Second, camera.Count, camera.Cover))],
             [.. groups.Years.Select(year => new ExploreCard(new ExploreScope(ExploreScope.Year, year.Key), year.Key, null, year.Count, year.Cover))]);
@@ -61,13 +61,13 @@ public static class ExploreService
     /// <summary>The title of an automatic album (the head of its grid): the town or the country, the camera, the year, the type.</summary>
     public static string TitleOf(ExploreScope scope) => scope.Kind switch
     {
-        ExploreScope.Place => scope.PlaceParts.City ?? GeoPlaces.CountryName(scope.PlaceParts.Country),
+        ExploreScope.Place => scope.PlaceParts.City ?? GeoPlaces.CountryDisplayName(scope.PlaceParts.Country),
         ExploreScope.Camera => scope.Value ?? "",
         ExploreScope.Year => scope.YearValue.ToString(CultureInfo.InvariantCulture),
-        _ => TypeTitles.GetValueOrDefault(scope.Kind, "Entdecken"),
+        _ => TypeTitles.GetValueOrDefault(scope.Kind, T("Entdecken", "Explore")),
     };
 
     /// <summary>What the head of its grid says below the title: the country of a town, else "Entdecken".</summary>
     public static string SubtitleOf(ExploreScope scope) =>
-        scope.Kind == ExploreScope.Place && scope.PlaceParts.City is not null ? $"Entdecken · {GeoPlaces.CountryName(scope.PlaceParts.Country)}" : "Entdecken";
+        scope.Kind == ExploreScope.Place && scope.PlaceParts.City is not null ? T("Entdecken", "Explore") + " · " + GeoPlaces.CountryDisplayName(scope.PlaceParts.Country) : T("Entdecken", "Explore");
 }

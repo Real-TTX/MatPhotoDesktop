@@ -109,17 +109,17 @@ internal sealed class TrayIcon : IDisposable
     {
         var status = LibraryService.Status;
         _menu.State = State;
-        _menu.TooltipText = LibraryService.Current is { } current ? $"{current.Name} – {status.Message}" : "Fotos verwalten und entwickeln";
+        _menu.TooltipText = LibraryService.Current is { } current ? $"{current.Name} – {status.Message}" : T("Fotos verwalten und entwickeln", "Organize and develop photos");
         _menu.InstallUpdate = _updateAvailable ? () => _app.ShowMainWindow(window => window.ShowSettings(Pages.SettingsPage.UpdatesTab)) : null;
         _menu.ClearOwn();
-        _menu.AddOwn("Importieren …", () => _app.ShowMainWindow(window => window.ShowImport()), enabled: LibraryService.CanWrite);
+        _menu.AddOwn(T("Importieren …", "Import …"), () => _app.ShowMainWindow(window => window.ShowImport()), enabled: LibraryService.CanWrite);
         _menu.AddOwnSeparator();
 
         var libraries = LibraryService.List().OrderBy(library => library.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        _menu.AddOwn("Bibliothek", null, enabled: false);
+        _menu.AddOwn(T("Bibliothek", "Library"), null, enabled: false);
         if (libraries.Count == 0)
         {
-            _menu.AddOwn("   Noch keine Bibliothek", null, enabled: false);
+            _menu.AddOwn(T("   Noch keine Bibliothek", "   No library yet"), null, enabled: false);
         }
 
         foreach (var library in libraries.Take(LibrariesInMenu))
@@ -129,7 +129,7 @@ internal sealed class TrayIcon : IDisposable
             _menu.AddOwn($"{mark}{MenuName(library.Name)}", () => _ = OpenAsync(id));
         }
 
-        _menu.AddOwn("Neu einlesen", () => _ = ScanAsync(), enabled: status.State is LibraryState.Ready or LibraryState.Offline);
+        _menu.AddOwn(T("Neu einlesen", "Rescan"), () => _ = ScanAsync(), enabled: status.State is LibraryState.Ready or LibraryState.Offline);
     }
 
     private async Task OpenAsync(Guid id)

@@ -72,7 +72,7 @@ public static class CatalogService
     {
         if (rating is < 0 or > 5)
         {
-            throw new BusinessException("Die Bewertung ist 0 bis 5 Sterne.");
+            throw new BusinessException(T("Die Bewertung ist 0 bis 5 Sterne.", "The rating is 0 to 5 stars."));
         }
 
         return ChangeMarksAsync(ids, marks => marks with { Rating = rating }, cancellationToken);
@@ -82,7 +82,7 @@ public static class CatalogService
     {
         if (!Enum.IsDefined(flag))
         {
-            throw new BusinessException("Diese Markierung gibt es nicht.");
+            throw new BusinessException(T("Diese Markierung gibt es nicht.", "This flag doesn’t exist."));
         }
 
         return ChangeMarksAsync(ids, marks => marks with { Flag = flag }, cancellationToken);
@@ -100,7 +100,7 @@ public static class CatalogService
     {
         if (!Enum.IsDefined(label))
         {
-            throw new BusinessException("Diese Farbmarkierung gibt es nicht.");
+            throw new BusinessException(T("Diese Farbmarkierung gibt es nicht.", "This color label doesn’t exist."));
         }
 
         return ChangeMarksAsync(ids, marks => marks with { Label = marks.Label == label && ids.Count == 1 ? ColorLabel.None : label }, cancellationToken);
@@ -126,13 +126,13 @@ public static class CatalogService
         {
             if (value.Length > 250)
             {
-                throw new BusinessException("Höchstens 250 Zeichen.", field);
+                throw new BusinessException(T("Höchstens 250 Zeichen.", "At most 250 characters."), field);
             }
         }
 
         if (caption.Length > 4000)
         {
-            throw new BusinessException("Die Beschreibung ist zu lang (höchstens 4000 Zeichen).", "Caption");
+            throw new BusinessException(T("Die Beschreibung ist zu lang (höchstens 4000 Zeichen).", "The caption is too long (at most 4000 characters)."), "Caption");
         }
 
         string Pick(string value, string current) => onlyFilled && value.Trim().Length == 0 ? current : value.Trim();
@@ -197,12 +197,12 @@ public static class CatalogService
         var clean = string.Join('|', parts);
         if (clean.Length == 0)
         {
-            throw new BusinessException("Gib ein Stichwort ein.", "Keyword");
+            throw new BusinessException(T("Gib ein Stichwort ein.", "Enter a keyword."), "Keyword");
         }
 
         if (clean.Length > MaxKeywordLength)
         {
-            throw new BusinessException($"Ein Stichwort hat höchstens {MaxKeywordLength} Zeichen.", "Keyword");
+            throw new BusinessException(F("Ein Stichwort hat höchstens {0} Zeichen.", "A keyword has at most {0} characters.", MaxKeywordLength), "Keyword");
         }
 
         return clean;

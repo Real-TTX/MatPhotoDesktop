@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -22,13 +23,13 @@ namespace MatPhoto.Pages;
 /// </summary>
 public sealed class PhotosPage : UserControl
 {
-    private static readonly string[] SortNames = ["Neueste zuerst", "Älteste zuerst", "Name", "Bewertung", "Zuletzt geändert"];
+    private static string[] SortNames => [T("Neueste zuerst", "Newest first"), T("Älteste zuerst", "Oldest first"), T("Name", "Name"), T("Bewertung", "Rating"), T("Zuletzt geändert", "Last changed")];
 
-    private readonly PageFrame _frame = new("Alle Fotos");
+    private readonly PageFrame _frame = new(T("Alle Fotos", "All photos"));
     private readonly PhotoGrid _grid = new();
     private readonly ListToolbar _toolbar = new(SearchWatermark);
-    private const string SearchWatermark = "Fotos suchen (Name, Album, Stichwort, Kamera)";
-    private const string MeaningWatermark = "Nach Bedeutung suchen (z. B. baden, Abendlicht)";
+    private static string SearchWatermark => T("Fotos suchen (Name, Album, Stichwort, Kamera)", "Search photos (name, album, keyword, camera)");
+    private static string MeaningWatermark => T("Nach Bedeutung suchen (z. B. baden, Abendlicht)", "Search by meaning (e.g. swimming, evening light)");
 
     private readonly ToggleButton _aiSearch = new() { Content = new MatIcon { Icon = "sparkles", Size = 18 }, Padding = new Thickness(8, 4) };
     private readonly ComboBox _ratingFilter;
@@ -46,14 +47,14 @@ public sealed class PhotosPage : UserControl
     private readonly TextBlock _selectionText = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly DispatcherTimer _reloadTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     private readonly DispatcherTimer _searchTimer = new() { Interval = TimeSpan.FromMilliseconds(250) };
-    private readonly Button _develop = Ui.Button("sliders", "Entwickeln", "MatButton.Primary");
-    private readonly Button _export = Ui.Button("export", "Exportieren …");
-    private readonly Button _describe = Ui.Button("sparkles", "Mit KI beschreiben");
-    private readonly Button _move = Ui.Button("folder", "Verschieben …");
-    private readonly Button _addToCollection = Ui.Button("layers", "Zu Sammlung …");
-    private readonly Button _removeFromCollection = Ui.Button("minus", "Aus Sammlung entfernen");
-    private readonly Button _trash = Ui.Button("trash", "In den Papierkorb", "MatButton.Danger");
-    private readonly Button _trashRejected = Ui.Button("trash", "Alle in den Papierkorb", "MatButton.Danger");
+    private readonly Button _develop = Ui.Button("sliders", T("Entwickeln", "Develop"), "MatButton.Primary");
+    private readonly Button _export = Ui.Button("export", T("Exportieren …", "Export …"));
+    private readonly Button _describe = Ui.Button("sparkles", T("Mit KI beschreiben", "Describe with AI"));
+    private readonly Button _move = Ui.Button("folder", T("Verschieben …", "Move …"));
+    private readonly Button _addToCollection = Ui.Button("layers", T("Zu Sammlung …", "To collection …"));
+    private readonly Button _removeFromCollection = Ui.Button("minus", T("Aus Sammlung entfernen", "Remove from collection"));
+    private readonly Button _trash = Ui.Button("trash", T("In den Papierkorb", "Move to trash"), "MatButton.Danger");
+    private readonly Button _trashRejected = Ui.Button("trash", T("Alle in den Papierkorb", "Move all to trash"), "MatButton.Danger");
     private readonly CheckBox _hideRejected;
     private readonly InfoPanel _panel;
     private PhotoQuery _query = new() { Scope = PhotoScope.All };
@@ -81,8 +82,8 @@ public sealed class PhotosPage : UserControl
         _panel = new InfoPanel(this);
         // the search by meaning (KI) right beside the search field: a switch with the sparkles
         _toolbar.AddItem(_aiSearch);
-        AutomationProperties.SetName(_aiSearch, "Nach Bedeutung suchen (KI)");
-        ToolTip.SetTip(_aiSearch, "Nach Bedeutung suchen (KI): „Wasser“ findet auch den Badesee und das Meer. Die KI kennt Titel, Beschreibung und Stichwörter der Fotos.");
+        AutomationProperties.SetName(_aiSearch, T("Nach Bedeutung suchen (KI)", "Search by meaning (AI)"));
+        ToolTip.SetTip(_aiSearch, T("Nach Bedeutung suchen (KI): „Wasser“ findet auch den Badesee und das Meer. Die KI kennt Titel, Beschreibung und Stichwörter der Fotos.", "Search by meaning (AI): “water” also finds the lake and the sea. The AI knows the photos’ titles, captions and keywords."));
         _aiSearch.IsCheckedChanged += (_, _) =>
         {
             _toolbar.SearchBox.Watermark = _aiSearch.IsChecked == true ? MeaningWatermark : SearchWatermark;
@@ -92,16 +93,16 @@ public sealed class PhotosPage : UserControl
                 _searchTimer.Start();
             }
         };
-        _ratingFilter = _toolbar.AddChoice("Bewertung", ["Alle Bewertungen", "ab ★", "ab ★★", "ab ★★★", "ab ★★★★", "★★★★★"], 150);
-        _flagFilter = _toolbar.AddChoice("Markierung", ["Alle Markierungen", "Favoriten", "Abgelehnte", "Ohne Markierung"], 160);
-        _labelFilter = _toolbar.AddChoice("Farbe", ["Alle Farben", .. LabelColors.All.Select(LabelColors.Name)], 130);
-        _personFilter = _toolbar.AddChoice("Person", ["Alle Personen"], 150);
-        _sort = _toolbar.AddChoice("Sortierung", SortNames, 160);
+        _ratingFilter = _toolbar.AddChoice(T("Bewertung", "Rating"), [T("Alle Bewertungen", "All ratings"), T("ab ★", "★ and up"), T("ab ★★", "★★ and up"), T("ab ★★★", "★★★ and up"), T("ab ★★★★", "★★★★ and up"), "★★★★★"], 150);
+        _flagFilter = _toolbar.AddChoice(T("Markierung", "Flag"), [T("Alle Markierungen", "All flags"), T("Favoriten", "Favorites"), T("Abgelehnte", "Rejected"), T("Ohne Markierung", "Unflagged")], 160);
+        _labelFilter = _toolbar.AddChoice(T("Farbe", "Color"), [T("Alle Farben", "All colors"), .. LabelColors.All.Select(LabelColors.Name)], 130);
+        _personFilter = _toolbar.AddChoice(T("Person", "Person"), [T("Alle Personen", "All people")], 150);
+        _sort = _toolbar.AddChoice(T("Sortierung", "Sort"), SortNames, 160);
 
         // an album or a collection shows its rejected photos dimmed – or not at all (remembered on this computer)
-        _hideRejected = _toolbar.AddSwitch("Abgelehnte ausblenden");
+        _hideRejected = _toolbar.AddSwitch(T("Abgelehnte ausblenden", "Hide rejected"));
         _hideRejected.IsChecked = SettingsService.Get().HideRejected;
-        ToolTip.SetTip(_hideRejected, "Abgelehnte Fotos (X) in Alben und Sammlungen nicht zeigen. Unter „Abgelehnt“ stehen sie alle.");
+        ToolTip.SetTip(_hideRejected, T("Abgelehnte Fotos (X) in Alben und Sammlungen nicht zeigen. Unter „Abgelehnt“ stehen sie alle.", "Don’t show rejected photos (X) in albums and collections. “Rejected” lists them all."));
         _hideRejected.IsCheckedChanged += (_, _) =>
         {
             if (!_isLoading)
@@ -110,9 +111,9 @@ public sealed class PhotosPage : UserControl
             }
         };
         var sizeIcon = new MatIcon { Icon = "grid", Size = 16, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 6, 0) }.Use(MatIcon.ForegroundProperty, "Mat.TextMuted");
-        AutomationProperties.SetName(_size, "Größe der Vorschaubilder");
-        AutomationProperties.SetName(_panelToggle, "Informationen");
-        ToolTip.SetTip(_panelToggle, "Informationen ein- und ausblenden (I)");
+        AutomationProperties.SetName(_size, T("Größe der Vorschaubilder", "Thumbnail size"));
+        AutomationProperties.SetName(_panelToggle, T("Informationen", "Info"));
+        ToolTip.SetTip(_panelToggle, T("Informationen ein- und ausblenden (I)", "Show or hide info (I)"));
         _toolbar.Changed += (_, _) =>
         {
             if (!_isLoading)
@@ -177,15 +178,15 @@ public sealed class PhotosPage : UserControl
         _describe.Click += async (_, _) => await DescribeAsync();
         _move.Click += async (_, _) => await MoveAsync();
         _addToCollection.Click += async (_, _) => await AddToCollectionAsync();
-        _removeFromCollection.Click += async (_, _) => await RunAsync(() => CollectionService.RemoveAsync(_query.CollectionId, [.. _grid.SelectedIds]), "Aus der Sammlung entfernt.");
+        _removeFromCollection.Click += async (_, _) => await RunAsync(() => CollectionService.RemoveAsync(_query.CollectionId, [.. _grid.SelectedIds]), T("Aus der Sammlung entfernt.", "Removed from the collection."));
         _trash.Click += async (_, _) => await TrashAsync();
         ActionBar.SetSeparated(_trash, true);
         _trashRejected.Click += async (_, _) => await TrashRejectedAsync();
-        ToolTip.SetTip(_trashRejected, "Jedes abgelehnte Foto der Bibliothek in den Papierkorb – von dort holst du es zurück, bis er geleert wird.");
+        ToolTip.SetTip(_trashRejected, T("Jedes abgelehnte Foto der Bibliothek in den Papierkorb – von dort holst du es zurück, bis er geleert wird.", "Moves every rejected photo of the library to the trash – you can get it back from there until the trash is emptied."));
         _selectionText.Themed("MatText.Muted");
         _frame.SetFooter(new ActionBar { Children = { _develop, _export, _move, _addToCollection, _removeFromCollection, _trash, _trashRejected } }, _selectionText);
 
-        var import = Ui.Button("download", "Importieren …");
+        var import = Ui.Button("download", T("Importieren …", "Import …"));
         import.Click += (_, _) => Ui.MainOf(this)?.ShowImport();
         _frame.AddHeaderButton(new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Children = { sizeIcon, _size } });
         _frame.AddHeaderButton(_panelToggle);
@@ -245,7 +246,7 @@ public sealed class PhotosPage : UserControl
         var wasLoading = _isLoading;
         _isLoading = true;
         _personValues = values;
-        _personFilter.ItemsSource = values.Select(value => value.Length == 0 ? "Alle Personen" : value.StartsWith('#') ? "Person ohne Namen" : value).ToList();
+        _personFilter.ItemsSource = values.Select(value => value.Length == 0 ? T("Alle Personen", "All people") : value.StartsWith('#') ? T("Person ohne Namen", "Unnamed person") : value).ToList();
         _personFilter.SelectedIndex = Math.Max(0, values.FindIndex(value => value.Equals(chosen, StringComparison.CurrentCultureIgnoreCase)));
         _personFilter.IsVisible = values.Count > 1;
         _isLoading = wasLoading;
@@ -386,15 +387,15 @@ public sealed class PhotosPage : UserControl
     {
         var (title, subtitle) = _query.Scope switch
         {
-            PhotoScope.Favorites => ("Favoriten", "Die Fotos mit dem Herz (P) – in Lightroom „markiert“."),
-            PhotoScope.Edited => ("Bearbeitet", "Fotos mit einer Entwicklung, einem Zuschnitt oder einer Drehung."),
-            PhotoScope.Rejected => ("Abgelehnt", "Fotos mit dem X (abgelehnt) – keine Erinnerungen, bereit für den Papierkorb."),
+            PhotoScope.Favorites => (T("Favoriten", "Favorites"), T("Die Fotos mit dem Herz (P) – in Lightroom „markiert“.", "The photos with the heart (P) – “picked” in Lightroom.")),
+            PhotoScope.Edited => (T("Bearbeitet", "Edited"), T("Fotos mit einer Entwicklung, einem Zuschnitt oder einer Drehung.", "Photos with develop settings, a crop or a rotation.")),
+            PhotoScope.Rejected => (T("Abgelehnt", "Rejected"), T("Fotos mit dem X (abgelehnt) – keine Erinnerungen, bereit für den Papierkorb.", "Photos with the X (rejected) – not memories, ready for the trash.")),
             PhotoScope.Album => (Core.Files.LibraryLayout.NameOf(_query.AlbumPath), _query.AlbumPath),
             PhotoScope.Explore when _query.Explore is { } explore => (ExploreService.TitleOf(explore), ExploreService.SubtitleOf(explore)),
-            PhotoScope.Collection => (CollectionService.Find(_query.CollectionId)?.Name ?? "Sammlung", CollectionService.Find(_query.CollectionId) is { } collection
-                ? collection.Description.Length > 0 ? collection.Description : collection.IsSmart ? "Intelligente Sammlung: zeigt jedes Foto, das ihren Regeln entspricht." : "Sammlung"
+            PhotoScope.Collection => (CollectionService.Find(_query.CollectionId)?.Name ?? T("Sammlung", "Collection"), CollectionService.Find(_query.CollectionId) is { } collection
+                ? collection.Description.Length > 0 ? collection.Description : collection.IsSmart ? T("Intelligente Sammlung: zeigt jedes Foto, das ihren Regeln entspricht.", "Smart collection: shows every photo that matches its rules.") : T("Sammlung", "Collection")
                 : ""),
-            _ => ("Alle Fotos", LibraryService.Current?.Name ?? ""),
+            _ => (T("Alle Fotos", "All photos"), LibraryService.Current?.Name ?? ""),
         };
         _frame.TitleText.Text = title;
         _frame.Subtitle = subtitle;
@@ -413,27 +414,27 @@ public sealed class PhotosPage : UserControl
             Button? action = null;
             if (!filtered && _query.Scope is PhotoScope.All or PhotoScope.Album && LibraryService.CanWrite)
             {
-                action = Ui.Button("download", "Fotos importieren", "MatButton.Primary");
+                action = Ui.Button("download", T("Fotos importieren", "Import photos"), "MatButton.Primary");
                 action.Click += (_, _) => Ui.MainOf(this)?.ShowImport();
             }
 
             _gridHost.Content = new EmptyState(_query.Scope switch { PhotoScope.Explore => "compass", PhotoScope.Rejected => "x-circle", _ => "image" },
-                filtered ? "Keine Treffer" : _query.Scope switch
+                filtered ? T("Keine Treffer", "No matches") : _query.Scope switch
                 {
-                    PhotoScope.Explore => "Hier ist nichts",
-                    PhotoScope.Rejected => "Nichts abgelehnt",
-                    _ => "Hier sind noch keine Fotos",
+                    PhotoScope.Explore => T("Hier ist nichts", "Nothing here"),
+                    PhotoScope.Rejected => T("Nichts abgelehnt", "Nothing rejected"),
+                    _ => T("Hier sind noch keine Fotos", "No photos here yet"),
                 },
                 filtered ? _isAiSearch
-                    ? "Kein Foto passt zur Suche nach Bedeutung. Die KI kennt nur Fotos mit Titel, Beschreibung oder Stichwörtern – „Mit KI beschreiben“ schreibt sie."
-                    : "Kein Foto passt zur Suche und den Filtern." : _query.Scope switch
+                    ? T("Kein Foto passt zur Suche nach Bedeutung. Die KI kennt nur Fotos mit Titel, Beschreibung oder Stichwörtern – „Mit KI beschreiben“ schreibt sie.", "No photo matches the search by meaning. The AI only knows photos with a title, caption or keywords – “Describe with AI” writes them.")
+                    : T("Kein Foto passt zur Suche und den Filtern.", "No photo matches the search and the filters.") : _query.Scope switch
                 {
-                    PhotoScope.Favorites => "Markiere Fotos mit dem Herz (Taste P), dann stehen sie hier.",
-                    PhotoScope.Edited => "Entwickelte Fotos stehen hier.",
-                    PhotoScope.Rejected => "Lehne ein Foto ab, das du nicht behalten willst (Taste X) – dann steht es hier und nicht mehr bei deinen Erinnerungen.",
-                    PhotoScope.Collection => "Ziehe Fotos auf die Sammlung in der Seitenleiste oder nutze „Zu Sammlung …“.",
-                    PhotoScope.Explore => "Kein Foto der Bibliothek gehört hierher.",
-                    _ => "Importiere Fotos von einer Speicherkarte oder einem Ordner – oder lege sie in den Ordner der Bibliothek.",
+                    PhotoScope.Favorites => T("Markiere Fotos mit dem Herz (Taste P), dann stehen sie hier.", "Mark photos with the heart (key P) and they show up here."),
+                    PhotoScope.Edited => T("Entwickelte Fotos stehen hier.", "Developed photos show up here."),
+                    PhotoScope.Rejected => T("Lehne ein Foto ab, das du nicht behalten willst (Taste X) – dann steht es hier und nicht mehr bei deinen Erinnerungen.", "Reject a photo you don’t want to keep (key X) – it then shows up here and no longer among your memories."),
+                    PhotoScope.Collection => T("Ziehe Fotos auf die Sammlung in der Seitenleiste oder nutze „Zu Sammlung …“.", "Drag photos onto the collection in the sidebar or use “To collection …”."),
+                    PhotoScope.Explore => T("Kein Foto der Bibliothek gehört hierher.", "No photo of the library belongs here."),
+                    _ => T("Importiere Fotos von einer Speicherkarte oder einem Ordner – oder lege sie in den Ordner der Bibliothek.", "Import photos from a card or a folder – or put them into the library’s folder."),
                 }, action);
             _grid.SetPhotos([]);
         }
@@ -449,7 +450,7 @@ public sealed class PhotosPage : UserControl
         var last = photos.Count > 0 ? photos.Max(photo => photo.TakenDate) : (DateTime?)null;
         if (_query.Scope == PhotoScope.All && first is { } from && last is { } to)
         {
-            _frame.Subtitle = $"{LibraryService.Current?.Name} · {Formats.Count(photos.Count)} Fotos · {from.Year}–{to.Year}";
+            _frame.Subtitle = F("{0} · {1} Fotos · {2}–{3}", "{0} · {1} photos · {2}–{3}", LibraryService.Current?.Name, Formats.Count(photos.Count), from.Year, to.Year);
         }
 
         OnSelection();
@@ -458,16 +459,16 @@ public sealed class PhotosPage : UserControl
     private void ShowNoLibrary()
     {
         _shownLibrary = null;
-        _frame.TitleText.Text = "Willkommen bei MatPhoto";
+        _frame.TitleText.Text = T("Willkommen bei MatPhoto", "Welcome to MatPhoto");
         _frame.Subtitle = "";
 
         // nothing to search, filter or act on yet: only the way to a library
         _frame.ShowTools(false);
         _panelHost.IsVisible = false;
-        var create = Ui.Button("plus", "Bibliothek anlegen", "MatButton.Primary");
+        var create = Ui.Button("plus", T("Bibliothek anlegen", "Create library"), "MatButton.Primary");
         create.Click += (_, _) => Ui.MainOf(this)?.ShowLibraryForm(null);
-        _gridHost.Content = new EmptyState("image", "Noch keine Bibliothek",
-            "Eine Bibliothek ist ein Ordner mit Fotos – auf diesem Computer, auf der NAS (dann sehen alle Computer dieselbe Bibliothek) oder auf einem MatPhoto-Server. Die Alben sind Ordner, die du auch ohne diese App lesen kannst.",
+        _gridHost.Content = new EmptyState("image", T("Noch keine Bibliothek", "No library yet"),
+            T("Eine Bibliothek ist ein Ordner mit Fotos – auf diesem Computer, auf der NAS (dann sehen alle Computer dieselbe Bibliothek) oder auf einem MatPhoto-Server. Die Alben sind Ordner, die du auch ohne diese App lesen kannst.", "A library is a folder of photos – on this computer, on the NAS (then every computer sees the same library) or on a MatPhoto server. The albums are folders you can read without this app too."),
             create);
         _grid.SetPhotos([]);
         OnSelection();
@@ -477,7 +478,7 @@ public sealed class PhotosPage : UserControl
     {
         var count = _grid.SelectedIds.Count;
         var canWrite = LibraryService.CanWrite;
-        _selectionText.Text = _grid.Photos.Count == 0 ? "" : count == 0 ? $"{Formats.Count(_grid.Photos.Count)} Fotos" : $"{Formats.Count(count)} von {Formats.Count(_grid.Photos.Count)} ausgewählt";
+        _selectionText.Text = _grid.Photos.Count == 0 ? "" : count == 0 ? F("{0} Fotos", "{0} photos", Formats.Count(_grid.Photos.Count)) : F("{0} von {1} ausgewählt", "{0} of {1} selected", Formats.Count(count), Formats.Count(_grid.Photos.Count));
         _develop.IsEnabled = _grid.Current is not null;
         _export.IsEnabled = count > 0;
         _describe.IsVisible = AiService.CanDescribe || _describing is not null;
@@ -524,7 +525,7 @@ public sealed class PhotosPage : UserControl
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Core.Platform.StorageException)
         {
-            ShowMessage($"Das ging nicht: {exception.Message}", InfoSeverity.Error);
+            ShowMessage(F("Das ging nicht: {0}", "That didn’t work: {0}", exception.Message), InfoSeverity.Error);
         }
 
         Refresh(ids);
@@ -571,13 +572,13 @@ public sealed class PhotosPage : UserControl
         }
 
         _describing = new CancellationTokenSource();
-        _describe.Content = new IconLabel { Icon = "x", Text = "Beschreiben abbrechen" };
+        _describe.Content = new IconLabel { Icon = "x", Text = T("Beschreiben abbrechen", "Stop describing") };
         _frame.Message.Hide();
         var progress = new Progress<WorkProgress>(step =>
         {
             if (_describing is not null && step.Done < step.Total)
             {
-                ShowMessage($"Die KI beschreibt Foto {step.Done + 1} von {step.Total}: {step.Current} …", InfoSeverity.Info);
+                ShowMessage(F("Die KI beschreibt Foto {0} von {1}: {2} …", "The AI is describing photo {0} of {1}: {2} …", step.Done + 1, step.Total, step.Current), InfoSeverity.Info);
             }
         });
         try
@@ -594,7 +595,7 @@ public sealed class PhotosPage : UserControl
         }
         catch (OperationCanceledException)
         {
-            ShowMessage("Abgebrochen – was die KI schon beschrieben hat, bleibt.", InfoSeverity.Info);
+            ShowMessage(T("Abgebrochen – was die KI schon beschrieben hat, bleibt.", "Stopped – what the AI has already described stays."), InfoSeverity.Info);
         }
         catch (BusinessException exception)
         {
@@ -602,13 +603,13 @@ public sealed class PhotosPage : UserControl
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Core.Platform.StorageException)
         {
-            ShowMessage($"Das ging nicht: {exception.Message}", InfoSeverity.Error);
+            ShowMessage(F("Das ging nicht: {0}", "That didn’t work: {0}", exception.Message), InfoSeverity.Error);
         }
         finally
         {
             _describing.Dispose();
             _describing = null;
-            _describe.Content = new IconLabel { Icon = "sparkles", Text = "Mit KI beschreiben" };
+            _describe.Content = new IconLabel { Icon = "sparkles", Text = T("Mit KI beschreiben", "Describe with AI") };
             Refresh(ids);
             OnSelection();
         }
@@ -616,18 +617,18 @@ public sealed class PhotosPage : UserControl
 
     internal static string DescribedText(AiDescribeResult result)
     {
-        var text = result.Described == 1 ? "Die KI hat 1 Foto beschrieben" : $"Die KI hat {Formats.Count(result.Described)} Fotos beschrieben";
+        var text = result.Described == 1 ? T("Die KI hat 1 Foto beschrieben", "The AI described 1 photo") : F("Die KI hat {0} Fotos beschrieben", "The AI described {0} photos", Formats.Count(result.Described));
         if (result.Skipped > 0)
         {
-            text += result.Skipped == 1 ? ", 1 Video übersprungen" : $", {result.Skipped} Videos übersprungen";
+            text += result.Skipped == 1 ? T(", 1 Video übersprungen", ", skipped 1 video") : F(", {0} Videos übersprungen", ", skipped {0} videos", result.Skipped);
         }
 
-        return result.Failed > 0 ? $"{text}, {result.Failed} nicht: {string.Join(" · ", result.Errors.Take(2))}" : text + ".";
+        return result.Failed > 0 ? F("{0}, {1} nicht: {2}", "{0}, {1} not: {2}", text, result.Failed, string.Join(" · ", result.Errors.Take(2))) : text + ".";
     }
 
     private void OnDescribedInBackground(object? sender, AiDescribeResult result) => Ui.Post(() =>
     {
-        ShowMessage(DescribedText(result) + " (nach dem Import)", result.Failed > 0 ? InfoSeverity.Warning : InfoSeverity.Success);
+        ShowMessage(DescribedText(result) + T(" (nach dem Import)", " (after the import)"), result.Failed > 0 ? InfoSeverity.Warning : InfoSeverity.Success);
         _reloadTimer.Stop();
         _reloadTimer.Start();
     });
@@ -642,8 +643,8 @@ public sealed class PhotosPage : UserControl
 
     private async Task MoveAsync()
     {
-        var entries = AlbumService.List().Select(album => new ChoiceEntry(album.Path, "folder", album.Name, $"{album.Path} · {Formats.Count(album.PhotoCount)} Fotos")).ToList();
-        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), "In welches Album?", "Verschieben", entries) is { } path)
+        var entries = AlbumService.List().Select(album => new ChoiceEntry(album.Path, "folder", album.Name, F("{0} · {1} Fotos", "{0} · {1} photos", album.Path, Formats.Count(album.PhotoCount)))).ToList();
+        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), T("In welches Album?", "Into which album?"), T("Verschieben", "Move"), entries) is { } path)
         {
             await MoveToAsync([.. _grid.SelectedIds], path);
         }
@@ -651,37 +652,37 @@ public sealed class PhotosPage : UserControl
 
     internal async Task MoveToAsync(IReadOnlyList<long> ids, string albumPath)
     {
-        await RunAsync(() => AlbumService.MovePhotosAsync(ids, albumPath), ids.Count == 1 ? $"1 Foto nach „{Core.Files.LibraryLayout.NameOf(albumPath)}“ verschoben." : $"{ids.Count} Fotos nach „{Core.Files.LibraryLayout.NameOf(albumPath)}“ verschoben.");
+        await RunAsync(() => AlbumService.MovePhotosAsync(ids, albumPath), ids.Count == 1 ? F("1 Foto nach „{0}“ verschoben.", "Moved 1 photo to “{0}”.", Core.Files.LibraryLayout.NameOf(albumPath)) : F("{0} Fotos nach „{1}“ verschoben.", "Moved {0} photos to “{1}”.", ids.Count, Core.Files.LibraryLayout.NameOf(albumPath)));
         Reload();
     }
 
     private async Task AddToCollectionAsync()
     {
         var entries = CollectionService.List().Where(collection => !collection.IsSmart)
-            .Select(collection => new ChoiceEntry(collection.Id.ToString("D"), "layers", collection.Name, $"{Formats.Count(collection.Items.Count)} Fotos")).ToList();
+            .Select(collection => new ChoiceEntry(collection.Id.ToString("D"), "layers", collection.Name, F("{0} Fotos", "{0} photos", Formats.Count(collection.Items.Count)))).ToList();
         if (entries.Count == 0)
         {
-            ShowMessage("Es gibt noch keine Sammlung – lege eine mit + neben „Sammlungen“ an.", InfoSeverity.Info);
+            ShowMessage(T("Es gibt noch keine Sammlung – lege eine mit + neben „Sammlungen“ an.", "There is no collection yet – create one with + next to “Collections”."), InfoSeverity.Info);
             return;
         }
 
-        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), "Zu welcher Sammlung?", "Hinzufügen", entries) is { } key && Guid.TryParse(key, out var id))
+        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), T("Zu welcher Sammlung?", "To which collection?"), T("Hinzufügen", "Add"), entries) is { } key && Guid.TryParse(key, out var id))
         {
-            await RunAsync(() => CollectionService.AddAsync(id, [.. _grid.SelectedIds]), $"Zu „{CollectionService.Find(id)?.Name}“ hinzugefügt.");
+            await RunAsync(() => CollectionService.AddAsync(id, [.. _grid.SelectedIds]), F("Zu „{0}“ hinzugefügt.", "Added to “{0}”.", CollectionService.Find(id)?.Name));
         }
     }
 
     private async Task TrashAsync()
     {
         var count = _grid.SelectedIds.Count;
-        if (count == 0 || !await ConfirmDialog.AskAsync(Ui.WindowOf(this), count == 1 ? "Foto in den Papierkorb?" : $"{count} Fotos in den Papierkorb?",
-                "Die Dateien kommen in den Papierkorb der Bibliothek (Ordner .thixphoto/trash) – von dort holst du sie zurück, bis er geleert wird. Andere Computer sehen das sofort.",
-                "In den Papierkorb", isDestructive: true))
+        if (count == 0 || !await ConfirmDialog.AskAsync(Ui.WindowOf(this), count == 1 ? T("Foto in den Papierkorb?", "Move photo to trash?") : F("{0} Fotos in den Papierkorb?", "Move {0} photos to trash?", count),
+                T("Die Dateien kommen in den Papierkorb der Bibliothek (Ordner .thixphoto/trash) – von dort holst du sie zurück, bis er geleert wird. Andere Computer sehen das sofort.", "The files go into the library’s trash (folder .thixphoto/trash) – you can get them back from there until it is emptied. Other computers see it right away."),
+                T("In den Papierkorb", "Move to trash"), isDestructive: true))
         {
             return;
         }
 
-        await RunAsync(() => TrashService.TrashPhotosAsync([.. _grid.SelectedIds]), count == 1 ? "1 Foto ist im Papierkorb." : $"{count} Fotos sind im Papierkorb.");
+        await RunAsync(() => TrashService.TrashPhotosAsync([.. _grid.SelectedIds]), count == 1 ? T("1 Foto ist im Papierkorb.", "1 photo is in the trash.") : F("{0} Fotos sind im Papierkorb.", "{0} photos are in the trash.", count));
         Reload();
     }
 
@@ -689,9 +690,9 @@ public sealed class PhotosPage : UserControl
     private async Task TrashRejectedAsync()
     {
         var count = CatalogService.Count(PhotoScope.Rejected);
-        if (count == 0 || !await ConfirmDialog.AskAsync(Ui.WindowOf(this), count == 1 ? "Das abgelehnte Foto in den Papierkorb?" : $"Alle {count} abgelehnten Fotos in den Papierkorb?",
-                "Die Dateien kommen in den Papierkorb der Bibliothek – von dort holst du sie zurück, bis er geleert wird. Andere Computer sehen das sofort.",
-                "Alle in den Papierkorb", isDestructive: true))
+        if (count == 0 || !await ConfirmDialog.AskAsync(Ui.WindowOf(this), count == 1 ? T("Das abgelehnte Foto in den Papierkorb?", "Move the rejected photo to trash?") : F("Alle {0} abgelehnten Fotos in den Papierkorb?", "Move all {0} rejected photos to trash?", count),
+                T("Die Dateien kommen in den Papierkorb der Bibliothek – von dort holst du sie zurück, bis er geleert wird. Andere Computer sehen das sofort.", "The files go into the library’s trash – you can get them back from there until it is emptied. Other computers see it right away."),
+                T("Alle in den Papierkorb", "Move all to trash"), isDestructive: true))
         {
             return;
         }
@@ -700,7 +701,7 @@ public sealed class PhotosPage : UserControl
         await RunAsync(async () => trashed = await TrashService.TrashRejectedAsync());
         if (trashed > 0)
         {
-            ShowMessage(trashed == 1 ? "1 Foto ist im Papierkorb." : $"{trashed} Fotos sind im Papierkorb.", InfoSeverity.Success);
+            ShowMessage(trashed == 1 ? T("1 Foto ist im Papierkorb.", "1 photo is in the trash.") : F("{0} Fotos sind im Papierkorb.", "{0} photos are in the trash.", trashed), InfoSeverity.Success);
         }
 
         Reload();
@@ -731,7 +732,7 @@ public sealed class PhotosPage : UserControl
         catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException)
         {
             // why nothing was copied: a refusal says it in its own words, an error of the place after what failed
-            var failure = exception is BusinessException ? exception.Message : $"Die Entwicklung konnte nicht gelesen werden: {exception.Message}";
+            var failure = exception is BusinessException ? exception.Message : F("Die Entwicklung konnte nicht gelesen werden: {0}", "The develop settings could not be read: {0}", exception.Message);
             if (version == _copyVersion)
             {
                 _copied = null;
@@ -745,7 +746,7 @@ public sealed class PhotosPage : UserControl
         if (version == _copyVersion)
         {
             _copied = copied;
-            ShowMessage("Die Entwicklung ist kopiert (ohne Zuschnitt und Drehung) – mit Strg+Umschalt+V auf andere Fotos übertragen.", InfoSeverity.Info);
+            ShowMessage(T("Die Entwicklung ist kopiert (ohne Zuschnitt und Drehung) – mit Strg+Umschalt+V auf andere Fotos übertragen.", "The develop settings are copied (without crop and rotation) – paste them onto other photos with Ctrl+Shift+V."), InfoSeverity.Info);
             _panel.Show(_grid.SelectedPhotos, _grid.Current);
         }
 
@@ -770,13 +771,13 @@ public sealed class PhotosPage : UserControl
         var copying = _copying;
         if (!copying.IsCompleted)
         {
-            ShowMessage("Die kopierte Entwicklung wird noch gelesen – sie wird gleich eingefügt …", InfoSeverity.Info);
+            ShowMessage(T("Die kopierte Entwicklung wird noch gelesen – sie wird gleich eingefügt …", "The copied develop settings are still being read – they’ll be pasted in a moment …"), InfoSeverity.Info);
         }
 
         var (copied, failure) = await copying;
         if (failure is not null)
         {
-            ShowMessage($"Nichts eingefügt. {failure}", InfoSeverity.Error);
+            ShowMessage(F("Nichts eingefügt. {0}", "Nothing pasted. {0}", failure), InfoSeverity.Error);
             return;
         }
 
@@ -807,7 +808,7 @@ public sealed class PhotosPage : UserControl
 
         var command = OperatingSystem.IsMacOS() ? "Cmd" : "Ctrl";
         var menu = new ContextMenu();
-        menu.Items.Add(Item("Entwickeln", "sliders", () =>
+        menu.Items.Add(Item(T("Entwickeln", "Develop"), "sliders", () =>
         {
             if (_grid.Current is { } photo)
             {
@@ -815,33 +816,33 @@ public sealed class PhotosPage : UserControl
             }
         }, "Enter"));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item("Favorit", "heart", () => _ = ChangeMarksAsync(ids => CatalogService.SetFlagAsync(ids, PhotoFlag.Pick)), "P"));
-        menu.Items.Add(Item("Ablehnen", "x-circle", () => _ = ChangeMarksAsync(ids => CatalogService.SetFlagAsync(ids, PhotoFlag.Reject)), "X"));
-        menu.Items.Add(Item("Markierung aufheben", "circle", () => _ = ChangeMarksAsync(ids => CatalogService.SetFlagAsync(ids, PhotoFlag.None)), "U"));
+        menu.Items.Add(Item(T("Favorit", "Favorite"), "heart", () => _ = ChangeMarksAsync(ids => CatalogService.SetFlagAsync(ids, PhotoFlag.Pick)), "P"));
+        menu.Items.Add(Item(T("Ablehnen", "Reject"), "x-circle", () => _ = ChangeMarksAsync(ids => CatalogService.SetFlagAsync(ids, PhotoFlag.Reject)), "X"));
+        menu.Items.Add(Item(T("Markierung aufheben", "Remove flag"), "circle", () => _ = ChangeMarksAsync(ids => CatalogService.SetFlagAsync(ids, PhotoFlag.None)), "U"));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item("Entwicklung kopieren", "copy", CopyDevelop, $"{command}+Shift+C"));
-        menu.Items.Add(Item("Entwicklung einfügen", "paste", () => _ = PasteDevelopAsync(), $"{command}+Shift+V"));
-        menu.Items.Add(Item("Entwicklung zurücksetzen", "restore", () => _ = ChangeMarksAsync(ids => DevelopService.ResetAsync(ids))));
-        var turnLeft = Item("Nach links drehen", Ui.TurnIconName, () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, -1)), $"{command}+Left");
-        var turnRight = Item("Nach rechts drehen", Ui.TurnIconName, () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, 1)), $"{command}+Right");
+        menu.Items.Add(Item(T("Entwicklung kopieren", "Copy develop settings"), "copy", CopyDevelop, $"{command}+Shift+C"));
+        menu.Items.Add(Item(T("Entwicklung einfügen", "Paste develop settings"), "paste", () => _ = PasteDevelopAsync(), $"{command}+Shift+V"));
+        menu.Items.Add(Item(T("Entwicklung zurücksetzen", "Reset develop settings"), "restore", () => _ = ChangeMarksAsync(ids => DevelopService.ResetAsync(ids))));
+        var turnLeft = Item(T("Nach links drehen", "Rotate left"), Ui.TurnIconName, () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, -1)), $"{command}+Left");
+        var turnRight = Item(T("Nach rechts drehen", "Rotate right"), Ui.TurnIconName, () => _ = ChangeMarksAsync(ids => DevelopService.RotateAsync(ids, 1)), $"{command}+Right");
         turnLeft.Icon = Ui.TurnIcon(right: false, 16);
         menu.Items.Add(turnLeft);
         menu.Items.Add(turnRight);
         menu.Items.Add(new Separator());
-        var describe = Item("Mit KI beschreiben", "sparkles", () => _ = DescribeAsync());
+        var describe = Item(T("Mit KI beschreiben", "Describe with AI"), "sparkles", () => _ = DescribeAsync());
         menu.Items.Add(describe);
-        menu.Items.Add(Item("Exportieren …", "export", () => _ = ExportAsync(), $"{command}+E"));
-        menu.Items.Add(Item("In Album verschieben …", "folder", () => _ = MoveAsync()));
-        menu.Items.Add(Item("Zu Sammlung hinzufügen …", "layers", () => _ = AddToCollectionAsync()));
-        menu.Items.Add(Item("Im Ordner zeigen", "folder-open", ShowInFolder));
+        menu.Items.Add(Item(T("Exportieren …", "Export …"), "export", () => _ = ExportAsync(), $"{command}+E"));
+        menu.Items.Add(Item(T("In Album verschieben …", "Move to album …"), "folder", () => _ = MoveAsync()));
+        menu.Items.Add(Item(T("Zu Sammlung hinzufügen …", "Add to collection …"), "layers", () => _ = AddToCollectionAsync()));
+        menu.Items.Add(Item(T("Im Ordner zeigen", "Show in folder"), "folder-open", ShowInFolder));
         menu.Items.Add(new Separator());
-        menu.Items.Add(Item("In den Papierkorb", "trash", () => _ = TrashAsync(), "Delete"));
+        menu.Items.Add(Item(T("In den Papierkorb", "Move to trash"), "trash", () => _ = TrashAsync(), "Delete"));
         menu.Opening += (_, _) =>
         {
             var canWrite = LibraryService.CanWrite && _grid.SelectedIds.Count > 0;
             foreach (var item in menu.Items.OfType<MenuItem>())
             {
-                item.IsEnabled = _grid.SelectedIds.Count > 0 && (canWrite || item.Header is "Exportieren …" or "Im Ordner zeigen" or "Entwicklung kopieren");
+                item.IsEnabled = _grid.SelectedIds.Count > 0 && (canWrite || item.Header is string header && (header == T("Exportieren …", "Export …") || header == T("Im Ordner zeigen", "Show in folder") || header == T("Entwicklung kopieren", "Copy develop settings")));
             }
 
             describe.IsVisible = AiService.CanDescribe;
@@ -961,15 +962,15 @@ internal sealed class InfoPanel : StackPanel
     private readonly FlagButtons _flag = new();
     private readonly LabelPicker _label = new();
     private readonly KeywordEditor _keywords = new();
-    private readonly TextBox _title = new() { Watermark = "Titel" };
-    private readonly TextBox _caption = new() { Watermark = "Beschreibung", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 64 };
-    private readonly ComboBox _preset = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = "Look oder Vorgabe anwenden …" };
+    private readonly TextBox _title = new() { Watermark = T("Titel", "Title") };
+    private readonly TextBox _caption = new() { Watermark = T("Beschreibung", "Caption"), AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 64 };
+    private readonly ComboBox _preset = new() { HorizontalAlignment = HorizontalAlignment.Stretch, PlaceholderText = T("Look oder Vorgabe anwenden …", "Apply a look or preset …") };
     private List<(string Text, Func<IReadOnlyCollection<long>, Task> Apply)> _quickLooks = [];
-    private readonly Button _paste = Ui.Button("paste", "Einfügen");
+    private readonly Button _paste = Ui.Button("paste", T("Einfügen", "Paste"));
     private readonly StackPanel _editors = new() { Spacing = 8 };
     private readonly StackPanel _people = new() { Spacing = 6 };
-    private readonly TextBlock _peopleSection = Section("Personen");
-    private readonly TextBlock _empty = new() { Text = "Wähle ein Foto, um es hier zu sehen und zu bewerten.", TextWrapping = TextWrapping.Wrap };
+    private readonly TextBlock _peopleSection = Section(T("Personen", "People"));
+    private readonly TextBlock _empty = new() { Text = T("Wähle ein Foto, um es hier zu sehen und zu bewerten.", "Choose a photo to see and rate it here."), TextWrapping = TextWrapping.Wrap };
     private IReadOnlyList<PhotoRecord> _photos = [];
     private PhotoRecord? _current;
     private bool _isShowing;
@@ -983,9 +984,9 @@ internal sealed class InfoPanel : StackPanel
         _empty.Themed("MatText.Muted");
         _facts.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _facts.FontSize = MatTokens.Type.FsSm;
-        AutomationProperties.SetName(_title, "Titel");
-        AutomationProperties.SetName(_caption, "Beschreibung");
-        AutomationProperties.SetName(_preset, "Look oder Vorgabe anwenden");
+        AutomationProperties.SetName(_title, T("Titel", "Title"));
+        AutomationProperties.SetName(_caption, T("Beschreibung", "Caption"));
+        AutomationProperties.SetName(_preset, T("Look oder Vorgabe anwenden", "Apply a look or preset"));
         var previewFrame = new Border { Child = _preview, CornerRadius = new CornerRadius(10), ClipToBounds = true, Padding = new Thickness(8) };
         previewFrame.Use(Border.BackgroundProperty, "Mat.Surface2");
 
@@ -1020,24 +1021,24 @@ internal sealed class InfoPanel : StackPanel
                 _isShowing = false;
             });
         };
-        var copy = Ui.Button("copy", "Kopieren");
+        var copy = Ui.Button("copy", T("Kopieren", "Copy"));
         copy.Click += (_, _) => _page.CopyDevelop();
         _paste.Click += (_, _) => _ = _page.PasteDevelopAsync();
-        var reset = Ui.Button("restore", "Zurücksetzen");
+        var reset = Ui.Button("restore", T("Zurücksetzen", "Reset"));
         reset.Click += (_, _) => _ = _page.ChangeMarksAsync(ids => DevelopService.ResetAsync(ids));
 
-        _editors.Children.Add(Section("Bewertung"));
+        _editors.Children.Add(Section(T("Bewertung", "Rating")));
         _editors.Children.Add(_rating);
         _editors.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 18, Margin = new Thickness(0, 4, 0, 0), Children = { _flag, _label } });
         _editors.Children.Add(_peopleSection);
         _editors.Children.Add(_people);
-        _editors.Children.Add(Section("Stichwörter"));
+        _editors.Children.Add(Section(T("Stichwörter", "Keywords")));
         _editors.Children.Add(_keywords);
-        _editors.Children.Add(Section("Titel und Beschreibung"));
+        _editors.Children.Add(Section(T("Titel und Beschreibung", "Title and caption")));
         _editors.Children.Add(_title);
         _editors.Children.Add(_caption);
         _editors.Children.Add(new WrapPanel { Children = { Spaced(_page.DescribeButton) } });
-        _editors.Children.Add(Section("Schnellentwicklung"));
+        _editors.Children.Add(Section(T("Schnellentwicklung", "Quick develop")));
         _editors.Children.Add(_preset);
         _editors.Children.Add(new WrapPanel { Children = { Spaced(copy), Spaced(_paste), Spaced(reset) } });
 
@@ -1062,14 +1063,14 @@ internal sealed class InfoPanel : StackPanel
             var name = new AutoCompleteBox
             {
                 Text = face.Name ?? "",
-                Watermark = "Wer ist das?",
+                Watermark = T("Wer ist das?", "Who is this?"),
                 ItemsSource = names,
                 MinimumPrefixLength = 1,
                 FilterMode = AutoCompleteFilterMode.StartsWith,
                 VerticalAlignment = VerticalAlignment.Center,
                 IsEnabled = LibraryService.CanWrite,
             };
-            AutomationProperties.SetName(name, "Name der Person");
+            AutomationProperties.SetName(name, T("Name der Person", "Name of the person"));
             async Task NameAsync()
             {
                 var text = PeopleService.Clean(name.Text);
@@ -1078,7 +1079,7 @@ internal sealed class InfoPanel : StackPanel
                     return;
                 }
 
-                await _page.RunPeopleAsync(() => PeopleService.AssignAsync([face.FaceId], text), $"„{text}“ steht jetzt in der XMP-Datei.");
+                await _page.RunPeopleAsync(() => PeopleService.AssignAsync([face.FaceId], text), F("„{0}“ steht jetzt in der XMP-Datei.", "“{0}” is now in the XMP file.", text));
             }
 
             name.KeyDown += async (_, e) =>
@@ -1091,8 +1092,8 @@ internal sealed class InfoPanel : StackPanel
             };
             name.LostFocus += async (_, _) => await NameAsync();
             var open = new Button { Content = new MatIcon { Icon = "chevron-right", Size = 16 }, Padding = new Thickness(6), IsVisible = face.PersonId is not null, VerticalAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(open, "Person öffnen");
-            ToolTip.SetTip(open, "Person öffnen");
+            AutomationProperties.SetName(open, T("Person öffnen", "Open person"));
+            ToolTip.SetTip(open, T("Person öffnen", "Open person"));
             open.Click += (_, _) =>
             {
                 if (face.PersonId is { } id)
@@ -1131,7 +1132,7 @@ internal sealed class InfoPanel : StackPanel
 
             var canWrite = LibraryService.CanWrite;
             _editors.IsEnabled = canWrite;
-            _name.Text = photos.Count > 1 ? $"{Formats.Count(photos.Count)} Fotos ausgewählt" : photo.FileName;
+            _name.Text = photos.Count > 1 ? F("{0} Fotos ausgewählt", "{0} photos selected", Formats.Count(photos.Count)) : photo.FileName;
             _facts.Text = Facts(photo, photos.Count);
             var marks = photos.Select(each => each.Marks).ToList();
             _rating.Rating = marks.All(each => each.Rating == marks[0].Rating) ? marks[0].Rating : 0;
@@ -1150,12 +1151,12 @@ internal sealed class InfoPanel : StackPanel
                 _caption.Text = marks.All(each => each.Caption == marks[0].Caption) ? marks[0].Caption : "";
             }
 
-            _title.Watermark = marks.All(each => each.Title == marks[0].Title) ? "Titel" : "(verschiedene)";
+            _title.Watermark = marks.All(each => each.Title == marks[0].Title) ? T("Titel", "Title") : T("(verschiedene)", "(various)");
             // MatPhoto's looks and the person's own presets – for every chosen photo at once
             _quickLooks =
             [
                 .. LookService.All.Select(look => ($"{look.Group} › {look.Name}", (Func<IReadOnlyCollection<long>, Task>)(ids => LookService.ApplyAsync(ids, look.Key)))),
-                .. PresetService.ListDevelop().Select(preset => ($"Eigene › {(preset.Group.Length > 0 ? $"{preset.Group} › " : "")}{preset.Name}",
+                .. PresetService.ListDevelop().Select(preset => ($"{T("Eigene", "Custom")} › {(preset.Group.Length > 0 ? $"{preset.Group} › " : "")}{preset.Name}",
                     (Func<IReadOnlyCollection<long>, Task>)(ids => DevelopService.ApplyPresetAsync(ids, preset.Id)))),
             ];
             _preset.ItemsSource = _quickLooks.Select(look => look.Text).ToList();
@@ -1216,7 +1217,7 @@ internal sealed class InfoPanel : StackPanel
 
     private static string Facts(PhotoRecord photo, int count)
     {
-        var lines = new List<string> { photo.TakenDate.ToString("dddd, d. MMMM yyyy, HH:mm", Formats.German) };
+        var lines = new List<string> { photo.TakenDate.ToString(T("dddd, d. MMMM yyyy, HH:mm", "dddd, MMMM d, yyyy, HH:mm"), CultureInfo.CurrentCulture) };
         if (photo.Camera.Length > 0)
         {
             lines.Add(photo.LensModel is { Length: > 0 } lens ? $"{photo.Camera} · {lens}" : photo.Camera);
@@ -1225,12 +1226,12 @@ internal sealed class InfoPanel : StackPanel
         var exposure = new List<string>();
         if (photo.FNumber is { } f)
         {
-            exposure.Add($"f/{f.ToString("0.#", Formats.German)}");
+            exposure.Add($"f/{f.ToString("0.#", CultureInfo.CurrentCulture)}");
         }
 
         if (photo.ExposureTime is { } time && time > 0)
         {
-            exposure.Add(time >= 1 ? $"{time.ToString("0.#", Formats.German)} s" : $"1/{Math.Round(1 / time)} s");
+            exposure.Add(time >= 1 ? $"{time.ToString("0.#", CultureInfo.CurrentCulture)} s" : $"1/{Math.Round(1 / time)} s");
         }
 
         if (photo.Iso is { } iso)
@@ -1240,7 +1241,7 @@ internal sealed class InfoPanel : StackPanel
 
         if (photo.FocalLength is { } focal)
         {
-            exposure.Add($"{focal.ToString("0", Formats.German)} mm");
+            exposure.Add($"{focal.ToString("0", CultureInfo.CurrentCulture)} mm");
         }
 
         if (exposure.Count > 0)
@@ -1252,13 +1253,13 @@ internal sealed class InfoPanel : StackPanel
         lines.Add(photo.IsRaw ? $"RAW · {size}" : size);
         if (photo.Latitude is { } latitude && photo.Longitude is { } longitude)
         {
-            lines.Add($"Ort {latitude.ToString("0.0000", Formats.German)}, {longitude.ToString("0.0000", Formats.German)}");
+            lines.Add(F("Ort {0:0.0000}, {1:0.0000}", "Place {0:0.0000}, {1:0.0000}", latitude, longitude));
         }
 
-        lines.Add(photo.AlbumPath.Length > 0 ? $"Album {photo.AlbumPath}" : "Ohne Album (Wurzel der Bibliothek)");
+        lines.Add(photo.AlbumPath.Length > 0 ? F("Album {0}", "Album {0}", photo.AlbumPath) : T("Ohne Album (Wurzel der Bibliothek)", "No album (root of the library)"));
         if (count > 1)
         {
-            lines.Insert(0, $"Zuletzt gewählt: {photo.FileName}");
+            lines.Insert(0, F("Zuletzt gewählt: {0}", "Last chosen: {0}", photo.FileName));
         }
 
         return string.Join('\n', lines);

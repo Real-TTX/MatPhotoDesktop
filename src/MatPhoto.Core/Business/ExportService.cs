@@ -20,7 +20,7 @@ public static class ExportService
         LibraryService.BindTo(session);
         if (!Path.IsPathFullyQualified(folder))
         {
-            throw new BusinessException("Wähle einen Ordner für den Export.", "Folder");
+            throw new BusinessException(T("Wähle einen Ordner für den Export.", "Choose a folder for the export."), "Folder");
         }
 
         try
@@ -29,13 +29,13 @@ public static class ExportService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new BusinessException($"In den Ordner „{folder}“ kann nicht geschrieben werden.", "Folder");
+            throw new BusinessException(F("In den Ordner „{0}“ kann nicht geschrieben werden.", "The folder “{0}” can’t be written to.", folder), "Folder");
         }
 
         var photos = session.Store.FindMany(ids).OrderBy(photo => photo.TakenDate).ToList();
         if (photos.Count == 0)
         {
-            throw new BusinessException("Wähle Fotos oder Videos für den Export.");
+            throw new BusinessException(T("Wähle Fotos oder Videos für den Export.", "Choose photos or videos for the export."));
         }
 
         var errors = new List<string>();
@@ -93,10 +93,10 @@ public static class ExportService
         var session = LibraryService.RequireSession();
         LibraryService.BindTo(session);
         session.EnsureWritable();
-        var photo = CatalogService.Find(id) ?? throw new BusinessException("Das Foto gibt es nicht mehr.");
+        var photo = CatalogService.Find(id) ?? throw new BusinessException(T("Das Foto gibt es nicht mehr.", "The photo no longer exists."));
         if (photo.Kind != MediaKind.Photo)
         {
-            throw new BusinessException("Von einem Video speichert MatPhoto keine Kopie.");
+            throw new BusinessException(T("Von einem Video speichert MatPhoto keine Kopie.", "MatPhoto doesn’t save a copy of a video."));
         }
 
         var original = await session.Source.GetOriginalAsync(photo, cancellationToken);
@@ -111,7 +111,7 @@ public static class ExportService
             await File.WriteAllBytesAsync(file, bytes, cancellationToken);
             var path = (await session.Source.ImportFileAsync(session.Store, file, photo.AlbumPath, move: true, keepDuplicate: true, cancellationToken)).Path;
             LibraryService.RaiseChanged();
-            var copy = session.Store.FindByPath(path) ?? throw new BusinessException("Die Kopie ist gespeichert, aber noch nicht im Verzeichnis – lies die Bibliothek neu ein.");
+            var copy = session.Store.FindByPath(path) ?? throw new BusinessException(T("Die Kopie ist gespeichert, aber noch nicht im Verzeichnis – lies die Bibliothek neu ein.", "The copy is saved but not in the index yet – rescan the library."));
 
             // the copy is found like the original (stars, keywords, title …); a favourite or a rejected photo stays one photo
             await CatalogService.ChangeMarksAsync([copy.Id], _ => photo.Marks with { Flag = PhotoFlag.None }, cancellationToken);

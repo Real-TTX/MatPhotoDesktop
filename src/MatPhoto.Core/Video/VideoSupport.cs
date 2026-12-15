@@ -57,7 +57,7 @@ public static class VideoSupport
     {
         if (!IsAvailable)
         {
-            throw new BusinessException("Die Videowiedergabe ist auf diesem Computer nicht verfügbar.");
+            throw new BusinessException(T("Die Videowiedergabe ist auf diesem Computer nicht verfügbar.", "Video playback is not available on this computer."));
         }
     }
 
@@ -91,7 +91,7 @@ public static class VideoSupport
         var folder = Candidates().FirstOrDefault(candidate => File.Exists(Path.Combine(candidate, avcodec)));
         if (folder is null)
         {
-            return Fail(null, "die Video-Bibliotheken fehlen", $"no folder holds {avcodec} ({string.Join("; ", Candidates().Distinct())})");
+            return Fail(null, T("die Video-Bibliotheken fehlen", "the video libraries are missing"), $"no folder holds {avcodec} ({string.Join("; ", Candidates().Distinct())})");
         }
 
         try
@@ -102,13 +102,13 @@ public static class VideoSupport
             var codec = ffmpeg.avcodec_version() >> 16;
             if (format != Major || codec != Major)
             {
-                return Fail(folder, "die Video-Bibliotheken haben die falsche Version", $"avformat {format}, avcodec {codec}; {Major} expected");
+                return Fail(folder, T("die Video-Bibliotheken haben die falsche Version", "the video libraries have the wrong version"), $"avformat {format}, avcodec {codec}; {Major} expected");
             }
 
             var license = ffmpeg.avcodec_license() ?? "";
             if (!license.StartsWith("LGPL", StringComparison.Ordinal))
             {
-                return Fail(folder, "die Video-Bibliotheken haben eine andere Lizenz als LGPL", $"licence {license}");
+                return Fail(folder, T("die Video-Bibliotheken haben eine andere Lizenz als LGPL", "the video libraries have a license other than LGPL"), $"licence {license}");
             }
 
             ffmpeg.av_log_set_level(ffmpeg.AV_LOG_ERROR);
@@ -120,7 +120,7 @@ public static class VideoSupport
         catch (Exception exception) when (exception is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException or TypeInitializationException
                                               or NotSupportedException or InvalidOperationException)
         {
-            return Fail(folder, "die Video-Bibliotheken lassen sich nicht laden", exception.GetBaseException().Message);
+            return Fail(folder, T("die Video-Bibliotheken lassen sich nicht laden", "the video libraries cannot be loaded"), exception.GetBaseException().Message);
         }
     }
 

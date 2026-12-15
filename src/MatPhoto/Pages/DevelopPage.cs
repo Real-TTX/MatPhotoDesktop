@@ -32,7 +32,7 @@ public sealed class DevelopPage : UserControl
 {
     private static readonly (string Text, double? Ratio)[] Ratios =
     [
-        ("Frei", null),
+        (T("Frei", "Free"), null),
         ("Original", 0),
         ("1 : 1", 1),
         ("4 : 3", 4.0 / 3),
@@ -59,30 +59,30 @@ public sealed class DevelopPage : UserControl
     private readonly DevelopPanel _panel = new(withGeometry: true);
     private readonly LookGallery _looks = new();
     private readonly TabControl _tabs = new() { Padding = new Thickness(0, 8, 0, 0) };
-    private readonly TabItem _editTab = new() { Header = "Bearbeiten" };
+    private readonly TabItem _editTab = new() { Header = T("Bearbeiten", "Edit") };
     private readonly TabItem _looksTab = new() { Header = "Looks" };
-    private readonly TabItem _assistantTab = new() { Header = "Assistent" };
-    private readonly Button _previous = IconButton("chevron-left", "Vorheriges Foto (←)");
-    private readonly Button _next = IconButton("chevron-right", "Nächstes Foto (→)");
-    private readonly Button _undo = IconButton("undo", $"Rückgängig ({Ui.CommandKey.Name}+Z)");
-    private readonly Button _redo = IconButton("redo", $"Wiederholen ({Ui.CommandKey.Name}+Y)");
-    private readonly Button _rotateLeft = IconButton(Ui.TurnIcon(right: false, 18), $"Nach links drehen ({Ui.CommandKey.Name}+←)");
-    private readonly Button _rotateRight = IconButton(Ui.TurnIcon(right: true, 18), $"Nach rechts drehen ({Ui.CommandKey.Name}+→)");
-    private readonly ToggleButton _flip = IconToggle("columns", "Spiegeln");
-    private readonly Button _crop = IconButton("crop", "Zuschneiden und ausrichten am Foto (R)");
-    private readonly ToggleButton _compare = IconToggle("split-cells", "Vergleichen (Y): vorher | nachher – nur vorher, solange V gedrückt ist");
-    private readonly Button _copy = Ui.Button("save-as", "Kopie speichern");
-    private readonly Button _openInMatPhoto = IconButton("external", "In MatPhoto öffnen");
+    private readonly TabItem _assistantTab = new() { Header = T("Assistent", "Assistant") };
+    private readonly Button _previous = IconButton("chevron-left", T("Vorheriges Foto (←)", "Previous photo (←)"));
+    private readonly Button _next = IconButton("chevron-right", T("Nächstes Foto (→)", "Next photo (→)"));
+    private readonly Button _undo = IconButton("undo", F("Rückgängig ({0}+Z)", "Undo ({0}+Z)", Ui.CommandKey.Name));
+    private readonly Button _redo = IconButton("redo", F("Wiederholen ({0}+Y)", "Redo ({0}+Y)", Ui.CommandKey.Name));
+    private readonly Button _rotateLeft = IconButton(Ui.TurnIcon(right: false, 18), F("Nach links drehen ({0}+←)", "Rotate left ({0}+←)", Ui.CommandKey.Name));
+    private readonly Button _rotateRight = IconButton(Ui.TurnIcon(right: true, 18), F("Nach rechts drehen ({0}+→)", "Rotate right ({0}+→)", Ui.CommandKey.Name));
+    private readonly ToggleButton _flip = IconToggle("columns", T("Spiegeln", "Flip"));
+    private readonly Button _crop = IconButton("crop", T("Zuschneiden und ausrichten am Foto (R)", "Crop and straighten on the photo (R)"));
+    private readonly ToggleButton _compare = IconToggle("split-cells", T("Vergleichen (Y): vorher | nachher – nur vorher, solange V gedrückt ist", "Compare (Y): before | after – only before while V is held"));
+    private readonly Button _copy = Ui.Button("save-as", T("Kopie speichern", "Save a copy"));
+    private readonly Button _openInMatPhoto = IconButton("external", T("In MatPhoto öffnen", "Open in MatPhoto"));
     private readonly StackPanel _matPhotoGroup = new() { Orientation = Orientation.Horizontal, Spacing = 4, IsVisible = false };
-    private readonly ToggleButton _panelToggle = new() { Content = new IconLabel { Icon = "sliders", Text = "Bearbeiten" } };
-    private readonly ToggleButton _filmstripToggle = IconToggle("footer", "Filmstreifen zeigen oder ausblenden");
+    private readonly ToggleButton _panelToggle = new() { Content = new IconLabel { Icon = "sliders", Text = T("Bearbeiten", "Edit") } };
+    private readonly ToggleButton _filmstripToggle = IconToggle("footer", T("Filmstreifen zeigen oder ausblenden", "Show or hide the filmstrip"));
     private readonly Button _zoomText = new() { MinWidth = 86 };
     private readonly Border _saveChip = new() { Padding = new Thickness(10, 5), CornerRadius = new CornerRadius(14), VerticalAlignment = VerticalAlignment.Center };
     private readonly MatIcon _saveIcon = new() { Size = 14 };
     private readonly TextBlock _saveText = new() { FontSize = MatTokens.Type.FsSm };
     private readonly Border _side = new() { Width = 340, BorderThickness = new Thickness(1, 0, 0, 0) };
-    private readonly Button _reset = Ui.Button("restore", "Zurücksetzen");
-    private readonly Button _savePreset = Ui.Button("save", "Als Vorgabe speichern …");
+    private readonly Button _reset = Ui.Button("restore", T("Zurücksetzen", "Reset"));
+    private readonly Button _savePreset = Ui.Button("save", T("Als Vorgabe speichern …", "Save as preset …"));
     private readonly TextBlock _saveWhere = new() { FontSize = MatTokens.Type.FsSm, TextWrapping = TextWrapping.Wrap };
     private readonly Border _toast = new() { IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(16, 14, 16, 0), Padding = new Thickness(14, 10), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), MaxWidth = 560 };
     private readonly MatIcon _toastIcon = new() { Size = 18, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 10, 0) };
@@ -91,12 +91,12 @@ public sealed class DevelopPage : UserControl
     private readonly Border _cropBar = new() { IsVisible = false, Padding = new Thickness(12, 6), CornerRadius = new CornerRadius(10), Margin = new Thickness(12, 6, 12, 6) };
     private readonly DockPanel _bottom = new() { Margin = new Thickness(14, 6, 12, 6) };
     private readonly ComboBox _ratio = new() { MinWidth = 110 };
-    private readonly Button _swapRatio = new() { Content = "Hoch/Quer", Padding = new Thickness(10, 6) };
+    private readonly Button _swapRatio = new() { Content = T("Hoch/Quer", "Portrait/Landscape"), Padding = new Thickness(10, 6) };
     private readonly Slider _angle = new() { Minimum = -45, Maximum = 45, Width = 150, SmallChange = 0.1, LargeChange = 1, VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _angleValue = new() { MinWidth = 44, VerticalAlignment = VerticalAlignment.Center, FontSize = MatTokens.Type.FsSm };
-    private readonly TextBox _wish = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 76, Watermark = "Was soll sich ändern? Zum Beispiel: wärmer und etwas dramatischer" };
-    private readonly Button _ask = Ui.Button("sparkles", "Anwenden", "MatButton.Primary");
-    private readonly Button _stopAsking = Ui.Button("x", "Abbrechen");
+    private readonly TextBox _wish = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 76, Watermark = T("Was soll sich ändern? Zum Beispiel: wärmer und etwas dramatischer", "What should change? For example: warmer and a bit more dramatic") };
+    private readonly Button _ask = Ui.Button("sparkles", T("Anwenden", "Apply"), "MatButton.Primary");
+    private readonly Button _stopAsking = Ui.Button("x", T("Abbrechen", "Cancel"));
     private readonly StackPanel _thinking = new() { Orientation = Orientation.Horizontal, Spacing = 10, IsVisible = false };
     private readonly InfoBar _assistantMessage = new();
     private readonly DispatcherTimer _saveTimer = new() { Interval = TimeSpan.FromMilliseconds(600) };
@@ -181,10 +181,10 @@ public sealed class DevelopPage : UserControl
         this.Use(BackgroundProperty, "Mat.Surface");
         _status.Themed("MatText.Muted");
         _detail.Themed("MatText.Muted");
-        AutomationProperties.SetName(_stage, "Foto");
-        AutomationProperties.SetName(_filmstrip, "Filmstreifen");
-        AutomationProperties.SetName(_panelToggle, "Bearbeiten");
-        ToolTip.SetTip(_panelToggle, "Werkzeuge, Looks und Assistent zeigen oder ausblenden (E) – ausgeblendet ist es ein reiner Betrachter");
+        AutomationProperties.SetName(_stage, T("Foto", "Photo"));
+        AutomationProperties.SetName(_filmstrip, T("Filmstreifen", "Filmstrip"));
+        AutomationProperties.SetName(_panelToggle, T("Bearbeiten", "Edit"));
+        ToolTip.SetTip(_panelToggle, T("Werkzeuge, Looks und Assistent zeigen oder ausblenden (E) – ausgeblendet ist es ein reiner Betrachter", "Show or hide tools, looks and assistant (E) – hidden, it is just a viewer"));
 
         Content = BuildLayout();
         Focusable = true;
@@ -449,7 +449,7 @@ public sealed class DevelopPage : UserControl
             if (version == _showVersion)
             {
                 _saveError = exception.Message;
-                Toast($"Die Entwicklung konnte nicht gespeichert werden: {exception.Message}", InfoSeverity.Error, isSaveError: true);
+                Toast(F("Die Entwicklung konnte nicht gespeichert werden: {0}", "The development could not be saved: {0}", exception.Message), InfoSeverity.Error, isSaveError: true);
             }
         }
         finally
@@ -476,7 +476,7 @@ public sealed class DevelopPage : UserControl
     private Control BuildLayout()
     {
         // the bar above: back, photos, name | undo, redo | turn, mirror, crop | compare | saved | panel
-        var back = IconButton("back", "Zurück zum Raster (Esc)");
+        var back = IconButton("back", T("Zurück zum Raster (Esc)", "Back to the grid (Esc)"));
         back.Click += (_, _) => Ui.MainOf(this)?.GoBack();
         _previous.Click += (_, _) => Step(-1);
         _next.Click += (_, _) => Step(1);
@@ -505,7 +505,7 @@ public sealed class DevelopPage : UserControl
         _matPhotoGroup.Children.Add(_openInMatPhoto);
         _matPhotoGroup.Children.Add(Separator());
         _saveChip.Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _saveIcon, _saveText } };
-        AutomationProperties.SetName(_saveChip, "Gespeichert");
+        AutomationProperties.SetName(_saveChip, T("Gespeichert", "Saved"));
 
         var top = new DockPanel { Margin = new Thickness(10, 8, 12, 8) };
         top.Children.Add(Ui.Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { back, _previous, _next } }, Dock.Left));
@@ -526,12 +526,12 @@ public sealed class DevelopPage : UserControl
         stageFrame.Child = new Panel { Children = { _stage, _status, _fullLoading, _toast } };
 
         // the bar below: marks | filmstrip, zoom
-        var zoomOut = IconButton("zoom-out", "Verkleinern (−)");
-        var zoomIn = IconButton("zoom-in", "Vergrößern (+)");
+        var zoomOut = IconButton("zoom-out", T("Verkleinern (−)", "Zoom out (−)"));
+        var zoomIn = IconButton("zoom-in", T("Vergrößern (+)", "Zoom in (+)"));
         zoomOut.Click += (_, _) => _stage.ZoomBy(1 / 1.25);
         zoomIn.Click += (_, _) => _stage.ZoomBy(1.25);
         _zoomText.Themed("MatButton.Ghost");
-        ToolTip.SetTip(_zoomText, "Einpassen oder 100 % (Z, Doppelklick aufs Foto)");
+        ToolTip.SetTip(_zoomText, T("Einpassen oder 100 % (Z, Doppelklick aufs Foto)", "Fit or 100% (Z, double-click the photo)"));
         AutomationProperties.SetName(_zoomText, "Zoom");
         _zoomText.Click += (_, _) => _stage.ToggleZoom();
         var bottom = _bottom;
@@ -572,9 +572,9 @@ public sealed class DevelopPage : UserControl
 
     private void BuildSide()
     {
-        ToolTip.SetTip(_reset, "Die ganze Entwicklung zurücksetzen (Zuschnitt und Drehung bleiben)");
+        ToolTip.SetTip(_reset, T("Die ganze Entwicklung zurücksetzen (Zuschnitt und Drehung bleiben)", "Reset the whole development (crop and rotation stay)"));
         _reset.Click += (_, _) => ChangeNow(_settings.WithToneOf(DevelopSettings.Default));
-        var export = Ui.Button("export", "Exportieren …");
+        var export = Ui.Button("export", T("Exportieren …", "Export …"));
         export.Click += async (_, _) =>
         {
             await FlushAsync();
@@ -584,7 +584,8 @@ public sealed class DevelopPage : UserControl
             }
         };
 
-        var hint = Ui.Text("Nicht-destruktiv: Das Original bleibt, wie es ist. Jede Änderung steht sofort in der XMP-Datei neben dem Foto – der MatPhoto-Server und MatPhoto auf deinen anderen Computern sehen sie. Ein entwickeltes Bild machen „Exportieren“ und „Kopie speichern“.",
+        var hint = Ui.Text(T("Nicht-destruktiv: Das Original bleibt, wie es ist. Jede Änderung steht sofort in der XMP-Datei neben dem Foto – der MatPhoto-Server und MatPhoto auf deinen anderen Computern sehen sie. Ein entwickeltes Bild machen „Exportieren“ und „Kopie speichern“.",
+                "Non-destructive: the original stays as it is. Every change goes straight into the XMP file beside the photo – the MatPhoto server and MatPhoto on your other computers see it. “Export” and “Save a copy” make a developed picture."),
             "MatText.Muted", MatTokens.Type.FsSm);
         hint.TextWrapping = TextWrapping.Wrap;
         hint.Margin = new Thickness(6, 12, 6, 16);
@@ -615,7 +616,7 @@ public sealed class DevelopPage : UserControl
         head.Children.Add(new Border { Child = _histogram, CornerRadius = new CornerRadius(8), ClipToBounds = true }.Use(Border.BackgroundProperty, "Mat.Surface2"));
         head.Children.Add(_saveWhere);
         // "Kopie speichern" makes another photo – down here with Exportieren, not beside the chip that says the development is saved
-        ToolTip.SetTip(_copy, "Das entwickelte Foto als JPEG neben das Original ins Album legen – für Programme, die die Entwicklung nicht lesen");
+        ToolTip.SetTip(_copy, T("Das entwickelte Foto als JPEG neben das Original ins Album legen – für Programme, die die Entwicklung nicht lesen", "Put the developed photo as a JPEG beside the original into the album – for programs that do not read the development"));
         var foot = new WrapPanel { Margin = new Thickness(14, 8, 10, 10) };
         foreach (var button in new[] { _reset, _copy, export })
         {
@@ -635,7 +636,7 @@ public sealed class DevelopPage : UserControl
 
     private void BuildAssistant()
     {
-        AutomationProperties.SetName(_wish, "Was soll sich ändern?");
+        AutomationProperties.SetName(_wish, T("Was soll sich ändern?", "What should change?"));
         _stopAsking.IsVisible = false;
         _ask.Click += (_, _) => AskAssistant(_wish.Text ?? "");
         _stopAsking.Click += (_, _) => _asking?.Cancel();
@@ -650,7 +651,7 @@ public sealed class DevelopPage : UserControl
             }
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         var ideas = new WrapPanel();
-        foreach (var idea in new[] { "Wärmer", "Mehr Drama", "Himmel betonen", "Wie ein alter Film", "Heller und freundlicher", "Kühle Abendstimmung", "Schwarzweiß mit Kontrast" })
+        foreach (var idea in new[] { T("Wärmer", "Warmer"), T("Mehr Drama", "More drama"), T("Himmel betonen", "Bring out the sky"), T("Wie ein alter Film", "Like an old film"), T("Heller und freundlicher", "Brighter and friendlier"), T("Kühle Abendstimmung", "Cool evening mood"), T("Schwarzweiß mit Kontrast", "Black & white with contrast") })
         {
             var button = new Button { Content = idea, Margin = new Thickness(0, 0, 6, 6), Padding = new Thickness(10, 4), FontSize = MatTokens.Type.FsSm }.Themed("MatButton.Ghost");
             button.Click += (_, _) =>
@@ -662,8 +663,9 @@ public sealed class DevelopPage : UserControl
         }
 
         _thinking.Children.Add(new Controls.Spinner { Width = 18, Height = 18 });
-        _thinking.Children.Add(Ui.Text("Die KI schaut sich das Foto an … (ohne Grafikkarte bis zu einer Minute)", "MatText.Muted", MatTokens.Type.FsSm));
-        var intro = Ui.Text("Sag in eigenen Worten, wie das Foto werden soll (Enter fragt, Umschalt+Enter macht eine neue Zeile). Die KI sieht das Foto, wie es gerade entwickelt ist, und stellt die Regler – was du inzwischen änderst, bleibt; alles ist mit Strg+Z zurücknehmbar.",
+        _thinking.Children.Add(Ui.Text(T("Die KI schaut sich das Foto an … (ohne Grafikkarte bis zu einer Minute)", "The AI is looking at the photo … (up to a minute without a graphics card)"), "MatText.Muted", MatTokens.Type.FsSm));
+        var intro = Ui.Text(T("Sag in eigenen Worten, wie das Foto werden soll (Enter fragt, Umschalt+Enter macht eine neue Zeile). Die KI sieht das Foto, wie es gerade entwickelt ist, und stellt die Regler – was du inzwischen änderst, bleibt; alles ist mit Strg+Z zurücknehmbar.",
+                "Say in your own words how the photo should look (Enter asks, Shift+Enter starts a new line). The AI sees the photo as it is developed now and sets the sliders – what you change meanwhile stays; Ctrl+Z undoes everything."),
             "MatText.Muted", MatTokens.Type.FsSm);
         intro.TextWrapping = TextWrapping.Wrap;
         _assistantTab.Content = Scroll(new StackPanel
@@ -677,7 +679,7 @@ public sealed class DevelopPage : UserControl
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { _ask, _stopAsking } },
                 _thinking,
                 _assistantMessage,
-                Ui.Text("Ideen", "MatText.FieldLabel"),
+                Ui.Text(T("Ideen", "Ideas"), "MatText.FieldLabel"),
                 ideas,
             },
         });
@@ -687,16 +689,16 @@ public sealed class DevelopPage : UserControl
     {
         _ratio.ItemsSource = Ratios.Select(ratio => ratio.Text).ToList();
         _ratio.SelectedIndex = 0;
-        AutomationProperties.SetName(_ratio, "Seitenverhältnis");
-        AutomationProperties.SetName(_angle, "Ausrichten");
+        AutomationProperties.SetName(_ratio, T("Seitenverhältnis", "Aspect ratio"));
+        AutomationProperties.SetName(_angle, T("Ausrichten", "Straighten"));
         _ratio.SelectionChanged += (_, _) => ApplyRatio();
         _swapRatio.Themed("MatButton.Ghost");
-        ToolTip.SetTip(_swapRatio, "Das Seitenverhältnis drehen: hoch statt quer und zurück (X)");
-        AutomationProperties.SetName(_swapRatio, "Hoch/Quer");
+        ToolTip.SetTip(_swapRatio, T("Das Seitenverhältnis drehen: hoch statt quer und zurück (X)", "Turn the aspect ratio: portrait instead of landscape and back (X)"));
+        AutomationProperties.SetName(_swapRatio, T("Hoch/Quer", "Portrait/Landscape"));
         _swapRatio.Click += (_, _) => SwapCropRatio();
         _angle.ValueChanged += (_, _) =>
         {
-            _angleValue.Text = $"{_angle.Value.ToString("0.0", Formats.German)}°";
+            _angleValue.Text = $"{_angle.Value.ToString("0.0", Formats.Culture)}°";
             if (_stage.IsCropping && Math.Abs(_angle.Value - _cropAngle) > 0.001)
             {
                 // the straightening is part of the crop: kept apart from the settings until "Fertig"
@@ -705,24 +707,24 @@ public sealed class DevelopPage : UserControl
             }
         };
         var straight = new Button { Content = "0°", Padding = new Thickness(8, 6) }.Themed("MatButton.Ghost");
-        ToolTip.SetTip(straight, "Gerade (0°)");
-        AutomationProperties.SetName(straight, "Gerade (0°)");
+        ToolTip.SetTip(straight, T("Gerade (0°)", "Straight (0°)"));
+        AutomationProperties.SetName(straight, T("Gerade (0°)", "Straight (0°)"));
         straight.Click += (_, _) => _angle.Value = 0;
-        var whole = new Button { Content = "Ganzes Foto", Padding = new Thickness(10, 6) }.Themed("MatButton.Ghost");
-        ToolTip.SetTip(whole, "Kein Zuschnitt: der Rahmen über das ganze Foto");
-        AutomationProperties.SetName(whole, "Ganzes Foto (kein Zuschnitt)");
+        var whole = new Button { Content = T("Ganzes Foto", "Whole photo"), Padding = new Thickness(10, 6) }.Themed("MatButton.Ghost");
+        ToolTip.SetTip(whole, T("Kein Zuschnitt: der Rahmen über das ganze Foto", "No crop: the frame over the whole photo"));
+        AutomationProperties.SetName(whole, T("Ganzes Foto (kein Zuschnitt)", "Whole photo (no crop)"));
         whole.Click += (_, _) =>
         {
             _ratio.SelectedIndex = 0;
             _stage.Crop.Ratio = null;
             _stage.Crop.Frame = new Rect(0, 0, 1, 1);
         };
-        var cancel = Ui.Button("x", "Abbrechen");
+        var cancel = Ui.Button("x", T("Abbrechen", "Cancel"));
         cancel.Click += (_, _) => EndCrop(apply: false);
-        var done = Ui.Button("check", "Fertig", "MatButton.Primary");
+        var done = Ui.Button("check", T("Fertig", "Done"), "MatButton.Primary");
         done.Click += (_, _) => EndCrop(apply: true);
-        ToolTip.SetTip(cancel, "Den Zuschnitt lassen, wie er war (Esc)");
-        ToolTip.SetTip(done, "Den Rahmen und das Ausrichten übernehmen (Enter)");
+        ToolTip.SetTip(cancel, T("Den Zuschnitt lassen, wie er war (Esc)", "Leave the crop as it was (Esc)"));
+        ToolTip.SetTip(done, T("Den Rahmen und das Ausrichten übernehmen (Enter)", "Take the frame and the straightening (Enter)"));
         // the shape and the straightening wrap into two lines when the photo view is narrow; Abbrechen and Fertig stay at the right
         _cropBar.Child = new DockPanel
         {
@@ -775,9 +777,9 @@ public sealed class DevelopPage : UserControl
         _toastText.Use(TextBlock.ForegroundProperty, "Mat.Text");
         _toast.Child = new DockPanel { Children = { Ui.Docked(_toastIcon, Dock.Left), _toastText } };
         _toast.PointerPressed += (_, _) => HideToast();
-        ToolTip.SetTip(_toast, "Klicken zum Schließen");
+        ToolTip.SetTip(_toast, T("Klicken zum Schließen", "Click to close"));
 
-        var loading = Ui.Text("Volle Auflösung wird gerechnet …", null, MatTokens.Type.FsSm);
+        var loading = Ui.Text(T("Volle Auflösung wird gerechnet …", "Rendering full resolution …"), null, MatTokens.Type.FsSm);
         loading.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _fullLoading.Use(Border.BackgroundProperty, "Mat.Surface");
         _fullLoading.Use(Border.BorderBrushProperty, "Mat.Border");
@@ -888,7 +890,7 @@ public sealed class DevelopPage : UserControl
         }
 
         _name.Text = record.FileName;
-        _detail.Text = $"{record.TakenDate.ToString("dd.MM.yyyy HH:mm", Formats.German)} · {record.AlbumPath}";
+        _detail.Text = $"{record.TakenDate.ToString("g", Formats.Culture)} · {record.AlbumPath}";
         ShowFlip();
         ShowMarks();
         ShowSaveState();
@@ -914,7 +916,7 @@ public sealed class DevelopPage : UserControl
         _isSelecting = false;
 
         // the preview of the cache comes first; the size of the original's pixels and its develop follow
-        _status.Text = "Lädt …";
+        _status.Text = T("Lädt …", "Loading …");
         _status.IsVisible = true;
         _stage.Show(PhotoImages.Cached(record), PhotoSizeOf(_settings), fit: true);
         var preview = await PhotoImages.PreviewAsync(record, CancellationToken.None);
@@ -979,34 +981,38 @@ public sealed class DevelopPage : UserControl
     /// </summary>
     private void ShowSaveState()
     {
-        var file = _photo is null ? "der XMP-Datei" : $"{_photo.FileName}.xmp";
+        var file = _photo is null ? T("der XMP-Datei", "the XMP file") : $"{_photo.FileName}.xmp";
         var inMatPhoto = LibraryService.Current?.Kind == LibraryKind.MatPhoto;
         var where = inMatPhoto
-            ? "Automatisch gespeichert in MatPhoto (in der XMP-Datei neben dem Foto auf dem Server). Das Original bleibt unverändert."
-            : $"Automatisch gespeichert in „{file}“ neben dem Foto. Das Original bleibt unverändert.";
+            ? T("Automatisch gespeichert in MatPhoto (in der XMP-Datei neben dem Foto auf dem Server). Das Original bleibt unverändert.",
+                "Saved automatically in MatPhoto (in the XMP file beside the photo on the server). The original stays unchanged.")
+            : F("Automatisch gespeichert in „{0}“ neben dem Foto. Das Original bleibt unverändert.", "Saved automatically in “{0}” beside the photo. The original stays unchanged.", file);
         string icon, text, state, tip;
         if (!LibraryService.CanWrite)
         {
-            (icon, text, state) = ("lock", "Nur lesen", "Info");
-            tip = "Diese Bibliothek ist schreibgeschützt: du kannst das Foto ansehen, aber nicht entwickeln, drehen, zuschneiden, mit einem Look versehen oder als Kopie speichern.";
-            where = "Nur lesen: Diese Bibliothek ist schreibgeschützt.";
+            (icon, text, state) = ("lock", T("Nur lesen", "Read only"), "Info");
+            tip = T("Diese Bibliothek ist schreibgeschützt: du kannst das Foto ansehen, aber nicht entwickeln, drehen, zuschneiden, mit einem Look versehen oder als Kopie speichern.",
+                "This library is read only: you can view the photo, but not develop, rotate, crop, give it a look or save a copy.");
+            where = T("Nur lesen: Diese Bibliothek ist schreibgeschützt.", "Read only: this library is write-protected.");
         }
         else if (_saveError is not null)
         {
-            (icon, text, state) = ("alert", "Nicht gespeichert", "Danger");
-            tip = $"Die Entwicklung konnte nicht gespeichert werden: {_saveError}";
+            (icon, text, state) = ("alert", T("Nicht gespeichert", "Not saved"), "Danger");
+            tip = F("Die Entwicklung konnte nicht gespeichert werden: {0}", "The development could not be saved: {0}", _saveError);
         }
         else if (_isSaving || _settings != _saved)
         {
-            (icon, text, state) = ("refresh", "Speichert …", "Info");
-            tip = "Die Entwicklung wird in einem Moment gespeichert.";
+            (icon, text, state) = ("refresh", T("Speichert …", "Saving …"), "Info");
+            tip = T("Die Entwicklung wird in einem Moment gespeichert.", "The development will be saved in a moment.");
         }
         else
         {
-            (icon, text, state) = ("check", "Gespeichert · Original unverändert", "Success");
+            (icon, text, state) = ("check", T("Gespeichert · Original unverändert", "Saved · original unchanged"), "Success");
             tip = inMatPhoto
-                ? "Gespeichert in MatPhoto – in der XMP-Datei neben dem Foto auf dem Server. Das Original bleibt unverändert; MatPhoto und deine anderen Computer zeigen das Foto entwickelt."
-                : $"Gespeichert in {file} neben dem Foto. Das Original bleibt unverändert – der MatPhoto-Server und MatPhoto auf deinen anderen Computern sehen die Entwicklung.";
+                ? T("Gespeichert in MatPhoto – in der XMP-Datei neben dem Foto auf dem Server. Das Original bleibt unverändert; MatPhoto und deine anderen Computer zeigen das Foto entwickelt.",
+                    "Saved in MatPhoto – in the XMP file beside the photo on the server. The original stays unchanged; MatPhoto and your other computers show the photo developed.")
+                : F("Gespeichert in {0} neben dem Foto. Das Original bleibt unverändert – der MatPhoto-Server und MatPhoto auf deinen anderen Computern sehen die Entwicklung.",
+                    "Saved in {0} beside the photo. The original stays unchanged – the MatPhoto server and MatPhoto on your other computers see the development.", file);
         }
 
         _saveIcon.Icon = icon;
@@ -1015,7 +1021,7 @@ public sealed class DevelopPage : UserControl
         _saveChip.Use(Border.BackgroundProperty, $"Mat.{state}Bg");
         _saveIcon.Use(MatIcon.ForegroundProperty, $"Mat.{state}Text");
         _saveText.Use(TextBlock.ForegroundProperty, $"Mat.{state}Text");
-        ToolTip.SetTip(_saveChip, tip + "\nEin entwickeltes Bild machen „Exportieren“ und „Kopie speichern“.");
+        ToolTip.SetTip(_saveChip, tip + T("\nEin entwickeltes Bild machen „Exportieren“ und „Kopie speichern“.", "\n“Export” and “Save a copy” make a developed picture."));
     }
 
     /// <summary>
@@ -1090,7 +1096,7 @@ public sealed class DevelopPage : UserControl
     /// <summary>Says over the photo that its development may be incomplete (<see cref="_doubt"/>) and why no preset is made of it now.</summary>
     private void ToastDoubt()
     {
-        Toast($"{_doubt} „Als Vorgabe speichern“ geht, sobald sie vollständig gelesen ist.", InfoSeverity.Warning);
+        Toast(F("{0} „Als Vorgabe speichern“ geht, sobald sie vollständig gelesen ist.", "{0} “Save as preset” works once it has been read completely.", _doubt), InfoSeverity.Warning);
         _toastIsDoubt = true;
     }
 
@@ -1099,8 +1105,9 @@ public sealed class DevelopPage : UserControl
     {
         _savePreset.IsEnabled = _doubt is null;
         ToolTip.SetTip(_savePreset, _doubt is null
-            ? "Die Entwicklung dieses Fotos als eigene Vorgabe speichern (ohne Zuschnitt) – sie steht dann bei den Looks und in der MatCloud"
-            : $"{_doubt} Als Vorgabe geht sie, sobald sie vollständig gelesen ist.");
+            ? T("Die Entwicklung dieses Fotos als eigene Vorgabe speichern (ohne Zuschnitt) – sie steht dann bei den Looks und in der MatCloud",
+                "Save the development of this photo as your own preset (without the crop) – it then appears with the looks and in MatCloud")
+            : F("{0} Als Vorgabe geht sie, sobald sie vollständig gelesen ist.", "{0} It can become a preset once it has been read completely.", _doubt));
     }
 
     private void OnLibraryChanged(object? sender, EventArgs e) => Ui.Post(() => _ = ConfirmAsync());
@@ -1363,7 +1370,7 @@ public sealed class DevelopPage : UserControl
                         continue;
                     }
 
-                    _status.Text = $"Das Foto kann nicht gelesen werden: {exception.Message}";
+                    _status.Text = F("Das Foto kann nicht gelesen werden: {0}", "The photo cannot be read: {0}", exception.Message);
                     _status.IsVisible = true;
                     break;
                 }
@@ -1516,7 +1523,7 @@ public sealed class DevelopPage : UserControl
 
     private void OnZoomChanged()
     {
-        _zoomText.Content = _stage.IsFitted ? "Einpassen" : $"{Math.Round(_stage.PixelScale * 100):0} %";
+        _zoomText.Content = _stage.IsFitted ? T("Einpassen", "Fit") : F("{0:0} %", "{0:0}%", Math.Round(_stage.PixelScale * 100));
 
         // zoomed in again: the full size of these settings, when it is there already, comes back at once
         if (!_stage.IsFitted && !_stage.IsCropping && !_isHoldingBefore && _full is { } full && full.Settings == _settings
@@ -1701,7 +1708,7 @@ public sealed class DevelopPage : UserControl
         _ratio.SelectedIndex = 0;
         _swapRatio.IsEnabled = false;
         _angle.Value = _settings.Angle;
-        _angleValue.Text = $"{_settings.Angle.ToString("0.0", Formats.German)}°";
+        _angleValue.Text = $"{_settings.Angle.ToString("0.0", Formats.Culture)}°";
         _stage.IsCropping = true;
         _cropBar.IsVisible = true;
         _bottom.IsVisible = false;
@@ -1847,14 +1854,14 @@ public sealed class DevelopPage : UserControl
             _assistantMessage.Show(text, InfoSeverity.Success);
             if (!IsAssistantShown)
             {
-                Toast($"Der Assistent hat das Foto bearbeitet: {string.Join(" · ", adjustment.Changes)}", InfoSeverity.Success);
+                Toast(F("Der Assistent hat das Foto bearbeitet: {0}", "The assistant edited the photo: {0}", string.Join(" · ", adjustment.Changes)), InfoSeverity.Success);
             }
         }
         catch (OperationCanceledException)
         {
             if (version == _showVersion)
             {
-                _assistantMessage.Show("Abgebrochen.", InfoSeverity.Info);
+                _assistantMessage.Show(T("Abgebrochen.", "Canceled."), InfoSeverity.Info);
             }
         }
         catch (Exception exception) when (exception is BusinessException or IOException or System.Text.Json.JsonException or Core.Imaging.ImageDecodeException
@@ -1865,7 +1872,7 @@ public sealed class DevelopPage : UserControl
                 _assistantMessage.Show(exception.Message, InfoSeverity.Error);
                 if (!IsAssistantShown)
                 {
-                    Toast($"Der Assistent konnte nicht helfen: {exception.Message}", InfoSeverity.Error);
+                    Toast(F("Der Assistent konnte nicht helfen: {0}", "The assistant could not help: {0}", exception.Message), InfoSeverity.Error);
                 }
             }
         }
@@ -1894,9 +1901,9 @@ public sealed class DevelopPage : UserControl
         try
         {
             await FlushAsync();
-            Toast("Die Kopie wird gerechnet …", InfoSeverity.Info);
+            Toast(T("Die Kopie wird gerechnet …", "Rendering the copy …"), InfoSeverity.Info);
             var copy = await ExportService.SaveCopyAsync(photo.Id);
-            Toast($"„{copy.FileName}“ liegt jetzt im Album neben dem Original.", InfoSeverity.Success);
+            Toast(F("„{0}“ liegt jetzt im Album neben dem Original.", "“{0}” is now in the album beside the original.", copy.FileName), InfoSeverity.Success);
             var index = _photos.ToList().FindIndex(each => each.Id == photo.Id);
             if (index >= 0 && IsOwnLibrary)
             {
@@ -1910,7 +1917,7 @@ public sealed class DevelopPage : UserControl
         catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException
                                               or Core.Imaging.ImageDecodeException)
         {
-            Toast($"Die Kopie konnte nicht gespeichert werden: {exception.Message}", InfoSeverity.Error);
+            Toast(F("Die Kopie konnte nicht gespeichert werden: {0}", "The copy could not be saved: {0}", exception.Message), InfoSeverity.Error);
         }
         finally
         {

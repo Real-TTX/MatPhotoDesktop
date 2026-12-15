@@ -54,6 +54,8 @@ public partial class SettingsPage : UserControl
             }
         });
         TrayRow.Description = TrayBehavior.Description;
+        PolicyHelpText.Text = T(@"Administratoren können MatPhoto per Richtlinie einschränken (LockConfiguration, DisableCloud, DisableUpdates, DisableDelete, DisableMatPhoto, DisableAi) – unter Windows in HKLM\SOFTWARE\Policies\MatPhoto, unter macOS per Konfigurationsprofil info.schmoldt.matphoto.desktop.",
+            @"Administrators can restrict MatPhoto by policy (LockConfiguration, DisableCloud, DisableUpdates, DisableDelete, DisableMatPhoto, DisableAi) – on Windows in HKLM\SOFTWARE\Policies\MatPhoto, on macOS with the configuration profile info.schmoldt.matphoto.desktop.");
         TraySwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { MinimizeToTray = TraySwitch.IsChecked == true }));
         LanguageRow.LanguageChanged += (_, language) => Apply(() => SettingsService.Update(settings => settings with { Language = language }));
         LanguageRow.RestartRequested += (_, _) => App.Instance.Restart();
@@ -119,17 +121,19 @@ public partial class SettingsPage : UserControl
             if (!_isDownloadingFaces)
             {
                 FacesRow.Description = FaceService.ModelsThere
-                    ? "Sieht sich die Fotos im Hintergrund an, neue gleich nach dem Import. Die Modelle sind auf diesem Computer."
-                    : $"Sieht sich die Fotos im Hintergrund an, neue gleich nach dem Import. Beim ersten Einschalten lädt MatPhoto zwei Modelle (YuNet und SFace aus dem OpenCV Model Zoo, {FaceModels.DownloadMegabytes} MB).";
+                    ? T("Sieht sich die Fotos im Hintergrund an, neue gleich nach dem Import. Die Modelle sind auf diesem Computer.", "Looks at the photos in the background, new ones right after the import. The models are on this computer.")
+                    : F("Sieht sich die Fotos im Hintergrund an, neue gleich nach dem Import. Beim ersten Einschalten lädt MatPhoto zwei Modelle (YuNet und SFace aus dem OpenCV Model Zoo, {0} MB).",
+                        "Looks at the photos in the background, new ones right after the import. When you first switch it on, MatPhoto downloads two models (YuNet and SFace from the OpenCV Model Zoo, {0} MB).", FaceModels.DownloadMegabytes);
                 FacesProgress.Value = status.Photos == 0 ? 0 : 100.0 * status.Looked / status.Photos;
             }
 
             FacesStatusRow.Description = LibraryService.Current is null
-                ? "Keine Bibliothek geöffnet."
-                : $"{Formats.Count(status.Looked)} von {Formats.Count(status.Photos)} Fotos angesehen · {Formats.Count(status.Faces)} Gesichter · {Formats.Count(status.People)} Personen, davon {Formats.Count(status.Named)} mit Namen";
+                ? T("Keine Bibliothek geöffnet.", "No library open.")
+                : F("{0} von {1} Fotos angesehen · {2} Gesichter · {3} Personen, davon {4} mit Namen", "{0} of {1} photos looked at · {2} faces · {3} people, {4} of them with names",
+                    Formats.Count(status.Looked), Formats.Count(status.Photos), Formats.Count(status.Faces), Formats.Count(status.People), Formats.Count(status.Named));
             if (AccessPolicy.IsAiDisabled)
             {
-                FacesMessage.Show("Die KI wurde von einem Administrator deaktiviert (Richtlinie DisableAi) – auch die Gesichtserkennung.", InfoSeverity.Info);
+                FacesMessage.Show(T("Die KI wurde von einem Administrator deaktiviert (Richtlinie DisableAi) – auch die Gesichtserkennung.", "An administrator turned off the AI (policy DisableAi) – the face recognition too."), InfoSeverity.Info);
             }
         }
         finally
@@ -153,7 +157,7 @@ public partial class SettingsPage : UserControl
         FacesSwitch.IsEnabled = false;
         var progress = new Progress<WorkProgress>(step =>
         {
-            FacesRow.Description = $"Lädt die Modelle … {step.Done / 1024} von {step.Total / 1024} MB";
+            FacesRow.Description = F("Lädt die Modelle … {0} von {1} MB", "Downloading the models … {0} of {1} MB", step.Done / 1024, step.Total / 1024);
             FacesProgress.Value = step.Total == 0 ? 0 : 100.0 * step.Done / step.Total;
         });
         try
@@ -161,7 +165,7 @@ public partial class SettingsPage : UserControl
             await FaceService.SetEnabledAsync(on, progress);
             if (on)
             {
-                FacesMessage.Show("Die Gesichtserkennung läuft. Die Personen findest du im Menü unter „Personen“.", InfoSeverity.Success);
+                FacesMessage.Show(T("Die Gesichtserkennung läuft. Die Personen findest du im Menü unter „Personen“.", "Face recognition is running. You’ll find the people in the menu under “People”."), InfoSeverity.Success);
             }
         }
         catch (BusinessException ex)
@@ -177,9 +181,10 @@ public partial class SettingsPage : UserControl
 
     private async void OnFacesForgetClick(object? sender, RoutedEventArgs e)
     {
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Gefundene Gesichter vergessen?",
-                "Die Erkennung wird ausgeschaltet, und dieser Computer vergisst die Gesichter und die Personen ohne Namen der geöffneten Bibliothek. Die Namen in den XMP-Dateien bleiben – sie erscheinen wieder.",
-                "Vergessen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Gefundene Gesichter vergessen?", "Forget found faces?"),
+                T("Die Erkennung wird ausgeschaltet, und dieser Computer vergisst die Gesichter und die Personen ohne Namen der geöffneten Bibliothek. Die Namen in den XMP-Dateien bleiben – sie erscheinen wieder.",
+                    "The recognition is switched off, and this computer forgets the faces and the people without names of the open library. The names in the XMP files stay – they appear again."),
+                T("Vergessen", "Forget"), isDestructive: true))
         {
             return;
         }
@@ -187,7 +192,7 @@ public partial class SettingsPage : UserControl
         try
         {
             await FaceService.SetEnabledAsync(false, forget: true);
-            FacesMessage.Show("Vergessen. Die Namen aus den XMP-Dateien sind wieder da.", InfoSeverity.Success);
+            FacesMessage.Show(T("Vergessen. Die Namen aus den XMP-Dateien sind wieder da.", "Forgotten. The names from the XMP files are back."), InfoSeverity.Success);
         }
         catch (BusinessException ex)
         {
@@ -211,11 +216,11 @@ public partial class SettingsPage : UserControl
             var locked = AccessPolicy.IsConfigurationLocked;
             if (locked)
             {
-                PolicyNote.Show("Von deiner Organisation festgelegt: die Einstellungen sind gesperrt (Richtlinie LockConfiguration). Du kannst sie ansehen, aber nicht ändern.", InfoSeverity.Info);
+                PolicyNote.Show(T("Von deiner Organisation festgelegt: die Einstellungen sind gesperrt (Richtlinie LockConfiguration). Du kannst sie ansehen, aber nicht ändern.", "Set by your organization: the settings are locked (policy LockConfiguration). You can view them but not change them."), InfoSeverity.Info);
             }
             else if (AccessPolicy.IsCloudDisabled || AccessPolicy.AreUpdatesDisabled || AccessPolicy.IsDeleteDisabled || AccessPolicy.IsMatPhotoDisabled || AccessPolicy.IsAiDisabled)
             {
-                PolicyNote.Show("Von deiner Organisation festgelegt: was eine Richtlinie bestimmt, ist hier ausgeschaltet.", InfoSeverity.Info);
+                PolicyNote.Show(T("Von deiner Organisation festgelegt: was eine Richtlinie bestimmt, ist hier ausgeschaltet.", "Set by your organization: what a policy decides is turned off here."), InfoSeverity.Info);
             }
             else
             {
@@ -234,7 +239,7 @@ public partial class SettingsPage : UserControl
             ThumbnailSizeSlider.Value = settings.ThumbnailSize;
             ImportModeChoice.SelectedIndex = (int)settings.ImportMode;
             SkipDuplicatesSwitch.IsChecked = settings.ImportSkipsDuplicates;
-            ExportFolderRow.Description = settings.ExportFolder.Length > 0 ? settings.ExportFolder : "Noch kein Export – der erste schlägt den Bilder-Ordner vor.";
+            ExportFolderRow.Description = settings.ExportFolder.Length > 0 ? settings.ExportFolder : T("Noch kein Export – der erste schlägt den Bilder-Ordner vor.", "No export yet – the first one suggests the Pictures folder.");
             CheckUpdatesSwitch.IsChecked = settings.CheckForUpdates;
             AutoInstallSwitch.IsChecked = settings.InstallUpdatesAutomatically;
             foreach (var control in new Control[]
@@ -248,9 +253,9 @@ public partial class SettingsPage : UserControl
             InstalledVersionText.Text = MatVersion.Value(AppInfo.Version, AppInfo.Channel);
             ChannelText.Text = AppInfo.Channel switch
             {
-                "release" => "Release (Branch main)",
-                "nightly" => "Nightly (Branch dev)",
-                _ => "Lokaler Build – keine Updates",
+                "release" => T("Release (Branch main)", "Release (branch main)"),
+                "nightly" => T("Nightly (Branch dev)", "Nightly (branch dev)"),
+                _ => T("Lokaler Build – keine Updates", "Local build – no updates"),
             };
             LastCheckText.Text = UpdateService.LastCheck is { } last ? Formats.When(last) : "–";
             CheckUpdateButton.IsEnabled = UpdateService.CanUpdate;
@@ -280,7 +285,7 @@ public partial class SettingsPage : UserControl
         CloudLogin.IsEnabled = !AccessPolicy.IsCloudDisabled;
         if (AccessPolicy.IsCloudDisabled)
         {
-            CloudMessage.Show("Von deiner Organisation festgelegt: die Cloud-Synchronisierung ist ausgeschaltet (Richtlinie DisableCloud).", InfoSeverity.Warning);
+            CloudMessage.Show(T("Von deiner Organisation festgelegt: die Cloud-Synchronisierung ist ausgeschaltet (Richtlinie DisableCloud).", "Set by your organization: cloud sync is turned off (policy DisableCloud)."), InfoSeverity.Warning);
         }
         else if (status.State == CloudState.SignedOut)
         {
@@ -355,7 +360,7 @@ public partial class SettingsPage : UserControl
 
     private async void OnPickExportFolderClick(object? sender, RoutedEventArgs e)
     {
-        if (await Dialogs.FolderPicker.PickAsync(this, "Exportordner wählen", SettingsService.Get().ExportFolder) is { } folder)
+        if (await Dialogs.FolderPicker.PickAsync(this, T("Exportordner wählen", "Choose export folder"), SettingsService.Get().ExportFolder) is { } folder)
         {
             Apply(() => SettingsService.Remember(settings => settings with { ExportFolder = folder }));
             Load();
@@ -366,9 +371,10 @@ public partial class SettingsPage : UserControl
 
     private async void OnResetClick(object? sender, RoutedEventArgs e)
     {
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Einstellungen zurücksetzen?",
-                "Erscheinungsbild, Bibliothek, Import, Export und Updates gehen auf den Anfang. Bibliotheken, Vorgaben und die Cloud bleiben.",
-                "Zurücksetzen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Einstellungen zurücksetzen?", "Reset settings?"),
+                T("Erscheinungsbild, Bibliothek, Import, Export und Updates gehen auf den Anfang. Bibliotheken, Vorgaben und die Cloud bleiben.",
+                    "Appearance, library, import, export and updates go back to the start. Libraries, presets and the cloud stay."),
+                T("Zurücksetzen", "Reset"), isDestructive: true))
         {
             return;
         }
@@ -384,7 +390,7 @@ public partial class SettingsPage : UserControl
                 WindowY = current.WindowY,
                 WindowMode = current.WindowMode,
             });
-            PageMessage.Show("Die Einstellungen sind zurückgesetzt.", InfoSeverity.Success);
+            PageMessage.Show(T("Die Einstellungen sind zurückgesetzt.", "The settings have been reset."), InfoSeverity.Success);
         });
     }
 
@@ -461,7 +467,7 @@ public partial class SettingsPage : UserControl
         AiProviderChoice.SelectedIndex = (int)ai.Provider;
         AiEndpointBox.Text = ai.Endpoint;
         AiKeyBox.Text = "";
-        AiKeyBox.Watermark = ai.HasApiKey ? "gespeichert – leer lassen, um ihn zu behalten" : "";
+        AiKeyBox.Watermark = ai.HasApiKey ? T("gespeichert – leer lassen, um ihn zu behalten", "saved – leave empty to keep it") : "";
         AiVisionModelChoice.Text = ai.VisionModel;
         AiEmbeddingModelChoice.Text = ai.EmbeddingModel;
         AiLanguageChoice.SelectedIndex = ai.Language == "en" ? 1 : 0;
@@ -482,7 +488,7 @@ public partial class SettingsPage : UserControl
 
         if (AccessPolicy.IsAiDisabled)
         {
-            AiMessage.Show("Von deiner Organisation festgelegt: die KI ist ausgeschaltet (Richtlinie DisableAi).", InfoSeverity.Warning);
+            AiMessage.Show(T("Von deiner Organisation festgelegt: die KI ist ausgeschaltet (Richtlinie DisableAi).", "Set by your organization: the AI is turned off (policy DisableAi)."), InfoSeverity.Warning);
         }
 
         ShowAiHints();
@@ -494,7 +500,7 @@ public partial class SettingsPage : UserControl
         AiKeyField.IsVisible = SelectedProvider == AiProvider.OpenAiCompatible;
         if (AiService.LeavesComputer(AiEndpointBox.Text ?? ""))
         {
-            AiPrivacyNote.Show("Die Fotos gehen an diesen Dienst (verkleinert auf 1024 Pixel) – liegt er im Internet, verlassen sie deinen Computer.", InfoSeverity.Warning);
+            AiPrivacyNote.Show(T("Die Fotos gehen an diesen Dienst (verkleinert auf 1024 Pixel) – liegt er im Internet, verlassen sie deinen Computer.", "The photos go to this service (scaled down to 1024 pixels) – if it is on the internet, they leave your computer."), InfoSeverity.Warning);
         }
         else
         {
@@ -544,8 +550,8 @@ public partial class SettingsPage : UserControl
             _isAiEdited = false;
             LoadAi();
             AiMessage.Show(saved.IsEnabled
-                ? "Gespeichert. Wähle Fotos und „Mit KI beschreiben“ – oder suche mit „Nach Bedeutung“."
-                : "Gespeichert. Die KI ist aus.", InfoSeverity.Success);
+                ? T("Gespeichert. Wähle Fotos und „Mit KI beschreiben“ – oder suche mit „Nach Bedeutung“.", "Saved. Choose photos and “Describe with AI” – or search “By meaning”.")
+                : T("Gespeichert. Die KI ist aus.", "Saved. The AI is off."), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -572,25 +578,27 @@ public partial class SettingsPage : UserControl
             _isAiEdited = true;
             if (check.Models.Count == 0)
             {
-                AiMessage.Show("Der Dienst antwortet, hat aber noch keine Modelle. In Ollama zum Beispiel: ollama pull gemma3 und ollama pull embeddinggemma.", InfoSeverity.Warning);
+                AiMessage.Show(T("Der Dienst antwortet, hat aber noch keine Modelle. In Ollama zum Beispiel: ollama pull gemma3 und ollama pull embeddinggemma.", "The service answers but has no models yet. In Ollama, for example: ollama pull gemma3 and ollama pull embeddinggemma."), InfoSeverity.Warning);
                 return;
             }
 
             var missing = new List<string>();
             if (vision.Length > 0 && !AiService.Offers(check.Models, vision))
             {
-                missing.Add($"das Bildmodell „{vision}“");
+                missing.Add(F("das Bildmodell „{0}“", "the image model “{0}”", vision));
             }
 
             if (embedding.Length > 0 && !AiService.Offers(check.Models, embedding))
             {
-                missing.Add($"das Textmodell „{embedding}“");
+                missing.Add(F("das Textmodell „{0}“", "the text model “{0}”", embedding));
             }
 
             var list = string.Join(", ", check.Models.Take(8)) + (check.Models.Count > 8 ? " …" : "");
             AiMessage.Show(missing.Count == 0
-                ? $"Verbunden – der Dienst hat {check.Models.Count} {(check.Models.Count == 1 ? "Modell" : "Modelle")}: {list}. Speichern nicht vergessen."
-                : $"Verbunden, aber {string.Join(" und ", missing)} fehlt dort. Der Dienst hat: {list}.", missing.Count == 0 ? InfoSeverity.Success : InfoSeverity.Warning);
+                ? F("Verbunden – der Dienst hat {0} {1}: {2}. Speichern nicht vergessen.", "Connected – the service has {0} {1}: {2}. Don’t forget to save.",
+                    check.Models.Count, check.Models.Count == 1 ? T("Modell", "model") : T("Modelle", "models"), list)
+                : F("Verbunden, aber {0} fehlt dort. Der Dienst hat: {1}.", missing.Count == 1 ? "Connected, but {0} is missing there. The service has: {1}." : "Connected, but {0} are missing there. The service has: {1}.",
+                    string.Join(T(" und ", " and "), missing), list), missing.Count == 0 ? InfoSeverity.Success : InfoSeverity.Warning);
         }
         catch (BusinessException exception)
         {
@@ -621,7 +629,7 @@ public partial class SettingsPage : UserControl
             if (await CloudSyncService.ConnectInBrowserAsync(ServerUrlBox.Text ?? "", DeviceNameBox.Text ?? "", start => Ui.Post(() => ShowBrowserCode(start)),
                     Ui.OpenExternal, _browserSignIn.Token))
             {
-                CloudMessage.Show("Verbunden. Deine Bibliotheken und Vorgaben werden jetzt mit der MatCloud abgeglichen.", InfoSeverity.Success);
+                CloudMessage.Show(T("Verbunden. Deine Bibliotheken und Vorgaben werden jetzt mit der MatCloud abgeglichen.", "Connected. Your libraries and presets are now synced with MatCloud."), InfoSeverity.Success);
             }
         }
         catch (BusinessException exception)
@@ -695,7 +703,7 @@ public partial class SettingsPage : UserControl
             FormErrors.ShowError(this, null, "");
             await CloudSyncService.ConnectAsync(ServerUrlBox.Text ?? "", UserNameBox.Text ?? "", PasswordBox.Text ?? "", DeviceNameBox.Text ?? "");
             PasswordBox.Text = "";
-            CloudMessage.Show("Verbunden. Deine Bibliotheken und Vorgaben werden jetzt mit der MatCloud abgeglichen.", InfoSeverity.Success);
+            CloudMessage.Show(T("Verbunden. Deine Bibliotheken und Vorgaben werden jetzt mit der MatCloud abgeglichen.", "Connected. Your libraries and presets are now synced with MatCloud."), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -717,15 +725,16 @@ public partial class SettingsPage : UserControl
 
     private async void OnDisconnectClick(object? sender, RoutedEventArgs e)
     {
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Von der Cloud abmelden?",
-                "Dieser Computer wird aus deinem Cloud-Konto entfernt und gleicht nicht mehr ab. Bibliotheken und Vorgaben auf diesem Computer bleiben erhalten.",
-                "Abmelden", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Von der Cloud abmelden?", "Sign out of the cloud?"),
+                T("Dieser Computer wird aus deinem Cloud-Konto entfernt und gleicht nicht mehr ab. Bibliotheken und Vorgaben auf diesem Computer bleiben erhalten.",
+                    "This computer is removed from your cloud account and no longer syncs. Libraries and presets on this computer are kept."),
+                T("Abmelden", "Sign out"), isDestructive: true))
         {
             return;
         }
 
         await CloudSyncService.DisconnectAsync();
-        CloudMessage.Show("Abgemeldet.", InfoSeverity.Info);
+        CloudMessage.Show(T("Abgemeldet.", "Signed out."), InfoSeverity.Info);
         LoadCloud();
     }
 
@@ -771,7 +780,7 @@ public partial class SettingsPage : UserControl
         }
         catch (Exception exception) when (exception is BusinessException or HttpRequestException or IOException)
         {
-            UpdateMessage.Show($"Das Update ist fehlgeschlagen: {exception.Message}", InfoSeverity.Error);
+            UpdateMessage.Show(F("Das Update ist fehlgeschlagen: {0}", "The update failed: {0}", exception.Message), InfoSeverity.Error);
             InstallUpdateButton.IsEnabled = CheckUpdateButton.IsEnabled = true;
             UpdateProgress.IsVisible = false;
         }
