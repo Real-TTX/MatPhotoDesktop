@@ -109,6 +109,8 @@ public sealed class ImportTests : IDisposable
             InFolder("2010 Urlaub Berlin/20100128", new DateTime(2010, 1, 28, 10, 0, 0)),
             InFolder("Alte Fotos/2008 Familie Olleck", new DateTime(2019, 3, 1, 10, 0, 0)), // the camera clock was wrong: the name stays as it is
             InFolder("DCIM/100CANON", new DateTime(2026, 5, 1, 9, 0, 0)),
+            InFolder("2026/2026.05", new DateTime(2026, 5, 1, 11, 0, 0)), // the month folders of a phone's backup name no album
+            InFolder("Urlaub Italien/2025-08", new DateTime(2025, 8, 3, 9, 0, 0)), // the album a person made, its photos by month
             Item(new DateTime(2026, 5, 3, 9, 0, 0)) with { FileName = "Screenshot_20260503.png", IsScreenshot = true },
             Item(new DateTime(2026, 5, 20, 9, 0, 0)) with { FileName = "Screenshot_20260520.png", IsScreenshot = true },
             Item(new DateTime(2026, 6, 2, 9, 0, 0)) with { FileName = "Screenshot_20260602.png", IsScreenshot = true },
@@ -118,7 +120,8 @@ public sealed class ImportTests : IDisposable
         Assert.Equal(
             [
                 ((DateOnly?)new DateOnly(2010, 1, 27), "Urlaub Berlin", ImportReason.Folder, 2),
-                (new DateOnly(2026, 5, 1), "", ImportReason.Time, 1),
+                (new DateOnly(2025, 8, 3), "Urlaub Italien", ImportReason.Folder, 1),
+                (new DateOnly(2026, 5, 1), "", ImportReason.Time, 2),
                 (null, "2008 Familie Olleck", ImportReason.Folder, 1),
                 (new DateOnly(2026, 5, 1), ImportService.ScreenshotsTitle, ImportReason.Screenshots, 2),
                 (new DateOnly(2026, 6, 1), ImportService.ScreenshotsTitle, ImportReason.Screenshots, 1),
