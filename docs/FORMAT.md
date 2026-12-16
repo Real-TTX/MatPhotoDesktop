@@ -18,9 +18,11 @@ Familienfotos/                              ← die Bibliothek (Ordner oder \\na
 │   └── 2024.12.24 Weihnachten/
 ├── 2025/
 │   └── …
+├── Imports/                                ← Importordner: wartet aufs Einsortieren, kein Teil der Bibliothek
+│   └── Backup Anna iPhone/2026/2026.12/    ← die NAS-Sicherung des iPhones
 └── .thixphoto/                             ← Daten der Bibliothek (unter Windows versteckt)
     ├── library.json                        ← Kennung, Format, Name, Frist für Abgelehnte
-    ├── inbox-rules.json                    ← Regeln des Eingangs (fehlt: Bildschirmfotos vorschlagen)
+    ├── inbox-rules.json                    ← Importregeln (fehlt: Bildschirmfotos vorschlagen)
     ├── collections/<id>.json               ← Sammlungen
     ├── journal/<gerät>.jsonl               ← was jeder Computer geändert hat
     ├── cache/<xx>/<schlüssel>.jpg          ← gemeinsame Vorschaubilder (abschaltbar)
@@ -223,7 +225,24 @@ Papierkorb (wie jedes gelöschte Foto, mit seiner Zeile `Trashed` im Journal) �
 Computer gerade wieder angenommen hat, bleibt. Jeder Computer liest die Zahl aus dieser Datei und tut dasselbe; ein älteres MatPhoto lässt sie
 stehen. Eine Bibliothek in MatPhoto hat die Einstellung in MatPhoto (dort räumt der Server auf); MatPhoto zeigt sie nur.
 
-## Regeln des Eingangs: `.thixphoto/inbox-rules.json`
+## Der Importordner: `Imports/`
+
+Der Ordner `Imports` ganz oben (Groß/Klein egal) ist der **Importordner** – wie in MatPhoto (`Storage.ImportPath`): Was dort liegt,
+wartet aufs Einsortieren und gehört nicht zur Bibliothek. MatPhoto liest ihn nie (kein Foto, kein Album; ein älterer Index, der ihn noch
+als Alben kennt, wird beim Öffnen sofort neu gelesen und verliert seine Zeilen – „Wartet auf dich“ sagt dann, dass die Fotos aus
+„Imports“ jetzt dort warten), bietet ihn nie als Ziel oder Album an und legt dort kein Album an; Journalzeilen für Pfade darin
+ändern nichts. Je Quelle ein Ordner darunter: die NAS-Sicherung des iPhones schreibt `Imports/Backup <Gerät>/<JJJJ>/<JJJJ.MM>/`.
+
+**Wartet auf dich** (Importieren) zeigt jeden Ordner unter `Imports` mit Fotos oder Videos, mit Anzahl und Größe. **Einsortieren**
+analysiert ihn innerhalb der Bibliothek: Alben nach Zeit und Ort (die Ordnernamen darunter ergeben keine Alben), die Dateien werden
+immer **verschoben** (ein `File.Move` mit der XMP-Datei, nie kopiert und gelöscht) und das Journal bekommt je Datei eine Zeile `Moved`
+mit `f` im Importordner – die anderen Computer nehmen das Foto damit auf (ist das Foto verschoben, gilt es als importiert; eine XMP-Datei,
+die nicht mitkommt, bleibt im Importordner). **Übersprungene** Dateien bleiben liegen und warten weiter;
+**verworfene** und solche, die die Bibliothek schon hat, kommen in den Papierkorb der Bibliothek (`trash/<Zeitpunkt>/Imports/…`,
+wiederhergestellt warten sie wieder im Importordner). Leer gewordene Monatsordner verschwinden (auch mit dem `@eaDir` einer Synology darin),
+der Ordner des Geräts bleibt.
+
+## Importregeln: `.thixphoto/inbox-rules.json`
 
 Was der Import von selbst vorschlägt, ablehnt oder verwirft (MatPhotos `docs/INBOX-RULES.md`, Stufe 3) – **dasselbe JSON** wie MatPhotos
 `GET/PUT libraries/{id}/inbox-rules`, so entscheiden jeder Computer, MatPhoto und das iPhone gleich (Bibliothek bearbeiten → Import):
@@ -245,8 +264,9 @@ Was der Import von selbst vorschlägt, ablehnt oder verwirft (MatPhotos `docs/IN
   Aufnahme, `JJJJ-MM-TT`, einschließlich; nur die Zeit der Datei zählt nicht). Mindestens eine Bedingung.
 - Step 4, the image model: `similar` (`loose`, `normal`, `strict`: alike the rejected photos) and `contents` (words of what the picture shows). They
   fit only where the image model works (MatPhoto: switched on on this computer; MatPhoto: switched on for the library) – else never.
-- `then`: `suggest` (in „Aufräumen?“ der Prüfung), `reject` (Schicksal *Ablehnen*: importiert mit `reject` und `thixphoto:RejectedAt`), `discard`
-  (Schicksal *Verwerfen*: nicht importiert; beim Verschieben in den Papierkorb des Systems).
+- `then`: `suggest` (in „Aussortieren“ der Prüfung), `reject` (Aktion *Importieren und ablehnen*: importiert mit `reject` und `thixphoto:RejectedAt`),
+  `discard` (*Verwerfen*: nicht importiert; beim Verschieben in den Papierkorb der Bibliothek, nie endgültig gelöscht). In einem übersprungenen
+  Album wartet auch, was eine Regel ablehnt oder verwirft.
 - Der Reihe nach, die erste eingeschaltete Regel, die passt, gewinnt. Höchstens 50 Regeln, 20 Einträge je Liste, 100 Zeichen je Text; unbekannte
   Eigenschaften bleiben stehen. Fehlt die Datei (oder ist sie gerade nicht lesbar), gilt der Standard `[{ "when": { "kinds": ["screenshots"] }, "then":
   "suggest" }]`; `"rules": []` heißt keine Regeln. Geschrieben wird atomar (eine Datei daneben, dann umbenannt).
@@ -285,7 +305,7 @@ ganze NAS zu durchsuchen.
 |---|---|
 | `Photo` | Markierungen oder Entwicklung geändert (die XMP-Datei) |
 | `Added` | Foto hinzugekommen (Import) |
-| `Moved` | verschoben oder umbenannt (`f` → `p`) |
+| `Moved` | verschoben oder umbenannt (`f` → `p`); mit `f` im Importordner: einsortiert (für die anderen Computer ein neues Foto) |
 | `Trashed` / `Restored` | in den Papierkorb / zurück |
 | `Album` | Album angelegt, umbenannt, verschoben (`f` → `p`, mit allem darin) oder gelöscht; ein leerer Jahresordner entfernt |
 | `Collection` | Sammlung geändert (`p` = ihre ID) |
@@ -304,7 +324,8 @@ Einstellungen › Bibliothek. Die großen Vorschauen der Entwicklungsansicht ble
 
 Gelöschte Fotos wandern mit ihrer XMP-Datei nach `trash/<Zeitpunkt>/<ursprünglicher Pfad>` und lassen sich wiederherstellen, bis
 jemand den Papierkorb leert. Liegt unter einem Zeitpunkt schon etwas mit dem Pfad eines gelöschten Albums (Fotos daraus, in derselben
-Sekunde gelöscht), kommt das Album nach `trash/<Zeitpunkt> (2)/…`.
+Sekunde gelöscht), kommt das Album nach `trash/<Zeitpunkt> (2)/…`. Was ein Import verwirft, liegt unter `trash/<Zeitpunkt>/Imports/<Quelle>/…`
+(eine Datei des Importordners unter ihrem Pfad dort) und wartet nach dem Wiederherstellen im Importordner.
 
 ## Auf jedem Computer (nicht in der Bibliothek)
 

@@ -88,17 +88,17 @@ public static class SettingsService
     {
         if (settings.ThumbnailSize is < AppSettings.MinThumbnailSize or > AppSettings.MaxThumbnailSize)
         {
-            throw new BusinessException($"Die Größe der Vorschaubilder: {AppSettings.MinThumbnailSize} bis {AppSettings.MaxThumbnailSize}.", nameof(AppSettings.ThumbnailSize));
+            throw new BusinessException(F("Die Größe der Vorschaubilder: {0} bis {1}.", "The thumbnail size: {0} to {1}.", AppSettings.MinThumbnailSize, AppSettings.MaxThumbnailSize), nameof(AppSettings.ThumbnailSize));
         }
 
         if (settings.WatchIntervalSeconds is < 5 or > 3600)
         {
-            throw new BusinessException("Nach Änderungen sehen: alle 5 bis 3600 Sekunden.", nameof(AppSettings.WatchIntervalSeconds));
+            throw new BusinessException(T("Nach Änderungen sehen: alle 5 bis 3600 Sekunden.", "Check for changes: every 5 to 3600 seconds."), nameof(AppSettings.WatchIntervalSeconds));
         }
 
         if (!Enum.IsDefined(settings.Theme) || !Enum.IsDefined(settings.ImportMode))
         {
-            throw new BusinessException("Diese Auswahl gibt es nicht.");
+            throw new BusinessException(T("Diese Auswahl gibt es nicht.", "This choice doesn’t exist."));
         }
 
         AiService.Validate(settings.Ai);

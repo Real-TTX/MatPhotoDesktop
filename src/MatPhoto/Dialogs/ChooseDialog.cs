@@ -17,7 +17,7 @@ internal sealed record ChoiceEntry(string Key, string Icon, string Title, string
 internal sealed class ChooseDialog : MatWindow
 {
     private readonly IReadOnlyList<ChoiceEntry> _entries;
-    private readonly TextBox _search = new() { Watermark = "Suchen …" };
+    private readonly TextBox _search = new() { Watermark = T("Suchen …", "Search …") };
     private readonly ListBox _list = new() { Height = 340 };
     private readonly string? _selectedKey;
     private string? _chosen;
@@ -34,7 +34,7 @@ internal sealed class ChooseDialog : MatWindow
         ShowInTaskbar = false;
         this.Use(BackgroundProperty, "Mat.Surface");
         _search.Themed("MatSearchBox");
-        AutomationProperties.SetName(_search, "Suchen");
+        AutomationProperties.SetName(_search, T("Suchen", "Search"));
         _list.Themed("MatList");
         AutomationProperties.SetName(_list, title);
         _list.ItemTemplate = new FuncDataTemplate<ChoiceEntry>((entry, _) => entry is null ? new Panel() : Row(entry), supportsRecycling: false);
@@ -60,7 +60,7 @@ internal sealed class ChooseDialog : MatWindow
 
         var confirm = new Button { Content = new IconLabel { Icon = "check", Text = confirmText }, IsDefault = true }.Themed("MatButton.Primary");
         confirm.Click += (_, _) => Confirm();
-        var cancel = new Button { Content = new IconLabel { Icon = "x", Text = "Abbrechen" }, IsCancel = true };
+        var cancel = new Button { Content = new IconLabel { Icon = "x", Text = T("Abbrechen", "Cancel") }, IsCancel = true };
         cancel.Click += (_, _) => Close();
         var heading = new TextBlock { Text = title, FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 12) };
         var listCard = new Border { Child = _list, Padding = new Thickness(4), Margin = new Thickness(0, 10, 0, 18) }.Themed("MatCard");

@@ -63,7 +63,7 @@ public static class LibraryService
     private static readonly TimeSpan FullScanInterval = TimeSpan.FromMinutes(15);
     private static readonly Lock Gate = new();
     private static LibrarySession? _session;
-    private static volatile LibraryStatus _status = new(LibraryState.None, "Keine Bibliothek geöffnet");
+    private static volatile LibraryStatus _status = new(LibraryState.None, T("Keine Bibliothek geöffnet", "No library open"));
 
     /// <summary>Another library was opened or the open one was closed (any thread).</summary>
     public static event EventHandler? CurrentChanged;
@@ -112,31 +112,31 @@ public static class LibraryService
     {
         AccessPolicy.EnsureConfigurationEditable();
         AccessPolicy.EnsureLibraryKindAllowed(input.Kind);
-        var existing = input.Id is { } id ? Find(id) ?? throw new BusinessException("Diese Bibliothek gibt es nicht mehr.") : null;
+        var existing = input.Id is { } id ? Find(id) ?? throw new BusinessException(T("Diese Bibliothek gibt es nicht mehr.", "This library no longer exists.")) : null;
         var name = input.Name.Trim();
         if (name.Length == 0)
         {
-            throw new BusinessException("Gib der Bibliothek einen Namen.", nameof(LibraryInput.Name));
+            throw new BusinessException(T("Gib der Bibliothek einen Namen.", "Give the library a name."), nameof(LibraryInput.Name));
         }
 
         if (name.Length > 80)
         {
-            throw new BusinessException("Der Name ist zu lang (höchstens 80 Zeichen).", nameof(LibraryInput.Name));
+            throw new BusinessException(T("Der Name ist zu lang (höchstens 80 Zeichen).", "The name is too long (at most 80 characters)."), nameof(LibraryInput.Name));
         }
 
         if (List().Any(library => library.Id != existing?.Id && library.Name.Equals(name, StringComparison.CurrentCultureIgnoreCase)))
         {
-            throw new BusinessException($"Eine Bibliothek „{name}“ gibt es schon.", nameof(LibraryInput.Name));
+            throw new BusinessException(F("Eine Bibliothek „{0}“ gibt es schon.", "There is already a library “{0}”.", name), nameof(LibraryInput.Name));
         }
 
         if (!Enum.IsDefined(input.Kind))
         {
-            throw new BusinessException("Diese Art von Bibliothek gibt es nicht.", nameof(LibraryInput.Kind));
+            throw new BusinessException(T("Diese Art von Bibliothek gibt es nicht.", "This kind of library doesn’t exist."), nameof(LibraryInput.Kind));
         }
 
         if (existing is not null && existing.Kind != input.Kind)
         {
-            throw new BusinessException("Die Art einer Bibliothek lässt sich nicht ändern. Lege eine neue an.", nameof(LibraryInput.Kind));
+            throw new BusinessException(T("Die Art einer Bibliothek lässt sich nicht ändern. Lege eine neue an.", "The kind of a library can’t be changed. Create a new one."), nameof(LibraryInput.Kind));
         }
 
         var folder = input.FolderPath.Trim();
@@ -148,19 +148,19 @@ public static class LibraryService
             case LibraryKind.Folder:
                 if (!Path.IsPathFullyQualified(folder))
                 {
-                    throw new BusinessException("Wähle einen Ordner (ein vollständiger Pfad, z. B. D:\\Fotos oder \\\\nas\\fotos).", nameof(LibraryInput.FolderPath));
+                    throw new BusinessException(T("Wähle einen Ordner (ein vollständiger Pfad, z. B. D:\\Fotos oder \\\\nas\\fotos).", "Choose a folder (a full path, e.g. D:\\Photos or \\\\nas\\photos)."), nameof(LibraryInput.FolderPath));
                 }
 
                 if (!Directory.Exists(folder))
                 {
-                    throw new BusinessException($"Den Ordner „{folder}“ gibt es nicht oder er ist nicht erreichbar.", nameof(LibraryInput.FolderPath));
+                    throw new BusinessException(F("Den Ordner „{0}“ gibt es nicht oder er ist nicht erreichbar.", "The folder “{0}” doesn’t exist or can’t be reached.", folder), nameof(LibraryInput.FolderPath));
                 }
 
                 break;
             case LibraryKind.NetworkShare:
                 if (NetworkShares.Parse(share) is null)
                 {
-                    throw new BusinessException("Gib die Freigabe als \\\\server\\freigabe\\ordner oder smb://server/freigabe/ordner an.", nameof(LibraryInput.ShareAddress));
+                    throw new BusinessException(T("Gib die Freigabe als \\\\server\\freigabe\\ordner oder smb://server/freigabe/ordner an.", "Enter the share as \\\\server\\share\\folder or smb://server/share/folder."), nameof(LibraryInput.ShareAddress));
                 }
 
                 secret = input.Password;
@@ -168,17 +168,17 @@ public static class LibraryService
             case LibraryKind.MatPhoto:
                 if (!Uri.TryCreate(server, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
                 {
-                    throw new BusinessException("Gib die Adresse von MatPhoto an (https://…).", nameof(LibraryInput.ServerUrl));
+                    throw new BusinessException(T("Gib die Adresse von MatPhoto an (https://…).", "Enter the address of MatPhoto (https://…)."), nameof(LibraryInput.ServerUrl));
                 }
 
                 if (input.RemoteLibraryId.Trim().Length == 0)
                 {
-                    throw new BusinessException("Melde dich bei MatPhoto an und wähle eine Bibliothek.", nameof(LibraryInput.RemoteLibraryId));
+                    throw new BusinessException(T("Melde dich bei MatPhoto an und wähle eine Bibliothek.", "Sign in to MatPhoto and choose a library."), nameof(LibraryInput.RemoteLibraryId));
                 }
 
                 if (existing is null && string.IsNullOrEmpty(input.Token))
                 {
-                    throw new BusinessException("Melde dich zuerst bei MatPhoto an.", nameof(LibraryInput.ServerUrl));
+                    throw new BusinessException(T("Melde dich zuerst bei MatPhoto an.", "Sign in to MatPhoto first."), nameof(LibraryInput.ServerUrl));
                 }
 
                 secret = input.Token;
@@ -187,7 +187,7 @@ public static class LibraryService
 
         if (!input.AlbumDateFormat.Contains("yyyy", StringComparison.Ordinal))
         {
-            throw new BusinessException("Das Datum der Alben braucht das Jahr (yyyy), z. B. yyyy.MM.dd.", nameof(LibraryInput.AlbumDateFormat));
+            throw new BusinessException(T("Das Datum der Alben braucht das Jahr (yyyy), z. B. yyyy.MM.dd.", "The date of the albums needs the year (yyyy), e.g. yyyy.MM.dd."), nameof(LibraryInput.AlbumDateFormat));
         }
 
         try
@@ -196,7 +196,7 @@ public static class LibraryService
         }
         catch (FormatException)
         {
-            throw new BusinessException("Dieses Datumsformat gibt es nicht.", nameof(LibraryInput.AlbumDateFormat));
+            throw new BusinessException(T("Dieses Datumsformat gibt es nicht.", "This date format doesn’t exist."), nameof(LibraryInput.AlbumDateFormat));
         }
 
         var now = AppClock.Now;
@@ -229,7 +229,7 @@ public static class LibraryService
     public static void Delete(Guid id)
     {
         AccessPolicy.EnsureConfigurationEditable();
-        var library = Find(id) ?? throw new BusinessException("Diese Bibliothek gibt es nicht mehr.");
+        var library = Find(id) ?? throw new BusinessException(T("Diese Bibliothek gibt es nicht mehr.", "This library no longer exists."));
         if (_session?.Library.Id == id)
         {
             Close();
@@ -284,7 +284,7 @@ public static class LibraryService
         previous?.Dispose();
 
         SettingsService.Remember(settings => settings with { CurrentLibraryId = library.Id });
-        SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Opening, $"„{library.Name}“ wird geöffnet …"));
+        SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Opening, F("„{0}“ wird geöffnet …", "Opening “{0}” …", library.Name)));
         CurrentChanged?.Invoke(null, EventArgs.Empty);
 
         try
@@ -300,6 +300,20 @@ public static class LibraryService
         catch (StorageException ex)
         {
             SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Offline, ex.Message));
+        }
+
+        // an index of before that read the import folder as albums: the first scan lets them go at once (its photos wait under "Wartet auf dich" now)
+        try
+        {
+            if (session.Source.Root is not null && IsOpen(session) && session.Store.HoldsImportsFolder())
+            {
+                session.ImportsLeftIndex = true;
+                session.Store.WantScan();
+            }
+        }
+        catch (LibraryClosedException)
+        {
+            // closed (or another library opened) while it opened
         }
 
         // the first scan is decided with what the index says now, at the opening: what happens after it (a change, an import) does not start another one
@@ -323,7 +337,7 @@ public static class LibraryService
     public static void Close()
     {
         LibrarySession? session;
-        var closed = new LibraryStatus(LibraryState.None, "Keine Bibliothek geöffnet");
+        var closed = new LibraryStatus(LibraryState.None, T("Keine Bibliothek geöffnet", "No library open"));
         lock (Gate)
         {
             session = _session;
@@ -382,7 +396,7 @@ public static class LibraryService
                 await session.ReloadCollectionsAsync(linked.Token);
             }
 
-            SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Scanning, "Bibliothek wird geprüft …"));
+            SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Scanning, T("Bibliothek wird geprüft …", "Checking the library …")));
             var wanted = session.Store.ScanWanted;
             var progress = new ScanProgress(session);
             ScanResult result;
@@ -632,7 +646,7 @@ public static class LibraryService
         AccessPolicy.EnsureConfigurationEditable();
         if (!RejectedTrash.Choices.Contains(days))
         {
-            throw new BusinessException("Wähle aus: nie, nach 7, 30 oder 90 Tagen.", "RejectedTrashDays");
+            throw new BusinessException(T("Wähle aus: nie, nach 7, 30 oder 90 Tagen.", "Choose: never, after 7, 30 or 90 days."), "RejectedTrashDays");
         }
 
         if (Session is { } session && session.Library.Id == libraryId)
@@ -643,15 +657,15 @@ public static class LibraryService
             return;
         }
 
-        var library = Find(libraryId) ?? throw new BusinessException("Diese Bibliothek gibt es nicht mehr.");
+        var library = Find(libraryId) ?? throw new BusinessException(T("Diese Bibliothek gibt es nicht mehr.", "This library no longer exists."));
         if (library.Kind == LibraryKind.MatPhoto)
         {
-            throw new BusinessException("Das stellst du in MatPhoto ein (Verwaltung › Speicher › die Bibliothek).", "RejectedTrashDays");
+            throw new BusinessException(T("Das stellst du in MatPhoto ein (Verwaltung › Speicher › die Bibliothek).", "You set this in MatPhoto (Administration › Storage › the library)."), "RejectedTrashDays");
         }
 
         if (library.Kind != LibraryKind.Folder || !Directory.Exists(library.FolderPath))
         {
-            throw new BusinessException("Die Bibliothek ist gerade nicht erreichbar. Öffne sie, dann lässt sich das ändern.", "RejectedTrashDays");
+            throw new BusinessException(T("Die Bibliothek ist gerade nicht erreichbar. Öffne sie, dann lässt sich das ändern.", "The library can’t be reached right now. Open it, then this can be changed."), "RejectedTrashDays");
         }
 
         try
@@ -660,7 +674,7 @@ public static class LibraryService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            throw new BusinessException("Die Bibliothek kann nur gelesen werden.", "RejectedTrashDays");
+            throw new BusinessException(T("Die Bibliothek kann nur gelesen werden.", "The library is read only."), "RejectedTrashDays");
         }
     }
 
@@ -703,7 +717,7 @@ public static class LibraryService
         var url = serverUrl.Trim().TrimEnd('/');
         if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https"))
         {
-            throw new BusinessException("Gib die Adresse von MatPhoto an (https://…).", nameof(LibraryInput.ServerUrl));
+            throw new BusinessException(T("Gib die Adresse von MatPhoto an (https://…).", "Enter the address of MatPhoto (https://…)."), nameof(LibraryInput.ServerUrl));
         }
 
         using var client = MatPhotoClient.Create(url, null);
@@ -742,7 +756,7 @@ public static class LibraryService
             }
         }
 
-        throw new BusinessException("Die Anmeldung ist abgelaufen. Bitte noch einmal.");
+        throw new BusinessException(T("Die Anmeldung ist abgelaufen. Bitte noch einmal.", "The sign-in has expired. Please try again."));
     }
 
     /// <summary>The libraries the account may see on the MatPhoto server.</summary>
@@ -776,7 +790,7 @@ public static class LibraryService
             return IsOpen(bound) ? bound : throw new LibraryClosedException();
         }
 
-        return _session ?? throw new BusinessException("Es ist keine Bibliothek geöffnet.");
+        return _session ?? throw new BusinessException(T("Es ist keine Bibliothek geöffnet.", "No library is open."));
     }
 
     internal static LibrarySession? Session => BoundSession.Value is { } bound ? IsOpen(bound) ? bound : null : _session;
@@ -849,7 +863,7 @@ public static class LibraryService
     private static string Ready(LibrarySession session)
     {
         var count = session.Store.Count(PhotoScope.All);
-        return count == 1 ? "1 Foto" : $"{Format.Count(count)} Fotos";
+        return count == 1 ? T("1 Foto", "1 photo") : F("{0} Fotos", "{0} photos", Format.Count(count));
     }
 
     private static void ForgetIndex(Guid id)
@@ -913,7 +927,7 @@ public static class LibraryService
                 if (!_ended)
                 {
                     SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Scanning,
-                        value.Total > 0 ? $"{Format.Count(value.Done)} von {Format.Count(value.Total)} Fotos gelesen" : "Bibliothek wird geprüft …", value));
+                        value.Total > 0 ? F("{0} von {1} Fotos gelesen", "{0} of {1} photos read", Format.Count(value.Done), Format.Count(value.Total)) : T("Bibliothek wird geprüft …", "Checking the library …"), value));
                 }
             }
         }

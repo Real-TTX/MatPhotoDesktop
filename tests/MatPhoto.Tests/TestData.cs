@@ -25,6 +25,8 @@ internal sealed class TestData : IDisposable
         AccessPolicy.UsePolicyReaderForTests(_ => false);
         CloudClient.HandlerForTests = null;
         MatPhotoClient.HandlerFactory = () => null;
+        ImportService.ServerPollInterval = TimeSpan.FromMilliseconds(10);
+        ImportService.ServerArrivalPatience = TimeSpan.FromSeconds(10);
         MatPhotoClient.IdleTimeout = TimeSpan.FromSeconds(60);
         MatPhotoClient.PreparationPatience = TimeSpan.FromMinutes(2);
         MatPhotoSource.StreamAbove = 64L * 1024 * 1024;

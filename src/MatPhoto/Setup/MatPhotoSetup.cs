@@ -47,7 +47,7 @@ internal static class MatPhotoSetup
                                                   or System.Runtime.InteropServices.COMException or System.Security.SecurityException)
             {
                 Log.Error(isUninstall ? "Uninstall failed" : "Setup failed", exception);
-                throw new InvalidOperationException($"{exception.Message}\n\nDetails stehen im Protokoll ({AppPaths.LogDirectory}).", exception);
+                throw new InvalidOperationException(F("{0}\n\nDetails stehen im Protokoll ({1}).", "{0}\n\nDetails are in the log ({1}).", exception.Message, AppPaths.LogDirectory), exception);
             }
         });
 
@@ -76,35 +76,39 @@ internal static class MatPhotoSetup
         {
             MatSetupMode.Uninstall =>
             [
-                MatSetupStep.Uninstall("Programm, Startmenü-Eintrag, Desktop-Verknüpfung und Autostart werden entfernt. Deine Fotos bleiben, wo sie sind; Bibliotheken und Vorgaben in der MatCloud bleiben in der Cloud."),
+                MatSetupStep.Uninstall(T("Programm, Startmenü-Eintrag, Desktop-Verknüpfung und Autostart werden entfernt. Deine Fotos bleiben, wo sie sind; Bibliotheken und Vorgaben in der MatCloud bleiben in der Cloud.",
+                    "The program, Start menu entry, desktop shortcut and autostart are removed. Your photos stay where they are; libraries and presets in MatCloud stay in the cloud.")),
             ],
             MatSetupMode.Update =>
             [
-                MatSetupStep.Welcome(string.Empty, Note("Ein laufendes MatPhoto wird beendet und danach wieder gestartet. Bibliotheken, Vorgaben und Einstellungen bleiben erhalten.")),
+                MatSetupStep.Welcome(string.Empty, Note(T("Ein laufendes MatPhoto wird beendet und danach wieder gestartet. Bibliotheken, Vorgaben und Einstellungen bleiben erhalten.",
+                    "A running MatPhoto is closed and started again afterwards. Libraries, presets and settings are kept."))),
             ],
             _ =>
             [
                 // SETUP-03: for the user, without administrator rights, and where to. The folder on a line of its own: wrapped
                 // inside a sentence the path breaks after "C:".
                 MatSetupStep.Welcome(
-                    "MatPhoto verwaltet und entwickelt deine Fotos – auf diesem Computer, auf der NAS (mehrere Computer sehen dieselbe Bibliothek) oder auf deinem MatPhoto-Server. Alben bleiben lesbare Ordner, Bewertungen und Entwicklungen stehen in XMP-Dateien.",
-                    Note($"Wird für dein Benutzerkonto installiert – ohne Administratorrechte – nach\n{programFolder}")),
+                    T("MatPhoto verwaltet und entwickelt deine Fotos – auf diesem Computer, auf der NAS (mehrere Computer sehen dieselbe Bibliothek) oder auf deinem MatPhoto-Server. Alben bleiben lesbare Ordner, Bewertungen und Entwicklungen stehen in XMP-Dateien.",
+                        "MatPhoto organizes and develops your photos – on this computer, on the NAS (several computers see the same library) or on your MatPhoto server. Albums stay readable folders, ratings and developments are in XMP files."),
+                    Note(F("Wird für dein Benutzerkonto installiert – ohne Administratorrechte – nach\n{0}", "Installed for your user account – without administrator rights – to\n{0}", programFolder))),
                 MatSetupStep.WithOptions(null, [.. Options()]),
             ],
         };
 
         var finish = isUninstall
             ? MatSetupStep.Finish(UninstalledText(deleteData: false), offersStart: false)
-            : MatSetupStep.Finish($"{AppInfo.DisplayName} {AppInfo.Version} ist installiert. Öffne es über das Startmenü.");
+            : MatSetupStep.Finish(F("{0} {1} ist installiert. Öffne es über das Startmenü.", "{0} {1} is installed. Open it from the Start menu.", AppInfo.DisplayName, AppInfo.Version));
         var version = isUninstall ? installedVersion ?? AppInfo.Version : AppInfo.Version;
         var window = new MatSetupWindow(new MatSetup(AppInfo.DisplayName, version, AppInfo.Channel, mode, steps, work)
         {
             Logo = Ui.Logo,
             WordMark = WordMark(),
-            InstalledVersion = installedVersion ?? "eine ältere Version",
+            InstalledVersion = installedVersion ?? T("eine ältere Version", "an older version"),
             Finish = finish,
-            DeleteDataText = "Auch meine Bibliotheken, Vorgaben und Einstellungen löschen",
-            DeleteDataDescription = "Die Liste der Bibliotheken, Passwörter, Vorgaben, Vorschaubilder und Einstellungen auf diesem Computer. Ohne Haken bleiben sie für eine spätere Installation erhalten. Deine Fotos werden nie gelöscht.",
+            DeleteDataText = T("Auch meine Bibliotheken, Vorgaben und Einstellungen löschen", "Also delete my libraries, presets and settings"),
+            DeleteDataDescription = T("Die Liste der Bibliotheken, Passwörter, Vorgaben, Vorschaubilder und Einstellungen auf diesem Computer. Ohne Haken bleiben sie für eine spätere Installation erhalten. Deine Fotos werden nie gelöscht.",
+                "The list of libraries, passwords, presets, thumbnails and settings on this computer. Without the tick they are kept for a later installation. Your photos are never deleted."),
         });
         return window;
     }
@@ -118,7 +122,8 @@ internal static class MatPhotoSetup
         var config = InstallerOptions.Config;
         if (config.Autostart is { } autostart)
         {
-            yield return MatSetupOption.Autostart("Hält die Bibliothek aktuell – bei „Anwendung ins Tray minimieren“ ohne Fenster im Infobereich") with { IsOn = autostart.Default };
+            yield return MatSetupOption.Autostart(T("Hält die Bibliothek aktuell – bei „Anwendung ins Tray minimieren“ ohne Fenster im Infobereich",
+                "Keeps the library up to date – with “Minimize to tray” without a window in the notification area")) with { IsOn = autostart.Default };
         }
 
         if (config.MinimizeToTray is { } tray)
@@ -128,12 +133,12 @@ internal static class MatPhotoSetup
 
         if (config.DesktopShortcut is { } shortcut)
         {
-            yield return MatSetupOption.DesktopShortcut("Ein Startmenü-Eintrag wird immer angelegt") with { IsOn = shortcut.Default };
+            yield return MatSetupOption.DesktopShortcut(T("Ein Startmenü-Eintrag wird immer angelegt", "A Start menu entry is always created")) with { IsOn = shortcut.Default };
         }
 
         if (config.AutomaticUpdates is { } updates)
         {
-            yield return MatSetupOption.AutomaticUpdates("Neue Versionen ohne Rückfrage, MatPhoto startet danach neu") with { IsOn = updates.Default };
+            yield return MatSetupOption.AutomaticUpdates(T("Neue Versionen ohne Rückfrage, MatPhoto startet danach neu", "New versions without asking, then MatPhoto restarts")) with { IsOn = updates.Default };
         }
 
         // MatPhoto opens no files: installer.json offers no file types, so there is no switch for them.
@@ -165,5 +170,7 @@ internal static class MatPhotoSetup
     }
 
     private static string UninstalledText(bool deleteData) =>
-        deleteData ? "Programm, Bibliotheken und Vorgaben wurden entfernt. Deine Fotos sind unberührt." : "Das Programm wurde entfernt. Deine Bibliotheken und Vorgaben bleiben erhalten.";
+        deleteData
+            ? T("Programm, Bibliotheken und Vorgaben wurden entfernt. Deine Fotos sind unberührt.", "The program, libraries and presets have been removed. Your photos are untouched.")
+            : T("Das Programm wurde entfernt. Deine Bibliotheken und Vorgaben bleiben erhalten.", "The program has been removed. Your libraries and presets are kept.");
 }

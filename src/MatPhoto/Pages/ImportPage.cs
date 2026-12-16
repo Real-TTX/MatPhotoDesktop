@@ -1,72 +1,149 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MatDesktop;
 using MatPhoto.Controls;
 using MatPhoto.Core.Business;
 using MatPhoto.Core.Files;
+using MatPhoto.Core.Infrastructure;
 using MatPhoto.Core.Models;
 using MatPhoto.Dialogs;
 
 namespace MatPhoto.Pages;
 
 /// <summary>
-/// The import from a memory card, a phone or a folder in three steps, like MatPhoto's: choose the source (the imports of this computer below); check the albums
-/// MatPhoto suggests – photos close in time and place together, named after the town, a folder a person named as one album, screenshots per month –, each with
-/// its thumbnails and places, its date and title, "Wohin" (a new album, or one the library has) and a switch; where the new albums go ("Neue Alben in"); what is
-/// left out because the library has it already; then copy or move them.
+/// The import in three steps, like MatPhoto's: choose what to import – "Wartet auf dich" (the folders of the library's import folder, an iPhone's backup on the
+/// NAS: sorted within the library; of a MatPhoto library MatPhoto's import, its open reviews "Weiter prüfen"), a memory card, a folder – with the imports of this
+/// computer (and MatPhoto's) below; check the albums suggested (photos close in time and place together, named after the town, a folder a person named as one
+/// album, screenshots per month) – skip, reject or discard albums and photos, move photos between albums (menu, drag, several at once), merge albums, make a new
+/// one from a selection, look at a photo large (<see cref="ImportPage"/>'s review part); then copy or move them. MatPhoto's review is shown the same way: its
+/// edits go to MatPhoto (<see cref="ImportService.MoveOnServerAsync"/> …), MatPhoto is asked every two seconds while it works.
 /// </summary>
-public sealed class ImportPage : UserControl
+public sealed partial class ImportPage : UserControl
 {
     /// <summary>How many thumbnails of an album the review shows before "+n".</summary>
     internal const int StripShown = 14;
 
-    private const string NewAlbum = "Ein neues Album";
+    /// <summary>The choice "Neues Album" of a card's field Album (its label: <see cref="NewAlbum"/>).</summary>
+    private static readonly object NewAlbumChoice = new();
 
-    private readonly PageFrame _frame = new("Importieren", "Fotos und Videos von einer Speicherkarte, einem Telefon oder einem Ordner in die Bibliothek holen.");
+    private static string NewAlbum => T("Neues Album", "New album");
+
+    private readonly PageFrame _frame = new(T("Importieren", "Import"), T("Von Speicherkarte oder Ordner importieren.", "Import from a memory card or a folder."));
     private readonly ContentControl _step = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly ProgressBar _progress = new() { Maximum = 1, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _progressText = new();
-    private readonly ComboBox _mode = new() { MinWidth = 160, ItemsSource = new[] { "Kopieren", "Verschieben" } };
+    private readonly ComboBox _mode = new() { MinWidth = 160, ItemsSource = new[] { T("Kopieren", "Copy"), T("Verschieben", "Move") } };
     private readonly ComboBox _into = new() { MinWidth = 300, MaxDropDownHeight = 360 };
-    private readonly StackPanel _groupsPanel = new() { Spacing = 12 };
-    private readonly TextBlock _summary = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _import = Ui.Button("download", "Importieren", "MatButton.Primary");
-    private readonly Button _other = Ui.Button("back", "Andere Quelle");
-    private readonly Button _cancel = Ui.Button("x", "Abbrechen");
+    private readonly Button _import = Ui.Button("download", T("Importieren", "Import"), "MatButton.Primary");
+    private readonly Button _other = Ui.Button("back", T("Andere Quelle", "Other source"));
+    private readonly Button _cancel = Ui.Button("x", T("Abbrechen", "Cancel"));
+    private readonly Button _later = Ui.Button("clock", T("Für später speichern", "Save for later"));
+    private readonly Button _abort = Ui.Button("x", T("Import abbrechen", "Cancel import"));
+    private readonly ContentControl _waitingHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsVisible = false };
+    private readonly ContentControl _historyHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
+    private readonly HashSet<string> _updateSaid = new(StringComparer.Ordinal);
     private List<ImportGroup> _groups = [];
     private ImportPlan? _plan;
     private CancellationTokenSource? _running;
     private CancellationTokenSource? _pictures;
-    private readonly ContentControl _cleanupHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
-    private readonly Dictionary<string, List<Action>> _tileRefresh = new(StringComparer.Ordinal);
-    private List<Task>? _cleanupLoads;
+    private CancellationTokenSource? _waiting;
+
+    /// <summary>The work running now is MatPhoto's (asked while it works): it stops being asked when the page goes, MatPhoto goes on.</summary>
+    private bool _serverWork;
+
+    /// <summary>"Abbrechen" of the progress was pressed (not the page left).</summary>
+    private bool _cancelAsked;
+
+    /// <summary>MatPhoto's review has edits it was not sent yet: they are saved before a move or merge and when the page goes.</summary>
+    private bool _serverChanged;
+
+    /// <summary>The save of MatPhoto's review when the page went (a reopening waits for it).</summary>
+    private Task _serverSave = Task.CompletedTask;
+
+    /// <summary>MatPhoto answers a move, a new album or a merge (<see cref="SetServerBusy"/>).</summary>
+    private bool _serverBusy;
+
+    /// <summary>Why the save when the page went failed (its edits are kept, <see cref="_serverChanged"/>), or null.</summary>
+    private string? _serverSaveError;
 
     public ImportPage()
     {
         _progress.Themed("MatProgress");
         _progressText.Themed("MatText.Muted");
-        AutomationProperties.SetName(_mode, "Beim Import");
-        AutomationProperties.SetName(_into, "Neue Alben in");
+        AutomationProperties.SetName(_mode, T("Dateien", "Files"));
+        AutomationProperties.SetName(_into, T("Neue Alben in", "New albums in"));
         _into.ItemTemplate = new FuncDataTemplate<AlbumPlace>((place, _) => place is null ? new Panel() : PlaceRow(place, indent: true), supportsRecycling: false);
         _into.SelectionBoxItemTemplate = new FuncDataTemplate<AlbumPlace>((place, _) => place is null ? new Panel() : PlaceRow(place, indent: false), supportsRecycling: false);
-        _into.SelectionChanged += (_, _) => RefreshGroups();
+        _into.SelectionChanged += (_, _) =>
+        {
+            UpdateCards();
+            MarkServerChanged();
+        };
         _import.Click += async (_, _) => await RunAsync();
         _other.Click += (_, _) => ShowSources();
-        _cancel.Click += (_, _) => _running?.Cancel();
+        _cancel.Click += (_, _) =>
+        {
+            _cancelAsked = true;
+            _running?.Cancel();
+        };
+        _later.Click += async (_, _) => await SaveForLaterAsync();
+        _abort.Click += async (_, _) => await AbortServerAsync();
         _frame.Body = _step;
         Content = _frame;
+        BuildSelectionBar();
         AttachedToVisualTree += (_, _) =>
         {
-            if (_running is null && _plan is null)
+            LibraryService.CurrentChanged += OnLibraryChanged;
+            if (_running is not null)
+            {
+                return;
+            }
+
+            // a review of another library (opened while this page was not shown) is dropped; MatPhoto's is asked again (it may have changed meanwhile); one
+            // whose thumbnails stopped loading is shown again
+            if (_plan is null || _plan.LibraryId != LibraryService.Current?.Id)
             {
                 ShowSources();
             }
+            else if (_plan.Token is { } token)
+            {
+                _ = ReturnToServerReviewAsync(token);
+            }
+            else if (_pictures?.IsCancellationRequested != false)
+            {
+                ShowPlan();
+            }
         };
-        DetachedFromVisualTree += (_, _) => _pictures?.Cancel();
+        DetachedFromVisualTree += (_, _) =>
+        {
+            LibraryService.CurrentChanged -= OnLibraryChanged;
+            _pictures?.Cancel();
+            _waiting?.Cancel();
+            if (_serverWork)
+            {
+                // MatPhoto goes on without this page asking
+                _running?.Cancel();
+            }
+            else if (_plan is { Token: not null } plan && _serverChanged && _running is null && !_serverBusy)
+            {
+                _serverSave = SaveWhenLeftAsync(plan with { Groups = [.. _groups], Into = Into });
+            }
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && _selected.Count > 0 && e.Source is not TextBox)
+            {
+                ClearSelection();
+                e.Handled = true;
+            }
+        };
     }
 
     internal IReadOnlyList<ImportGroup> Groups => _groups;
@@ -77,78 +154,56 @@ public sealed class ImportPage : UserControl
 
     internal ComboBox IntoBox => _into;
 
+    /// <summary>"Dateien" (Kopieren, Verschieben) – hidden for an import within the library.</summary>
+    internal ComboBox ModeBox => _mode;
+
     /// <summary>The thumbnail loads of the review that are still running (the UI tests wait for them).</summary>
     internal Task PicturesLoaded { get; private set; } = Task.CompletedTask;
 
-    /// <summary>The fields of each album of the review, in order (the UI tests change them).</summary>
-    internal List<(CheckBox Include, TextBox Title, ComboBox Album, Panel Strip)> GroupFields { get; } = [];
+    /// <summary>The list "Wartet auf dich" of the sources step, once it is read (the UI tests wait for it).</summary>
+    internal Task WaitingLoaded { get; private set; } = Task.CompletedTask;
 
-    /// <summary>"Was passiert" of each album of the review, in order.</summary>
-    internal List<ComboBox> GroupFates { get; } = [];
-
-    /// <summary>The group "Aufräumen?" while the review shows one.</summary>
-    internal Expander? Cleanup => _cleanupHost.Content as Expander;
-
-    /// <summary>
-    /// The fate of one file (MatPhoto's docs/INBOX-RULES.md): its own (null: as its group); <paramref name="dismissed"/> true takes it out of "Aufräumen?", false
-    /// puts it back, null leaves it. Every tile of the file, the summary and "Aufräumen?" follow.
-    /// </summary>
-    internal void SetFate(string sourcePath, ImportFate? fate, bool? dismissed = null)
-    {
-        for (var index = 0; index < _groups.Count; index++)
-        {
-            var group = _groups[index];
-            if (group.Items.Any(item => item.SourcePath == sourcePath))
-            {
-                _groups[index] = group with
-                {
-                    Items = [.. group.Items.Select(item => item.SourcePath != sourcePath ? item
-                        : item with { Fate = fate, RuleDismissed = dismissed is { } taken && item.RuleIndex is not null ? taken : item.RuleDismissed })],
-                };
-            }
-        }
-
-        if (_tileRefresh.TryGetValue(sourcePath, out var refreshers))
-        {
-            refreshers.ForEach(refresh => refresh());
-        }
-
-        ShowSummary();
-        if (dismissed is not null)
-        {
-            ShowCleanup();
-        }
-    }
-
-    /// <summary>"Alle verwerfen / ablehnen / behalten" of "Aufräumen?".</summary>
-    internal void SetCleanupFates(ImportFate? fate, bool keep)
-    {
-        foreach (var item in _groups.SelectMany(group => group.Items).Where(item => item.IsCleanup).ToList())
-        {
-            SetFate(item.SourcePath, keep ? null : fate, keep ? true : null);
-        }
-
-        ShowCleanup();
-    }
-
-    private ImportItem? Current(string sourcePath) => _groups.SelectMany(group => group.Items).FirstOrDefault(item => item.SourcePath == sourcePath);
+    /// <summary>What "Wartet auf dich" shows now.</summary>
+    internal IReadOnlyList<WaitingImport> Waiting { get; private set; } = [];
 
     /// <summary>Shows a plan made elsewhere (the snapshots: a card shown as <c>E:\DCIM</c> on every machine).</summary>
     internal void ShowPlan(ImportPlan plan)
     {
-        _plan = plan;
-        _groups = [.. plan.Groups];
-        ShowPlan();
+        _mode.SelectedIndex = (int)SettingsService.Get().ImportMode;
+        StartReview(plan);
     }
 
     /// <summary>Starts with this folder (tests, a card that was just inserted).</summary>
     public Task AnalyzeAsync(string folder) => AnalyzeFolderAsync(folder);
 
-    /// <summary>The first step: the cards and drives that hold photos, a folder of one's own, and the imports of this computer.</summary>
+    /// <summary>
+    /// "Einsortieren" of a row of "Wartet auf dich": a folder of the library's import folder is analysed here and sorted within the library; MatPhoto's folder is
+    /// sorted by MatPhoto (a new import, or "Weiter prüfen": its open review), shown here once it waits for the review.
+    /// </summary>
+    internal async Task SortAsync(WaitingImport row)
+    {
+        if (row.LocalPath is { } folder)
+        {
+            await AnalyzeFolderAsync(folder);
+        }
+        else
+        {
+            await OpenServerAsync(cancellation => ImportService.SortOnServerAsync(row, cancellation));
+        }
+    }
+
+    /// <summary>The work of MatPhoto's import (the opening, the asking, a move, the run) that is under way (the UI tests wait for it).</summary>
+    internal Task ServerDone { get; private set; } = Task.CompletedTask;
+
+    /// <summary>The first step: what waits to be sorted, the cards and drives that hold photos, a folder of one's own, and the imports of this computer.</summary>
     public void ShowSources()
     {
         _plan = null;
+        _groups = [];
+        _serverChanged = false;
+        _serverSaveError = null;
         _pictures?.Cancel();
+        ClearReview();
         _frame.Message.Hide();
         _frame.SetFooter(new Panel());
         var cards = new WrapPanel();
@@ -157,35 +212,122 @@ public sealed class ImportPage : UserControl
             cards.Children.Add(SourceCard("hard-drive", drive.Label, drive.Path, () => _ = AnalyzeFolderAsync(drive.Path)));
         }
 
-        var pickedCard = SourceCard("folder-open", "Ordner wählen …", "Ein Ordner auf diesem Computer, im Netz oder auf einem Telefon", async () =>
+        cards.Children.Add(SourceCard("folder-open", T("Ordner wählen …", "Choose a folder …"), T("Auf diesem Computer oder im Netzwerk", "On this computer or in the network"), async () =>
         {
-            if (await FolderPicker.PickAsync(this, "Woher sollen die Fotos kommen?") is { } folder)
+            if (await FolderPicker.PickAsync(this, T("Ordner zum Importieren wählen", "Choose a folder to import")) is { } folder)
             {
                 await AnalyzeFolderAsync(folder);
             }
-        });
-        cards.Children.Add(pickedCard);
+        }));
         var note = LibraryService.Current is null
-            ? "Lege zuerst eine Bibliothek an."
-            : LibraryService.CanWrite ? $"Die Fotos kommen in „{LibraryService.Current.Name}“." : $"In „{LibraryService.Current.Name}“ darfst du nichts hinzufügen.";
-        var how = Ui.Text("MatPhoto liest jede Datei – wann und wo sie aufgenommen wurde, ob sie ein Bildschirmfoto ist und ob du sie schon hast (am Inhalt, "
-            + "auch unter anderem Namen) – und schlägt Alben vor: Fotos, die zeitlich und örtlich nah sind, zusammen, benannt nach dem Ort.", "MatText.Muted");
-        how.TextWrapping = TextWrapping.Wrap;
-        how.MaxWidth = 760;
-        how.HorizontalAlignment = HorizontalAlignment.Left;
-        var content = new StackPanel { Spacing = 14, Children = { Ui.Text(note, "MatText.Muted"), cards, how } };
-        if (History() is { } history)
-        {
-            content.Children.Add(history);
-        }
+            ? T("Lege zuerst eine Bibliothek an.", "Create a library first.")
+            : LibraryService.CanWrite ? F("Ziel: {0}", "Destination: {0}", LibraryService.Current.Name)
+            : F("In „{0}“ darfst du nichts hinzufügen.", "You can’t add anything to “{0}”.", LibraryService.Current.Name);
+        _historyHost.Content = HistoryCard(ImportService.History(8));
+        var content = new StackPanel { Spacing = 14, Children = { Ui.Text(note, "MatText.Muted"), Loose(_waitingHost), cards, Loose(_historyHost) } };
 
         _step.Content = new ScrollViewer { Content = content, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
+        WaitingLoaded = LoadWaitingAsync();
     }
 
-    /// <summary>"Zuletzt importiert": the last imports of this computer into the open library, each with its albums to open.</summary>
-    private Control? History()
+    /// <summary>Reads "Wartet auf dich" (a NAS may take a moment to count) and shows it above the sources when something waits.</summary>
+    private async Task LoadWaitingAsync()
     {
-        var runs = ImportService.History(8);
+        _waiting?.Cancel();
+        var cancel = _waiting = new CancellationTokenSource();
+        _waitingHost.Content = null;
+        _waitingHost.IsVisible = false;
+        Waiting = [];
+        IReadOnlyList<WaitingImport> rows;
+        IReadOnlyList<ImportRun>? runs = null;
+        try
+        {
+            // a MatPhoto library: MatPhoto's imports join those of this computer
+            var history = ImportService.SortsOnServer ? ImportService.HistoryAsync(8, cancel.Token) : null;
+            rows = await ImportService.WaitingAsync(cancel.Token);
+            runs = history is null ? null : await history;
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (cancel.IsCancellationRequested || _plan is not null || _running is not null)
+        {
+            return;
+        }
+
+        Waiting = rows;
+        _waitingHost.Content = rows.Count == 0 ? null : WaitingCard(rows);
+        _waitingHost.IsVisible = rows.Count > 0;
+        if (runs is not null)
+        {
+            _historyHost.Content = HistoryCard(runs);
+        }
+    }
+
+    /// <summary>"Wartet auf dich": a row per folder with its files and "Einsortieren" (an open review of MatPhoto: "Weiter prüfen").</summary>
+    private Control WaitingCard(IReadOnlyList<WaitingImport> rows)
+    {
+        var list = new StackPanel { Spacing = 10 };
+        foreach (var row in rows)
+        {
+            var sort = Ui.Button(row.Review is null ? "download" : "eye", row.Review is null ? T("Einsortieren", "Sort into albums") : T("Weiter prüfen", "Continue review"));
+            sort.IsEnabled = LibraryService.CanWrite;
+            sort.VerticalAlignment = VerticalAlignment.Center;
+            sort.Margin = new Thickness(12, 0, 0, 0);
+            AutomationProperties.SetName(sort, row.Review is null ? F("{0} einsortieren", "Sort {0} into albums", row.Name) : F("{0} weiter prüfen", "Continue the review of {0}", row.Name));
+            sort.Click += async (_, _) => await SortAsync(row);
+            var tile = Ui.IconTile(row.Name.StartsWith("Backup", StringComparison.OrdinalIgnoreCase) ? "smartphone" : "folder", 36, 18);
+            tile.Margin = new Thickness(0, 0, 12, 0);
+            var counts = row.Count > 0 ? $"{Formats.Files(row.Count)} · {Formats.Bytes(row.Bytes)}" : "";
+            if (row.Held > 0)
+            {
+                counts += (counts.Length > 0 ? " · " : "") + F("{0} in Prüfung", "{0} in review", Formats.Count(row.Held));
+            }
+
+            list.Children.Add(new DockPanel
+            {
+                Children =
+                {
+                    Ui.Docked(tile, Dock.Left),
+                    Ui.Docked(sort, Dock.Right),
+                    new StackPanel
+                    {
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Children =
+                        {
+                            new TextBlock { Text = row.Name, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+                            new TextBlock { Text = counts, FontSize = MatTokens.Type.FsSm }.Themed("MatText.Muted"),
+                        },
+                    },
+                },
+            });
+        }
+
+        var body = new StackPanel
+        {
+            Spacing = 12,
+            Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "download", Size = 16 }, Ui.Text(T("Wartet auf dich", "Waiting for you"), weight: FontWeight.SemiBold) } } },
+        };
+        if (ImportService.ImportsLeftIndex)
+        {
+            // an index of before showed them as albums: where they went, said while this library is open
+            body.Children.Add(new TextBlock { Text = ImportsMovedNote, TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm }.Themed("MatText.Muted"));
+        }
+
+        body.Children.Add(list);
+        var card = Ui.Card(body, new Thickness(18, 14));
+        AutomationProperties.SetName(card, T("Wartet auf dich", "Waiting for you"));
+        return card;
+    }
+
+    /// <summary>What "Wartet auf dich" says once the index of before let the import folder go.</summary>
+    internal static string ImportsMovedNote => T("Fotos in „Imports“ warten jetzt hier – auch Alben, die dort lagen.", "Photos in “Imports” now wait here – albums that were there too.");
+
+    /// <summary>"Zuletzt importiert": the last imports of this computer into the open library (and MatPhoto's of a MatPhoto library), each with its albums to open.</summary>
+    private Control? HistoryCard(IReadOnlyList<ImportRun> runs)
+    {
         if (runs.Count == 0)
         {
             return null;
@@ -194,10 +336,11 @@ public sealed class ImportPage : UserControl
         var list = new StackPanel { Spacing = 10 };
         foreach (var run in runs)
         {
-            var counts = $"{Formats.Files(run.Imported)} {(run.Moved ? "verschoben" : "kopiert")}"
-                + (run.Skipped > 0 ? $" · {Formats.Count(run.Skipped)} übersprungen" : "")
-                + (run.Failed > 0 ? $" · {Formats.Count(run.Failed)} nicht lesbar oder fehlgeschlagen" : "")
-                + (run.Cancelled ? " · abgebrochen" : "");
+            var counts = (run.Token is not null ? F("{0} importiert", "{0} imported", Formats.Count(run.Imported))
+                    : run.Moved ? F("{0} verschoben", "{0} moved", Formats.Files(run.Imported)) : F("{0} kopiert", "{0} copied", Formats.Files(run.Imported)))
+                + (run.Skipped > 0 ? F(" · {0} nicht importiert", " · {0} not imported", Formats.Count(run.Skipped)) : "")
+                + (run.Failed > 0 ? F(" · {0} fehlgeschlagen", " · {0} failed", Formats.Count(run.Failed)) : "")
+                + (run.Cancelled ? T(" · abgebrochen", " · canceled") : "");
             var albums = new WrapPanel();
             foreach (var album in run.Albums.Take(6))
             {
@@ -218,7 +361,7 @@ public sealed class ImportPage : UserControl
                 Spacing = 2,
                 Children =
                 {
-                    new TextBlock { Text = $"{run.Date.ToString("dd.MM.yyyy HH:mm", Formats.German)} · {run.Source}", FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
+                    new TextBlock { Text = $"{run.Date.ToString("g", CultureInfo.CurrentCulture)} · {run.Source}", FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis },
                     new TextBlock { Text = counts, FontSize = MatTokens.Type.FsSm }.Themed("MatText.Muted"),
                     albums,
                 },
@@ -228,7 +371,7 @@ public sealed class ImportPage : UserControl
         return Ui.Card(new StackPanel
         {
             Spacing = 12,
-            Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "clock", Size = 16 }, Ui.Text("Zuletzt importiert", weight: FontWeight.SemiBold) } }, list },
+            Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "clock", Size = 16 }, Ui.Text(T("Zuletzt importiert", "Recently imported"), weight: FontWeight.SemiBold) } }, list },
         }, new Thickness(18, 14));
     }
 
@@ -240,21 +383,36 @@ public sealed class ImportPage : UserControl
         }
 
         _frame.Message.Hide();
+        _waiting?.Cancel();
         _running = new CancellationTokenSource();
-        ShowProgress("Lese die Dateien …");
+        ShowProgress(T("Wird analysiert …", "Analysing …"));
         try
         {
-            var progress = new Progress<WorkProgress>(work => ShowWork(work, "Lese"));
-            _plan = await ImportService.AnalyzeAsync(folder, progress, _running.Token);
-            _groups = [.. _plan.Groups];
-            ShowPlan();
+            var progress = new Progress<WorkProgress>(work => ShowWork(work, null));
+            var plan = await ImportService.AnalyzeAsync(folder, progress, _running.Token);
+            if (plan.LibraryId != LibraryService.Current?.Id)
+            {
+                // another library was opened meanwhile: nothing of this one is shown there
+                ShowSources();
+                return;
+            }
+
+            _mode.SelectedIndex = (int)SettingsService.Get().ImportMode;
+            StartReview(plan);
         }
-        catch (OperationCanceledException)
+        catch (Exception exception) when (exception is OperationCanceledException or LibraryClosedException)
         {
             ShowSources();
         }
         catch (BusinessException exception)
         {
+            ShowSources();
+            _frame.Message.Show(exception.Message, InfoSeverity.Error);
+        }
+        catch (Exception exception)
+        {
+            // never left in the progress: what went wrong is said, the sources are there again
+            Log.Error($"Import: the analysis of {folder} failed", exception);
             ShowSources();
             _frame.Message.Show(exception.Message, InfoSeverity.Error);
         }
@@ -265,288 +423,186 @@ public sealed class ImportPage : UserControl
         }
     }
 
-    private void ShowProgress(string text)
+    /// <summary>The progress step; <paramref name="cancellable"/> false: no "Abbrechen" (MatPhoto's run cannot be stopped – leaving the page is enough).</summary>
+    private void ShowProgress(string text, bool cancellable = true)
     {
         _progress.Value = 0;
         _progressText.Text = text;
         _step.Content = new StackPanel { Spacing = 10, Margin = new Thickness(0, 20, 0, 0), Children = { Loose(_progress), Loose(_progressText) } };
-        _frame.SetFooter(new ActionBar { Children = { Loose(_cancel) } });
+        _frame.SetFooter(cancellable ? new ActionBar { Children = { Loose(_cancel) } } : new Panel());
     }
 
-    private void ShowWork(WorkProgress work, string verb)
+    /// <summary>The progress line of MatPhoto's work: "Wird analysiert: 12 von 30 Dateien" ("Analysing: 12 of 30 files").</summary>
+    private void ShowServerWork(WorkProgress work, string verb)
     {
         _progress.Value = work.Fraction;
-        _progressText.Text = work.Current.StartsWith("Vergleiche", StringComparison.Ordinal) ? $"{work.Current} …"
-            : work.Current.Length > 0 ? $"{verb} {Formats.Count(work.Done + 1)} von {Formats.Count(work.Total)}: {work.Current}"
-            : $"{Formats.Count(work.Total)} Dateien";
+        _progressText.Text = work.Total > 0 ? F("{0}: {1} von {2}", "{0}: {1} of {2}", verb, Formats.Count(work.Done), Formats.Files(work.Total)) : $"{verb} …";
     }
 
-    /// <summary>The second step: the suggested albums to check.</summary>
-    private void ShowPlan()
+    /// <summary>
+    /// The progress line: the reading ("12 von 30 Dateien gelesen: IMG.jpg", "1 von 1 Datei gelesen: …"), the search for duplicates, the image model, the run
+    /// (<paramref name="verb"/>).
+    /// </summary>
+    private void ShowWork(WorkProgress work, string? verb)
     {
-        if (_plan is null)
+        _progress.Value = work.Fraction;
+        var step = F("{0} von {1}", "{0} of {1}", Formats.Count(Math.Min(work.Done + 1, work.Total)), Formats.Count(work.Total));
+        var model = ImportService.ImageModelProgress + ": ";
+        _progressText.Text = work.Current switch
+        {
+            "" => Formats.Files(work.Total),
+            var current when current.StartsWith(ImportService.DuplicatesProgress + ": ", StringComparison.Ordinal) => current,
+            var current when current.StartsWith(model, StringComparison.Ordinal) => $"{ImportService.ImageModelProgress} · {step}: {current[model.Length..]}",
+            var current when verb is not null => $"{verb}: {step} · {current}",
+            var current => work.Total == 1 ? F("{0} Datei gelesen: {1}", "{0} file read: {1}", step, current) : F("{0} Dateien gelesen: {1}", "{0} files read: {1}", step, current),
+        };
+    }
+
+    /// <summary>The third step: copy or move (within the library always moved), with progress; then the result.</summary>
+    private async Task RunAsync()
+    {
+        if (_plan is null || _running is not null || _serverBusy)
         {
             return;
         }
 
-        if (_plan.FileCount == 0)
+        if (_plan.Token is not null)
+        {
+            await RunOnServerAsync();
+            return;
+        }
+
+        var plan = _plan with { Groups = [.. _groups], Into = Into };
+        var move = plan.InPlace || _mode.SelectedIndex == (int)ImportMode.Move;
+        var handled = new HashSet<string>(StringComparer.Ordinal);
+        var verb = move ? T("Wird verschoben", "Moving") : T("Wird kopiert", "Copying");
+        _running = new CancellationTokenSource();
+        ShowProgress($"{verb} …");
+        try
+        {
+            var progress = new Progress<WorkProgress>(work => ShowWork(work, verb));
+            var result = await ImportService.RunAsync(plan, move, progress, _running.Token, handled);
+            ShowResult(result, plan);
+        }
+        catch (OperationCanceledException)
+        {
+            BackToReview(plan, handled, T("Import abgebrochen. Bereits importierte Dateien bleiben in der Bibliothek.", "Import canceled. Files already imported stay in the library."), InfoSeverity.Info);
+        }
+        catch (LibraryClosedException)
         {
             ShowSources();
-            _frame.Message.Show($"In „{_plan.SourceFolder}“ sind keine Fotos oder Videos.", InfoSeverity.Info);
-            return;
+        }
+        catch (BusinessException exception)
+        {
+            BackToReview(plan, handled, exception.Message, InfoSeverity.Error);
+        }
+        catch (Exception exception)
+        {
+            // never left in the progress (a server gone, a share away): what went wrong is said, the review is there again with what is left
+            Log.Error("Import: the run failed", exception);
+            BackToReview(plan, handled, exception.Message, InfoSeverity.Error);
+        }
+        finally
+        {
+            _running?.Dispose();
+            _running = null;
+        }
+    }
+
+    /// <summary>After a run that stopped: the review again with only what it did not do yet (nothing is imported twice); "Dateien" and "Neue Alben in" stay.</summary>
+    private void BackToReview(ImportPlan plan, IReadOnlySet<string> handled, string message, InfoSeverity severity)
+    {
+        var rest = ImportService.Remaining(plan, handled);
+        if (rest.LibraryId != LibraryService.Current?.Id || rest.Groups.Count == 0 && !(rest.InPlace && rest.Duplicates.Any(item => item.IsDuplicate)))
+        {
+            ShowSources();
+        }
+        else
+        {
+            StartReview(rest);
         }
 
+        _frame.Message.Show(message, severity);
+    }
+
+    private void ShowResult(ImportResult result, ImportPlan plan)
+    {
+        _plan = null;
+        _groups = [];
         _pictures?.Cancel();
-        _pictures = new CancellationTokenSource();
-        var loads = new List<Task>();
-        _mode.SelectedIndex = (int)SettingsService.Get().ImportMode;
-        var places = AlbumService.MoveTargets().ToList();
-
-        // the albums of a review before are gone: their refreshers must not run when the places are set (a second plan with fewer albums)
-        _refreshGroups = null;
-        _into.ItemsSource = places;
-        _into.SelectedItem = places.FirstOrDefault(place => place.Path == _plan.Into) ?? places.FirstOrDefault();
-        _into.IsEnabled = LibraryService.CanWrite;
-        _groupsPanel.Children.Clear();
-        GroupFields.Clear();
-        GroupFates.Clear();
-        _tileRefresh.Clear();
-        _refreshGroups = null;
-        for (var index = 0; index < _groups.Count; index++)
+        ClearReview();
+        var parts = new List<string> { F("{0} importiert", "{0} imported", Formats.Count(result.Imported)) };
+        if (result.Rejected > 0)
         {
-            _groupsPanel.Children.Add(GroupCard(index, loads));
+            parts.Add(F("{0} abgelehnt", "{0} rejected", Formats.Count(result.Rejected)));
         }
 
-        // "Aufräumen?" (folded, above the duplicates): the files the rules of the inbox name
-        _cleanupLoads = loads;
-        ShowCleanup();
-        _groupsPanel.Children.Add(Loose(_cleanupHost));
-
-        if (_plan.Duplicates.Count > 0)
+        if (result.Discarded > 0)
         {
-            var known = _plan.Duplicates.Count(item => item.IsDuplicate);
-            var text = known == _plan.Duplicates.Count
-                ? $"{Formats.Files(_plan.Duplicates.Count)} {(_plan.Duplicates.Count == 1 ? "bleibt" : "bleiben")} draußen: Die Bibliothek hat sie schon"
-                : $"{Formats.Files(_plan.Duplicates.Count)} {(_plan.Duplicates.Count == 1 ? "bleibt" : "bleiben")} draußen: schon in der Bibliothek oder doppelt in dieser Quelle";
-            _groupsPanel.Children.Add(ItemList("copy", text, _plan.Duplicates, item => item.IsDuplicate ? $"hat die Bibliothek als {item.DuplicateOf}" : $"wie {Path.GetFileName(item.TwinOf)} in dieser Quelle", loads));
+            parts.Add(F("{0} verworfen", "{0} discarded", Formats.Count(result.Discarded)));
         }
 
-        if (_plan.Unreadable.Count > 0)
+        if (result.Waiting > 0)
         {
-            _groupsPanel.Children.Add(ItemList("alert", $"{Formats.Files(_plan.Unreadable.Count)} konnten nicht gelesen werden", _plan.Unreadable, item => item.Error, null));
+            parts.Add(plan.InPlace || plan.Token is not null ? StillWaiting(result.Waiting) : F("{0} übersprungen", "{0} skipped", Formats.Count(result.Waiting)));
         }
 
-        ShowSummary();
-        var options = new WrapPanel
+        if (result.AlreadyThere + result.Cleaned > 0)
         {
-            Children =
-            {
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 24, 8), Children = { Ui.Text("Neue Alben in", "MatText.Muted"), Loose(_into) } },
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 0, 8), Children = { Ui.Text("Beim Import", "MatText.Muted"), Loose(_mode) } },
-            },
-        };
-        foreach (var child in options.Children.OfType<StackPanel>())
-        {
-            foreach (var text in child.Children.OfType<TextBlock>())
-            {
-                text.VerticalAlignment = VerticalAlignment.Center;
-            }
+            parts.Add(F("{0} schon vorhanden", "{0} already in the library", Formats.Count(result.AlreadyThere + result.Cleaned)));
         }
 
-        var top = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 12), Children = { Loose(_summary), options } };
-        var scroll = new ScrollViewer { Content = Loose(_groupsPanel), HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
-        var body = new DockPanel();
-        body.Children.Add(Ui.Docked(top, Dock.Top));
-        body.Children.Add(scroll);
-        _step.Content = body;
-        _import.IsEnabled = LibraryService.CanWrite;
-        _frame.SetFooter(new ActionBar { Children = { Loose(_import), Loose(_other) } });
-        PicturesLoaded = Task.WhenAll(loads);
+        var text = string.Join(" · ", parts);
+        if (result.Failed > 0)
+        {
+            _frame.Message.Show(F("{0} · {1} fehlgeschlagen: {2}", "{0} · {1} failed: {2}", text, Formats.Count(result.Failed), string.Join(" · ", result.Errors.Take(3))), InfoSeverity.Warning);
+        }
+        else
+        {
+            _frame.Message.Show(text, InfoSeverity.Success);
+        }
+
+        var list = new StackPanel { Spacing = 6 };
+        foreach (var album in result.Albums.Distinct())
+        {
+            var open = Ui.Button("folder-open", album, "MatButton.Link");
+            open.Click += (_, _) => Ui.MainOf(this)?.ShowPhotos(PhotoScope.Album, album);
+            list.Children.Add(open);
+        }
+
+        _step.Content = result.Albums.Count == 0 ? new Panel() : new StackPanel { Spacing = 10, Children = { Ui.Text(T("Alben", "Albums"), "MatText.Muted"), list } };
+        var all = Ui.Button("image", T("Alle Fotos", "All photos"), "MatButton.Primary");
+        all.Click += (_, _) => Ui.MainOf(this)?.ShowPhotos(PhotoScope.All);
+        var again = Ui.Button("download", T("Weitere importieren", "Import more"));
+        again.Click += (_, _) => ShowSources();
+        _frame.SetFooter(new ActionBar { Children = { all, again } });
     }
 
-    private void ShowSummary()
+    /// <summary>"3 warten weiter", "1 wartet weiter" ("3 still waiting"): the files a run left in the import folder.</summary>
+    private static string StillWaiting(int count) =>
+        count == 1 ? F("{0} wartet weiter", "{0} still waiting", Formats.Count(count)) : F("{0} warten weiter", "{0} still waiting", Formats.Count(count));
+
+    /// <summary>
+    /// Another library was opened: a review of the one before is dropped (a run of it stops), never imported into this one; MatPhoto is no longer asked about
+    /// an import of the library closed (its connection went with it).
+    /// </summary>
+    private void OnLibraryChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
     {
-        if (_plan is null)
+        if (_running is not null)
         {
+            if (_serverWork || (_plan is { } plan && plan.LibraryId != LibraryService.Current?.Id))
+            {
+                _running.Cancel();
+            }
+
             return;
         }
 
-        var selected = _groups.Sum(group => group.Items.Count(group.Imports));
-        var bytes = _groups.Sum(group => group.Items.Where(group.Imports).Sum(item => item.Size));
-        var albums = _groups.Count(group => group.Items.Any(group.Imports));
-        var rejected = _groups.Sum(group => group.Items.Count(item => group.Imports(item) && group.FateOf(item) == ImportFate.Reject));
-        var discarded = _groups.Sum(group => group.Items.Count(group.Discards));
-        var fates = (rejected > 0 ? $" Davon {Formats.Count(rejected)} abgelehnt." : "") + (discarded > 0 ? $" {Formats.Files(discarded)} verworfen." : "");
-        var duplicates = _plan.DuplicateCount > 0 ? $" {Formats.Count(_plan.DuplicateCount)} davon hast du schon." : "";
-        _summary.Text = $"{Formats.Files(_plan.FileCount)} in {_plan.SourceFolder}.{duplicates} {_groups.Count} {(_groups.Count == 1 ? "Album" : "Alben")} vorgeschlagen – "
-            + $"prüfe die Namen, schalte aus, was du nicht willst, oder lege eine Gruppe in ein vorhandenes Album. Ausgewählt: {Formats.Count(selected)} ({Formats.Bytes(bytes)}) in {albums} {(albums == 1 ? "Album" : "Alben")}.{fates}";
-        _import.IsEnabled = (selected > 0 || discarded > 0) && LibraryService.CanWrite;
-    }
-
-    private string Into => (_into.SelectedItem as AlbumPlace)?.Path ?? "";
-
-    private Action? _refreshGroups;
-
-    private void RefreshGroups() => _refreshGroups?.Invoke();
-
-    private Control GroupCard(int index, List<Task> loads)
-    {
-        var group = _groups[index];
-        var check = new CheckBox { IsChecked = group.SelectedCount > 0, VerticalAlignment = VerticalAlignment.Center };
-        var date = new CalendarDatePicker { Width = 170, SelectedDate = group.Date?.ToDateTime(TimeOnly.MinValue), Watermark = "Ohne Datum" };
-        var title = new TextBox { Text = group.Title, Watermark = "Name des Albums, z. B. Urlaub in Lissabon", MinWidth = 260 };
-        var album = new ComboBox { MinWidth = 300, MaxDropDownHeight = 360 };
-        var fate = new ComboBox { MinWidth = 300, ItemsSource = new[] { "Importieren", "Importieren, aber ablehnen", "Verwerfen (nicht importieren)" }, SelectedIndex = (int)group.Fate };
-        AutomationProperties.SetName(fate, $"Was passiert mit Album {index + 1}");
-        ToolTip.SetTip(fate, "Abgelehnte Fotos kommen ins Album, aber nicht in die Erinnerungen. Verworfene Dateien werden nicht importiert (beim Verschieben: in den Papierkorb). Rechtsklick auf ein Foto: ein eigenes Schicksal.");
-        var target = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm };
-        AutomationProperties.SetName(check, $"Album {index + 1} importieren");
-        AutomationProperties.SetName(date, $"Datum von Album {index + 1}");
-        AutomationProperties.SetName(title, $"Name von Album {index + 1}");
-        AutomationProperties.SetName(album, $"Wohin Album {index + 1}");
-        target.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
-
-        // "Wohin": a new album, or one of the library – the ones of the dates nearest first
-        var choices = new List<object> { NewAlbum };
-        choices.AddRange(ImportService.AlbumChoices(group.Date ?? (group.Items.Count > 0 ? DateOnly.FromDateTime(group.Items[0].TakenDate) : null)).Select(record => record.Path));
-        if (group.ExistingAlbumPath.Length > 0 && !choices.Contains(group.ExistingAlbumPath))
+        if (_plan is null || _plan.LibraryId != LibraryService.Current?.Id)
         {
-            choices.Insert(1, group.ExistingAlbumPath);
+            ShowSources();
         }
-
-        album.ItemsSource = choices;
-        album.SelectedItem = group.ExistingAlbumPath.Length > 0 ? group.ExistingAlbumPath : NewAlbum;
-        album.ItemTemplate = new FuncDataTemplate<object>((choice, _) => new TextBlock
-        {
-            Text = choice is string path && path != NewAlbum ? LibraryLayout.NameOf(path) : NewAlbum,
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            [ToolTip.TipProperty] = choice as string,
-        }, supportsRecycling: false);
-
-        void Update()
-        {
-            var current = _groups[index];
-            var first = current.Items.Min(item => item.TakenDate);
-            var last = current.Items.Max(item => item.TakenDate);
-            var span = first.Date == last.Date ? first.ToString("d. MMMM yyyy", Formats.German) : $"{first:dd.MM.yyyy} – {last:dd.MM.yyyy}";
-            var duplicates = current.Items.Count(item => item.IsDuplicate);
-            string where;
-            if (current.ExistingAlbumPath.Length > 0)
-            {
-                where = $"in das Album {current.ExistingAlbumPath}";
-            }
-            else if (LibraryService.Current is { } library && AlbumNames.Compose(current.Date, current.Title, library.AlbumDateFormat).Length > 0)
-            {
-                var path = AlbumService.PlannedPath(null, current.Date, current.Title, Into);
-                where = AlbumService.Find(path) is null ? $"in das neue Album {path}" : $"in das Album {path}, das es schon gibt";
-            }
-            else
-            {
-                where = "– gib einen Namen oder ein Datum an";
-            }
-
-            target.Text = $"{Formats.Files(current.Items.Count)} · {span}{(duplicates > 0 ? $" · {duplicates} hast du schon" : "")} · {where}";
-            date.IsEnabled = title.IsEnabled = check.IsChecked == true && current.ExistingAlbumPath.Length == 0 && current.Fate != ImportFate.Discard;
-            album.IsEnabled = check.IsChecked == true && current.Fate != ImportFate.Discard;
-            fate.IsEnabled = check.IsChecked == true;
-            foreach (var item in current.Items)
-            {
-                if (_tileRefresh.TryGetValue(item.SourcePath, out var refreshers))
-                {
-                    refreshers.ForEach(refresh => refresh());
-                }
-            }
-            ShowSummary();
-        }
-
-        void Change(Func<ImportGroup, ImportGroup> change)
-        {
-            _groups[index] = change(_groups[index]);
-            Update();
-        }
-
-        check.IsCheckedChanged += (_, _) =>
-            Change(current => current with { Items = [.. current.Items.Select(item => item with { IsSelected = check.IsChecked == true })] });
-        date.SelectedDateChanged += (_, _) => Change(current => current with { Date = date.SelectedDate is { } value ? DateOnly.FromDateTime(value) : null });
-        title.TextChanged += (_, _) => Change(current => current with { Title = (title.Text ?? "").Trim() });
-        fate.SelectionChanged += (_, _) => Change(current => current with { Fate = (ImportFate)Math.Max(0, fate.SelectedIndex) });
-        album.SelectionChanged += (_, _) =>
-        {
-            var chosen = album.SelectedItem as string is { } path && path != NewAlbum ? path : "";
-            Change(current => current with { ExistingAlbumPath = chosen });
-            if (chosen.Length > 0 && AlbumService.Find(chosen) is { } record)
-            {
-                // the name shows the album it goes into (and stays when "Ein neues Album" is chosen again)
-                date.SelectedDate = record.Date?.ToDateTime(TimeOnly.MinValue);
-                title.Text = record.Title;
-            }
-        };
-        _refreshGroups += Update;
-        Update();
-
-        // the head: why these files are one album, when, how many; the places; the thumbnails
-        var (icon, reason) = group.Reason switch
-        {
-            ImportReason.Folder => ("folder", $"Aus einem Ordner: {group.Key["folder:".Length..]}"),
-            ImportReason.Place => ("globe", "Gleiche Zeit und gleicher Ort"),
-            ImportReason.Screenshots => ("monitor", "Bildschirmfotos eines Monats"),
-            ImportReason.NoDate => ("calendar", "Ohne Datum"),
-            _ => ("clock", "Zeitlich nah"),
-        };
-        var head = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 10,
-            Children =
-            {
-                check,
-                new MatIcon { Icon = icon, Size = 16, VerticalAlignment = VerticalAlignment.Center },
-                new TextBlock { Text = $"Album {index + 1}", FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center },
-                new StatePill(reason, icon, Tone.Muted),
-            },
-        };
-        var placeNames = group.Places;
-        var placeText = placeNames.Count == 0 ? "Kein Ort in den Fotos (sie haben keine GPS-Position)"
-            : string.Join(", ", placeNames.Take(3)) + (placeNames.Count > 3 ? $" und {placeNames.Count - 3} weitere" : "")
-              + (group.LocatedCount < group.Items.Count ? $" · {group.LocatedCount} von {group.Items.Count} mit Ort" : "");
-        var place = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            Spacing = 6,
-            Children =
-            {
-                new MatIcon { Icon = "globe", Size = 14, VerticalAlignment = VerticalAlignment.Center },
-                new TextBlock { Text = placeText, FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center },
-            },
-        };
-        place.Use(TextBlock.ForegroundProperty, placeNames.Count == 0 ? "Mat.TextFaint" : "Mat.TextMuted");
-        var strip = Strip(group.Items, loads, decidable: true);
-        GroupFields.Add((check, title, album, strip));
-        GroupFates.Add(fate);
-
-        var fields = new StackPanel
-        {
-            Spacing = 10,
-            Children =
-            {
-                head,
-                place,
-                strip,
-                new WrapPanel
-                {
-                    Children =
-                    {
-                        Labeled("Datum", date),
-                        Labeled("Name", title),
-                        Labeled("Wohin", album),
-                        Labeled("Was passiert", fate),
-                    },
-                },
-                target,
-            },
-        };
-        return new Border { Padding = new Thickness(16, 12), Child = fields }.Themed("MatCard");
-    }
+    });
 
     /// <summary>A control of the page placed again (each step builds its panels anew): out of the panel or the host it was in.</summary>
     private static T Loose<T>(T control)
@@ -560,6 +616,9 @@ public sealed class ImportPage : UserControl
             case ContentControl host when ReferenceEquals(host.Content, control):
                 host.Content = null;
                 break;
+            case Decorator decorator when ReferenceEquals(decorator.Child, control):
+                decorator.Child = null;
+                break;
         }
 
         return control;
@@ -571,310 +630,6 @@ public sealed class ImportPage : UserControl
         Margin = new Thickness(0, 0, 14, 4),
         Children = { new TextBlock { Text = label, FontSize = MatTokens.Type.FsSm }.Themed("MatText.Muted"), field },
     };
-
-    /// <summary>The thumbnails of files: the first <see cref="StripShown"/>, the rest behind "+n".</summary>
-    private WrapPanel Strip(IReadOnlyList<ImportItem> items, List<Task>? loads, bool decidable = false)
-    {
-        var strip = new WrapPanel();
-        for (var index = 0; index < items.Count; index++)
-        {
-            var tile = Tile(items[index], loads, index < StripShown, decidable);
-            tile.IsVisible = index < StripShown;
-            strip.Children.Add(tile);
-        }
-
-        if (items.Count > StripShown)
-        {
-            var more = new Button { Content = $"+{items.Count - StripShown}", Width = 72, Height = 72, Margin = new Thickness(0, 0, 6, 6), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(more, $"Alle {items.Count} Dateien zeigen");
-            ToolTip.SetTip(more, $"Alle {items.Count} Dateien zeigen");
-            more.Click += (_, _) =>
-            {
-                strip.Children.Remove(more);
-                var hidden = strip.Children.Where(child => !child.IsVisible).ToList();
-                foreach (var child in hidden)
-                {
-                    child.IsVisible = true;
-                    if (child.Tag is Func<Task> load)
-                    {
-                        _ = load();
-                    }
-                }
-            };
-            strip.Children.Add(more);
-        }
-
-        return strip;
-    }
-
-    /// <summary>One file of the review: its thumbnail (a video or a file Skia cannot read: an icon), the name, date, camera and place on the tooltip.</summary>
-    private Control Tile(ImportItem item, List<Task>? loads, bool loadNow, bool decidable = false)
-    {
-        var image = new Image { Stretch = Stretch.UniformToFill };
-        var rejectMark = new MatIcon { Icon = "x", Size = 24, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var discardMark = new MatIcon { Icon = "trash", Size = 22, Foreground = Brushes.White, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var veil = new Border { Background = new SolidColorBrush(Color.FromArgb(110, 0, 0, 0)), IsVisible = false };
-        var holder = new Border
-        {
-            Width = 72,
-            Height = 72,
-            Margin = new Thickness(0, 0, 6, 6),
-            CornerRadius = new CornerRadius(6),
-            ClipToBounds = true,
-            Child = new Panel
-            {
-                Children =
-                {
-                    new MatIcon { Icon = item.Kind == MediaKind.Video ? "play" : "image", Size = 20, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center },
-                    image,
-                    veil,
-                    rejectMark,
-                    discardMark,
-                },
-            },
-        };
-        holder.Use(Border.BackgroundProperty, "Mat.Surface2");
-        var tip = string.Join(" · ", new[] { item.FileName, item.TakenDate.ToString("g", Formats.German), item.SourceFolder, item.CameraModel, item.Place ?? item.Country, item.RuleReason }
-            .Where(part => !string.IsNullOrEmpty(part)));
-        ToolTip.SetTip(holder, tip);
-        AutomationProperties.SetName(holder, item.FileName);
-        rejectMark.IsVisible = discardMark.IsVisible = false;
-        if (decidable)
-        {
-            // the fate of this file: what it shows, a menu to change it (right click)
-            void Refresh()
-            {
-                var current = Current(item.SourcePath) ?? item;
-                var group = _groups.FirstOrDefault(g => g.Items.Any(i => i.SourcePath == item.SourcePath));
-                var shown = group is null ? current.Fate : group.Discards(current) ? ImportFate.Discard : group.Imports(current) ? group.FateOf(current) : null;
-                rejectMark.IsVisible = shown == ImportFate.Reject;
-                discardMark.IsVisible = shown == ImportFate.Discard;
-                veil.IsVisible = shown is ImportFate.Reject or ImportFate.Discard;
-                veil.Background = new SolidColorBrush(shown == ImportFate.Discard ? Color.FromArgb(130, 170, 25, 40) : Color.FromArgb(110, 0, 0, 0));
-                AutomationProperties.SetHelpText(holder, shown switch { ImportFate.Reject => "wird abgelehnt", ImportFate.Discard => "wird verworfen", _ => "" });
-            }
-
-            MenuItem Choice(string header, string icon, Action act)
-            {
-                var entry = new MenuItem { Header = header, Icon = new MatIcon { Icon = icon, Size = 14 } };
-                entry.Click += (_, _) => act();
-                return entry;
-            }
-
-            holder.ContextMenu = new ContextMenu
-            {
-                ItemsSource = new object[]
-                {
-                    Choice("Importieren", "check", () => SetFate(item.SourcePath, (Current(item.SourcePath) ?? item).RuleIndex is null ? ImportFate.Import : null, true)),
-                    Choice("Ablehnen (importiert, nicht in den Erinnerungen)", "x", () => SetFate(item.SourcePath, ImportFate.Reject)),
-                    Choice("Verwerfen (nicht importieren)", "trash", () => SetFate(item.SourcePath, ImportFate.Discard)),
-                    Choice("Wie das Album", "undo", () => SetFate(item.SourcePath, null, false)),
-                },
-            };
-            if (!_tileRefresh.TryGetValue(item.SourcePath, out var list))
-            {
-                _tileRefresh[item.SourcePath] = list = [];
-            }
-
-            list.Add(Refresh);
-            Refresh();
-        }
-
-        var token = _pictures?.Token ?? CancellationToken.None;
-        async Task LoadAsync()
-        {
-            try
-            {
-                var jpeg = await ImportService.ThumbnailAsync(item, token);
-                if (jpeg is not null && !token.IsCancellationRequested && await Task.Run(() => PhotoImages.Decode(jpeg), token) is { } bitmap)
-                {
-                    image.Source = bitmap;
-                }
-            }
-            catch (OperationCanceledException)
-            {
-                // the review was left
-            }
-        }
-
-        holder.Tag = (Func<Task>)LoadAsync;
-        if (loadNow)
-        {
-            var load = LoadAsync();
-            loads?.Add(load);
-        }
-
-        return holder;
-    }
-
-    /// <summary>
-    /// "Aufräumen?" (MatPhoto's docs/INBOX-RULES.md), folded above the duplicates: the files a rule of the inbox names, by reason, with what the rule does;
-    /// "Alle verwerfen", "Alle ablehnen", "Alle behalten". Built again when a file is taken out or put back.
-    /// </summary>
-    private void ShowCleanup()
-    {
-        var files = _groups.SelectMany(group => group.Items).Where(item => item.IsCleanup).ToList();
-        if (files.Count == 0)
-        {
-            _cleanupHost.Content = null;
-            _cleanupHost.IsVisible = false;
-            return;
-        }
-
-        var wasOpen = Cleanup?.IsExpanded == true;
-        var body = new StackPanel { Spacing = 10 };
-        body.Children.Add(new TextBlock
-        {
-            Text = "Die Regeln des Eingangs schlagen diese Dateien vor. Verwirf oder lehne sie alle ab, oder behalte einzelne (Rechtsklick auf ein Foto).",
-            TextWrapping = TextWrapping.Wrap,
-            FontSize = MatTokens.Type.FsSm,
-        }.Themed("MatText.Muted"));
-        foreach (var reason in files.GroupBy(item => (item.RuleReason, item.RuleAction)))
-        {
-            var then = reason.Key.RuleAction switch { InboxRuleAction.Reject => "von der Regel abgelehnt", InboxRuleAction.Discard => "von der Regel verworfen", _ => "vorgeschlagen" };
-            body.Children.Add(new StackPanel
-            {
-                Orientation = Orientation.Horizontal,
-                Spacing = 8,
-                Children =
-                {
-                    new TextBlock { Text = reason.Key.RuleReason, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center },
-                    new StatePill(then, reason.Key.RuleAction == InboxRuleAction.Discard ? "trash" : reason.Key.RuleAction == InboxRuleAction.Reject ? "x" : "sparkles", Tone.Muted),
-                    new TextBlock { Text = Formats.Files(reason.Count()), FontSize = MatTokens.Type.FsSm, VerticalAlignment = VerticalAlignment.Center }.Themed("MatText.Muted"),
-                },
-            });
-            body.Children.Add(Strip([.. reason], _cleanupLoads, decidable: true));
-        }
-
-        var discardAll = Ui.Button("trash", "Alle verwerfen", "MatButton.Danger");
-        var rejectAll = Ui.Button("x", "Alle ablehnen");
-        var keepAll = Ui.Button("check", "Alle behalten");
-        discardAll.Click += (_, _) => SetCleanupFates(ImportFate.Discard, keep: false);
-        rejectAll.Click += (_, _) => SetCleanupFates(ImportFate.Reject, keep: false);
-        keepAll.Click += (_, _) => SetCleanupFates(null, keep: true);
-        var actions = new WrapPanel { Children = { rejectAll, keepAll, discardAll } };
-        foreach (var button in actions.Children)
-        {
-            button.Margin = new Thickness(0, 0, 8, 0);
-        }
-
-        if (Ui.MainOf(this) is not null && LibraryService.Current is { } library)
-        {
-            var rules = Ui.Button("sliders", "Regeln des Eingangs …", "MatButton.Link");
-            rules.Click += (_, _) => Ui.MainOf(this)?.ShowLibraryForm(library.Id);
-            actions.Children.Add(rules);
-        }
-
-        body.Children.Add(actions);
-        var title = $"Aufräumen? · {Formats.Files(files.Count)}";
-        var expander = new Expander
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            IsExpanded = wasOpen,
-            Header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "sparkles", Size = 16 }, new TextBlock { Text = title, FontWeight = FontWeight.SemiBold } } },
-            Content = body,
-        };
-        AutomationProperties.SetName(expander, "Aufräumen?");
-        _cleanupHost.Content = expander;
-        _cleanupHost.IsVisible = true;
-    }
-
-    /// <summary>Files left out of the albums (the library has them, they could not be read), folded: each with why.</summary>
-    private Control ItemList(string icon, string title, IReadOnlyList<ImportItem> items, Func<ImportItem, string> why, List<Task>? loads)
-    {
-        var rows = new StackPanel { Spacing = 6 };
-        foreach (var item in items.Take(200))
-        {
-            rows.Children.Add(new TextBlock { Text = $"{item.FileName} – {why(item)}", FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis }.Themed("MatText.Muted"));
-        }
-
-        if (items.Count > 200)
-        {
-            rows.Children.Add(new TextBlock { Text = $"… und {items.Count - 200} weitere", FontSize = MatTokens.Type.FsSm }.Themed("MatText.Faint"));
-        }
-
-        var body = new StackPanel { Spacing = 10, Children = { Strip(items, loads), rows } };
-        var expander = new Expander
-        {
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            Header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = icon, Size = 16 }, new TextBlock { Text = title, FontWeight = FontWeight.SemiBold } } },
-            Content = body,
-        };
-        AutomationProperties.SetName(expander, title);
-        return expander;
-    }
-
-    /// <summary>The third step: copy or move, with progress; then the result.</summary>
-    private async Task RunAsync()
-    {
-        if (_plan is null || _running is not null)
-        {
-            return;
-        }
-
-        var plan = _plan with { Groups = _groups, Into = Into };
-        var move = _mode.SelectedIndex == (int)ImportMode.Move;
-        _running = new CancellationTokenSource();
-        ShowProgress(move ? "Verschiebe …" : "Kopiere …");
-        try
-        {
-            var progress = new Progress<WorkProgress>(work => ShowWork(work, move ? "Verschiebe" : "Kopiere"));
-            var result = await ImportService.RunAsync(plan, move, progress, _running.Token);
-            ShowResult(result);
-        }
-        catch (OperationCanceledException)
-        {
-            _plan = plan;
-            ShowPlan();
-            _frame.Message.Show("Der Import wurde abgebrochen. Was schon kopiert war, ist in der Bibliothek.", InfoSeverity.Info);
-        }
-        catch (BusinessException exception)
-        {
-            _plan = plan;
-            ShowPlan();
-            _frame.Message.Show(exception.Message, InfoSeverity.Error);
-        }
-        finally
-        {
-            _running?.Dispose();
-            _running = null;
-        }
-    }
-
-    private void ShowResult(ImportResult result)
-    {
-        _plan = null;
-        _refreshGroups = null;
-        _pictures?.Cancel();
-        var text = (result.Imported == 1 ? "1 Datei importiert" : $"{Formats.Count(result.Imported)} Dateien importiert")
-            + (result.Rejected > 0 ? $" (davon {Formats.Count(result.Rejected)} abgelehnt)" : "")
-            + (result.Discarded > 0 ? $", {Formats.Files(result.Discarded)} verworfen" : "");
-        var there = result.AlreadyThere > 0 ? $" {Formats.Files(result.AlreadyThere)} hatte die Bibliothek schon." : "";
-        if (result.Failed > 0)
-        {
-            _frame.Message.Show($"{text}, {result.Failed} nicht: {string.Join(" · ", result.Errors.Take(3))}{there}", InfoSeverity.Warning);
-        }
-        else
-        {
-            _frame.Message.Show($"{text} in {result.Albums.Count} {(result.Albums.Count == 1 ? "Album" : "Alben")}.{there}"
-                + (result.DescribedLater > 0 ? " Die KI beschreibt die neuen Fotos jetzt im Hintergrund." : ""), InfoSeverity.Success);
-        }
-
-        var list = new StackPanel { Spacing = 6 };
-        foreach (var album in result.Albums.Distinct())
-        {
-            var open = Ui.Button("folder-open", album, "MatButton.Link");
-            open.Click += (_, _) => Ui.MainOf(this)?.ShowPhotos(PhotoScope.Album, album);
-            list.Children.Add(open);
-        }
-
-        _step.Content = new StackPanel { Spacing = 10, Children = { Ui.Text("Die Alben:", "MatText.Muted"), list } };
-        var all = Ui.Button("image", "Zu allen Fotos", "MatButton.Primary");
-        all.Click += (_, _) => Ui.MainOf(this)?.ShowPhotos(PhotoScope.All);
-        var again = Ui.Button("download", "Weitere importieren");
-        again.Click += (_, _) => ShowSources();
-        _frame.SetFooter(new ActionBar { Children = { all, again } });
-    }
 
     private static Control PlaceRow(AlbumPlace place, bool indent) => new StackPanel
     {

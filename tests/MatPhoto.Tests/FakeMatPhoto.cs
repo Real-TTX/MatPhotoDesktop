@@ -20,7 +20,7 @@ namespace MatPhoto.Tests;
 /// <c>video</c> in the answers (none from a MatPhoto older than the video API: <see cref="VideoApi"/>), <c>PUT …/video</c> with MatPhoto's rules, <c>play</c>
 /// and <c>render</c> – 202 while they are prepared, 422 when they fail.
 /// </summary>
-internal sealed class FakeMatPhoto : HttpMessageHandler
+internal sealed partial class FakeMatPhoto : HttpMessageHandler
 {
     public const string Token = "matphoto-token";
     public const string LibraryId = "7";
@@ -76,6 +76,18 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
 
     /// <summary>The requests MatPhoto made ("PUT .../media/1/marks").</summary>
     public List<string> Requests { get; } = [];
+
+    /// <summary>The requests so far, read while others may still come in (a copy).</summary>
+    public IReadOnlyList<string> RequestsNow
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. Requests];
+            }
+        }
+    }
 
     /// <summary>The albums renamed or moved with <c>albums/rename</c> (path, new path), as asked.</summary>
     public List<(string Path, string NewPath)> Renames { get; } = [];
@@ -387,6 +399,19 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
             return Ok(new[] { new MatPhotoLibraryDto(LibraryId, "Familie", _media.Count, CanWrite, "yyyy.MM.dd", RejectedTrashDays) });
         }
 
+        if (parts[0] == "import")
+        {
+            var importBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (HoldImportEdit is { } held && parts is [_, _, "move" or "merge"])
+            {
+                // MatPhoto answers a move or a merge later (a slow connection): what the app does meanwhile is seen
+                ImportEditTaken?.TrySetResult();
+                await held.Task.WaitAsync(cancellationToken);
+            }
+
+            return ImportRequest(request.Method, parts[1..], importBody);
+        }
+
         if (parts[2..] is ["inbox-rules"])
         {
             if (!KnowsInboxRules)
@@ -459,6 +484,7 @@ internal sealed class FakeMatPhoto : HttpMessageHandler
                     return Ok(new MatPhotoMediaPage([.. _media.Values.OrderBy(media => media.Id)], null, _revision));
                 case ["changes"]:
                 {
+                    ScanAfterRun(answered: true);
                     var since = long.Parse(query["since"]!);
                     var items = _media.Values.Where(media => _changedAt.GetValueOrDefault(media.Id) > since).ToList();
                     var deleted = _changedAt.Where(entry => entry.Value > since && !_media.ContainsKey(entry.Key)).Select(entry => entry.Key).ToList();

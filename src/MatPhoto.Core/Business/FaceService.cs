@@ -64,7 +64,7 @@ public static class FaceService
 
             if (Analyzer() is not { IsAvailable: true })
             {
-                throw new BusinessException("Die Gesichtserkennung läuft auf diesem Computer nicht (ONNX Runtime fehlt – auf einem Mac mit Intel-Prozessor gibt es sie nicht).");
+                throw new BusinessException(T("Die Gesichtserkennung läuft auf diesem Computer nicht (ONNX Runtime fehlt – auf einem Mac mit Intel-Prozessor gibt es sie nicht).", "Face recognition doesn’t run on this computer (ONNX Runtime is missing – there is none for a Mac with an Intel processor)."));
             }
         }
 

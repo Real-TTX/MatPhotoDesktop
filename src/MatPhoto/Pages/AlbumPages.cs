@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -20,21 +21,21 @@ namespace MatPhoto.Pages;
 /// </summary>
 public sealed class AlbumsPage : UserControl
 {
-    private readonly PageFrame _frame = new("Alben", "Jedes Album ist ein Ordner der Bibliothek – „Jahr/Datum Name“, lesbar auch ohne MatPhoto.");
+    private readonly PageFrame _frame = new(T("Alben", "Albums"), T("Jedes Album ist ein Ordner der Bibliothek – „Jahr/Datum Name“, lesbar auch ohne MatPhoto.", "Every album is a folder of the library – “Year/Date Name”, readable without MatPhoto too."));
     private readonly EntryList<AlbumRecord> _list;
     private readonly ComboBox _year;
     private readonly ComboBox _sort;
-    private readonly Button _open = Ui.Button("folder-open", "Öffnen", "MatButton.Primary");
-    private readonly Button _add = Ui.Button("plus", "Neues Album");
-    private readonly Button _edit = Ui.Button("edit", "Bearbeiten");
-    private readonly Button _move = Ui.Button("folder", "Verschieben …");
-    private readonly Button _delete = Ui.Button("trash", "Löschen", "MatButton.Danger");
+    private readonly Button _open = Ui.Button("folder-open", T("Öffnen", "Open"), "MatButton.Primary");
+    private readonly Button _add = Ui.Button("plus", T("Neues Album", "New album"));
+    private readonly Button _edit = Ui.Button("edit", T("Bearbeiten", "Edit"));
+    private readonly Button _move = Ui.Button("folder", T("Verschieben …", "Move …"));
+    private readonly Button _delete = Ui.Button("trash", T("Löschen", "Delete"), "MatButton.Danger");
 
     public AlbumsPage()
     {
-        _list = new EntryList<AlbumRecord>("Alben suchen", "Alben", AlbumService.List, (album, search) => EntryList<AlbumRecord>.Has(album.Path, search), album => album.Path);
-        _year = _list.Toolbar.AddChoice("Jahr", ["Alle Jahre"], 130);
-        _sort = _list.Toolbar.AddChoice("Sortierung", ["Neueste zuerst", "Älteste zuerst", "Name", "Meiste Fotos"], 160);
+        _list = new EntryList<AlbumRecord>(T("Alben suchen", "Search albums"), T("Alben", "Albums"), AlbumService.List, (album, search) => EntryList<AlbumRecord>.Has(album.Path, search), album => album.Path);
+        _year = _list.Toolbar.AddChoice(T("Jahr", "Year"), [T("Alle Jahre", "All years")], 130);
+        _sort = _list.Toolbar.AddChoice(T("Sortierung", "Sort"), [T("Neueste zuerst", "Newest first"), T("Älteste zuerst", "Oldest first"), T("Name", "Name"), T("Meiste Fotos", "Most photos")], 160);
         _list.Arrange = entries =>
         {
             if (_year.SelectedIndex > 0 && _year.SelectedItem is string year)
@@ -51,10 +52,10 @@ public sealed class AlbumsPage : UserControl
             };
         };
         _list.Table
-            .AddColumn("Album", "3*", album => AlbumCell(album))
-            .AddColumn("Fotos", "90", album => DataTable<AlbumRecord>.TextCell(Formats.Count(album.PhotoCount)), alignRight: true)
-            .AddColumn("Aufgenommen", "2*", album => DataTable<AlbumRecord>.TextCell(Span(album), "Mat.TextMuted"));
-        _list.Table.EmptyText = "Noch keine Alben. Lege eines an oder importiere Fotos – der Import legt die Alben selbst an.";
+            .AddColumn(T("Album", "Album"), "3*", album => AlbumCell(album))
+            .AddColumn(T("Fotos", "Photos"), "90", album => DataTable<AlbumRecord>.TextCell(Formats.Count(album.PhotoCount)), alignRight: true)
+            .AddColumn(T("Aufgenommen", "Taken"), "2*", album => DataTable<AlbumRecord>.TextCell(Span(album), "Mat.TextMuted"));
+        _list.Table.EmptyText = T("Noch keine Alben. Lege eines an oder importiere Fotos.", "No albums yet. Create one or import photos.");
         _list.Table.ItemActivated += (_, album) => Open(album);
         _list.Table.SelectionChanged += (_, _) => UpdateActions();
 
@@ -115,8 +116,8 @@ public sealed class AlbumsPage : UserControl
         var years = AlbumService.List().Select(album => album.Date?.Year.ToString() ?? album.Path.Split('/')[0]).Where(year => year.Length == 4 && int.TryParse(year, out _))
             .Distinct().OrderByDescending(year => year).ToList();
         var chosen = _year.SelectedItem as string;
-        _year.ItemsSource = new[] { "Alle Jahre" }.Concat(years).ToList();
-        _year.SelectedItem = chosen is not null && years.Contains(chosen) ? chosen : "Alle Jahre";
+        _year.ItemsSource = new[] { T("Alle Jahre", "All years") }.Concat(years).ToList();
+        _year.SelectedItem = chosen is not null && years.Contains(chosen) ? chosen : T("Alle Jahre", "All years");
         _list.Refresh();
         UpdateActions();
     }
@@ -128,10 +129,10 @@ public sealed class AlbumsPage : UserControl
         var parent = LibraryLayout.ParentOf(newPath);
         if (newPath.Equals(oldPath, StringComparison.OrdinalIgnoreCase))
         {
-            return $"„{name}“ liegt schon dort.";
+            return F("„{0}“ liegt schon dort.", "“{0}” is already there.", name);
         }
 
-        return parent.Length == 0 ? $"„{name}“ liegt jetzt ganz oben in der Bibliothek." : $"„{name}“ liegt jetzt in „{LibraryLayout.NameOf(parent)}“.";
+        return parent.Length == 0 ? F("„{0}“ liegt jetzt ganz oben in der Bibliothek.", "“{0}” is now at the top of the library.", name) : F("„{0}“ liegt jetzt in „{1}“.", "“{0}” is now in “{1}”.", name, LibraryLayout.NameOf(parent));
     }
 
     /// <summary>
@@ -144,9 +145,9 @@ public sealed class AlbumsPage : UserControl
         var parent = LibraryLayout.ParentOf(album.Path);
         var top = AlbumService.TopLevelOf(date);
         return [.. AlbumService.MoveTargets(album.Path).Select(place => new ChoiceEntry(place.Path, PlaceIcon(place), place.Name,
-            AlbumService.FolderOf(place.Path, date).Equals(parent, StringComparison.OrdinalIgnoreCase) ? "Hier liegt es jetzt"
-            : place.IsTopLevel ? (top.Length == 0 ? "Ganz oben in der Bibliothek" : $"Im Jahresordner {top}")
-            : place.IsLibraryTop ? "Ganz oben, in keinem Jahresordner"
+            AlbumService.FolderOf(place.Path, date).Equals(parent, StringComparison.OrdinalIgnoreCase) ? T("Hier liegt es jetzt", "It’s here now")
+            : place.IsTopLevel ? (top.Length == 0 ? T("Ganz oben in der Bibliothek", "At the top of the library") : F("Im Jahresordner {0}", "In the year folder {0}", top))
+            : place.IsLibraryTop ? T("Ganz oben, in keinem Jahresordner", "At the top, in no year folder")
             : place.Depth > 0 ? $"in {LibraryLayout.ParentOf(place.Path).Replace("/", " › ", StringComparison.Ordinal)}" : "",
             place.Depth))];
     }
@@ -165,21 +166,22 @@ public sealed class AlbumsPage : UserControl
         {
             return photos switch
             {
-                0 => "Der leere Ordner wird entfernt.",
-                1 => "Das Album und sein Foto kommen in den Papierkorb der Bibliothek – von dort holst du es zurück.",
-                _ => $"Das Album und seine {Formats.Count(photos)} Fotos kommen in den Papierkorb der Bibliothek – von dort holst du sie zurück.",
+                0 => T("Der leere Ordner wird entfernt.", "The empty folder is removed."),
+                1 => T("Das Album und sein Foto kommen in den Papierkorb der Bibliothek – von dort holst du es zurück.", "The album and its photo go into the library’s trash – you can get it back from there."),
+                _ => F("Das Album und seine {0} Fotos kommen in den Papierkorb der Bibliothek – von dort holst du sie zurück.", "The album and its {0} photos go into the library’s trash – you can get them back from there.", Formats.Count(photos)),
             };
         }
 
-        var names = string.Join(", ", contents.Albums.Take(3).Select(path => $"„{LibraryLayout.NameOf(path)}“")) + (albums > 3 ? " …" : "");
-        var inside = albums == 1 ? $"das Album {names} darin" : $"die {albums} Alben darin ({names})";
+        var names = string.Join(", ", contents.Albums.Take(3).Select(path => F("„{0}“", "“{0}”", LibraryLayout.NameOf(path)))) + (albums > 3 ? " …" : "");
+        var inside = albums == 1 ? F("das Album {0} darin", "The album {0} inside it", names) : F("die {0} Alben darin ({1})", "The {0} albums inside it ({1})", albums, names);
         var withPhotos = photos switch
         {
             0 => "",
-            1 => " und ein Foto",
-            _ => $" und {Formats.Count(photos)} Fotos",
+            1 => T(" und ein Foto", " and one photo"),
+            _ => F(" und {0} Fotos", " and {0} photos", Formats.Count(photos)),
         };
-        return $"Mit ihm {(albums == 1 && photos == 0 ? "kommt" : "kommen")} {inside}{withPhotos} in den Papierkorb der Bibliothek – von dort holst du alles zurück.";
+        return F("Mit ihm {0} {1}{2} in den Papierkorb der Bibliothek – von dort holst du alles zurück.", "{1}{2} {0} into the library’s trash with it – you can get everything back from there.",
+            albums == 1 && photos == 0 ? T("kommt", "goes") : T("kommen", "go"), inside, withPhotos);
     }
 
     private void OnChanged(object? sender, EventArgs e) => Ui.Post(Refresh);
@@ -211,7 +213,7 @@ public sealed class AlbumsPage : UserControl
 
         var choices = MoveChoices(album);
         var first = choices.FirstOrDefault(choice => AlbumService.CanMove(album.Path, choice.Key))?.Key;
-        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), $"„{album.Name}“ verschieben – wohin?", "Verschieben", choices, first) is not { } into)
+        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), F("„{0}“ verschieben – wohin?", "Move “{0}” – where to?", album.Name), T("Verschieben", "Move"), choices, first) is not { } into)
         {
             return;
         }
@@ -229,7 +231,7 @@ public sealed class AlbumsPage : UserControl
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or StorageException)
         {
-            ShowMessage($"Das ging nicht: {exception.Message}", InfoSeverity.Error);
+            ShowMessage(F("Das ging nicht: {0}", "That didn’t work: {0}", exception.Message), InfoSeverity.Error);
         }
 
         Refresh();
@@ -242,7 +244,7 @@ public sealed class AlbumsPage : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), $"„{album.Name}“ löschen?", DeleteText(AlbumService.ContentsOf(album.Path)), "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), F("„{0}“ löschen?", "Delete “{0}”?", album.Name), DeleteText(AlbumService.ContentsOf(album.Path)), T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -250,7 +252,7 @@ public sealed class AlbumsPage : UserControl
         try
         {
             await AlbumService.DeleteAsync(album.Path);
-            ShowMessage($"„{album.Name}“ ist gelöscht.", InfoSeverity.Success);
+            ShowMessage(F("„{0}“ ist gelöscht.", "“{0}” is deleted.", album.Name), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -262,8 +264,8 @@ public sealed class AlbumsPage : UserControl
 
     private static string Span(AlbumRecord album) => (album.FirstTaken, album.LastTaken) switch
     {
-        ({ } first, { } last) when first.Date == last.Date => first.ToString("d. MMMM yyyy", Formats.German),
-        ({ } first, { } last) => $"{first.ToString("dd.MM.yyyy", Formats.German)} – {last.ToString("dd.MM.yyyy", Formats.German)}",
+        ({ } first, { } last) when first.Date == last.Date => first.ToString(T("d. MMMM yyyy", "MMMM d, yyyy"), CultureInfo.CurrentCulture),
+        ({ } first, { } last) => $"{first.ToString("d", CultureInfo.CurrentCulture)} – {last.ToString("d", CultureInfo.CurrentCulture)}",
         _ => "–",
     };
 
@@ -287,7 +289,7 @@ public sealed class AlbumsPage : UserControl
                         new TextBlock { Text = album.Name, FontWeight = FontWeight.Medium, TextTrimming = TextTrimming.CharacterEllipsis },
                         new TextBlock
                         {
-                            Text = inFolder ? $"in „{LibraryLayout.NameOf(place)}“ · {album.Path}" : album.Path,
+                            Text = inFolder ? F("in „{0}“ · {1}", "in “{0}” · {1}", LibraryLayout.NameOf(place), album.Path) : album.Path,
                             FontSize = MatTokens.Type.FsXs,
                             TextTrimming = TextTrimming.CharacterEllipsis,
                         }.Themed("MatText.Muted"),
@@ -304,16 +306,16 @@ public sealed class AlbumsPage : UserControl
 /// </summary>
 public sealed class AlbumForm : UserControl
 {
-    private readonly PageFrame _frame = new("Neues Album");
+    private readonly PageFrame _frame = new(T("Neues Album", "New album"));
     private readonly FormFields _fields = new();
     private readonly CalendarDatePicker _date = new() { Width = 200, SelectedDateFormat = CalendarDatePickerFormat.Short };
-    private readonly CheckBox _noDate = new() { Content = "Ohne Datum" };
-    private readonly TextBox _title = new() { Watermark = "z. B. Sommer am See" };
+    private readonly CheckBox _noDate = new() { Content = T("Ohne Datum", "No date") };
+    private readonly TextBox _title = new() { Watermark = T("z. B. Sommer am See", "e.g. Summer at the lake") };
     private readonly ComboBox _place = new() { MinWidth = 320, MaxDropDownHeight = 360 };
     private readonly TextBlock _folder = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly Button _save = Ui.Button("save", "Speichern", "MatButton.Primary");
-    private readonly Button _back = Ui.Button("back", "Zurück");
-    private readonly Button _delete = Ui.Button("trash", "Löschen", "MatButton.Danger");
+    private readonly Button _save = Ui.Button("save", T("Speichern", "Save"), "MatButton.Primary");
+    private readonly Button _back = Ui.Button("back", T("Zurück", "Back"));
+    private readonly Button _delete = Ui.Button("trash", T("Löschen", "Delete"), "MatButton.Danger");
     private string? _path;
 
     /// <summary>The place the form opened with ("" = "Oberste Ebene"): saved unchanged, the album keeps its place (at "Oberste Ebene" it follows its date).</summary>
@@ -321,9 +323,9 @@ public sealed class AlbumForm : UserControl
 
     public AlbumForm()
     {
-        AutomationProperties.SetName(_date, "Datum");
-        AutomationProperties.SetName(_title, "Titel");
-        AutomationProperties.SetName(_place, "Liegt in");
+        AutomationProperties.SetName(_date, T("Datum", "Date"));
+        AutomationProperties.SetName(_title, T("Titel", "Title"));
+        AutomationProperties.SetName(_place, T("Liegt in", "Inside"));
         _folder.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         _place.ItemTemplate = new FuncDataTemplate<AlbumPlace>((place, _) => place is null ? new Panel() : PlaceRow(place, indent: true), supportsRecycling: false);
         _place.SelectionBoxItemTemplate = new FuncDataTemplate<AlbumPlace>((place, _) => place is null ? new Panel() : PlaceRow(place, indent: false), supportsRecycling: false);
@@ -345,9 +347,9 @@ public sealed class AlbumForm : UserControl
             Spacing = 4,
             Children =
             {
-                _fields.Add("Date", "Datum", new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { _date, _noDate } }, "Der Tag, an dem die Fotos entstanden sind; er steht vorn im Ordnernamen."),
-                _fields.Add("Title", "Titel", _title),
-                _fields.Add("Parent", "Liegt in", _place, "Ein Album kann in einem anderen Album liegen – „Oberste Ebene“ ist der Platz seines Datums."),
+                _fields.Add("Date", T("Datum", "Date"), new StackPanel { Orientation = Orientation.Horizontal, Spacing = 16, Children = { _date, _noDate } }, T("Der Tag, an dem die Fotos entstanden sind; er steht vorn im Ordnernamen.", "The day the photos were taken; it comes first in the folder name.")),
+                _fields.Add("Title", T("Titel", "Title"), _title),
+                _fields.Add("Parent", T("Liegt in", "Inside"), _place, T("Ein Album kann in einem anderen Album liegen – „Oberste Ebene“ ist der Platz seines Datums.", "An album can be inside another album – “Top level” is the place of its date.")),
                 _folder,
             },
         };
@@ -378,8 +380,8 @@ public sealed class AlbumForm : UserControl
         _fields.Clear();
         _frame.Message.Hide();
         var album = path is null ? null : AlbumService.Find(path);
-        _frame.TitleText.Text = album is null ? "Neues Album" : $"Album „{album.Name}“";
-        _frame.Subtitle = album is null ? "Ein neuer Ordner in der Bibliothek." : $"{Formats.Count(album.PhotoCount)} Fotos · {album.Path}";
+        _frame.TitleText.Text = album is null ? T("Neues Album", "New album") : F("Album „{0}“", "Album “{0}”", album.Name);
+        _frame.Subtitle = album is null ? T("Ein neuer Ordner in der Bibliothek.", "A new folder in the library.") : F("{0} Fotos · {1}", "{0} photos · {1}", Formats.Count(album.PhotoCount), album.Path);
         _date.SelectedDate = album?.Date is { } date ? date.ToDateTime(TimeOnly.MinValue) : path is null ? DateTime.Today : null;
         _noDate.IsChecked = album is not null && album.Date is null;
         _title.Text = album?.Title ?? "";
@@ -406,7 +408,7 @@ public sealed class AlbumForm : UserControl
             _path = Follow(_path);
             if (AlbumService.Find(_path) is { } album)
             {
-                _frame.Subtitle = $"{Formats.Count(album.PhotoCount)} Fotos · {album.Path}";
+                _frame.Subtitle = F("{0} Fotos · {1}", "{0} photos · {1}", Formats.Count(album.PhotoCount), album.Path);
             }
 
             _placeAtStart = AlbumService.PlaceOf(_path);
@@ -450,12 +452,12 @@ public sealed class AlbumForm : UserControl
         var title = (_title.Text ?? "").Trim();
         if (AlbumNames.Compose(Date, title, library.AlbumDateFormat).Length == 0)
         {
-            _folder.Text = "Gib ein Datum oder einen Titel an.";
+            _folder.Text = T("Gib ein Datum oder einen Titel an.", "Enter a date or a title.");
             return;
         }
 
         var into = Into ?? (_path is null ? _placeAtStart : null);
-        _folder.Text = $"Ordner: {AlbumService.PlannedPath(_path, Date, title, into)}";
+        _folder.Text = F("Ordner: {0}", "Folder: {0}", AlbumService.PlannedPath(_path, Date, title, into));
     }
 
     private async Task SaveAsync()
@@ -480,7 +482,7 @@ public sealed class AlbumForm : UserControl
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or StorageException)
         {
-            _frame.Message.Show($"Das ging nicht: {exception.Message}", InfoSeverity.Error);
+            _frame.Message.Show(F("Das ging nicht: {0}", "That didn’t work: {0}", exception.Message), InfoSeverity.Error);
         }
     }
 
@@ -491,7 +493,7 @@ public sealed class AlbumForm : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), $"„{album.Name}“ löschen?", AlbumsPage.DeleteText(AlbumService.ContentsOf(album.Path)), "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), F("„{0}“ löschen?", "Delete “{0}”?", album.Name), AlbumsPage.DeleteText(AlbumService.ContentsOf(album.Path)), T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }

@@ -43,8 +43,8 @@ public partial class App : Application
     {
         AvaloniaXamlLoader.Load(this);
 
-        // MatPhoto speaks German, the texts of MatDesktop (title bar, menu, tray, setup) too.
-        MatText.Language = "de";
+        // German or English (the system, or the setting Language): MatDesktop's texts, the windows and the core library follow this one choice.
+        ApplyLanguage(LanguageForTests ?? SettingsService.Get().Language);
         // the icon of every window (MatWindow.DefaultIcon): the main window, the dialogs, the setup
         MatTheme.Install(this, new MatThemeOptions(Accent) { Icon = Ui.AppIcon });
         // the menu of the program on macOS: Info and Einstellungen of the main window (shown again when it was hidden); ⌘Q ends MatPhoto as
@@ -113,8 +113,9 @@ public partial class App : Application
     {
         if (await Task.Run(() => CloudSyncService.ConnectFromLauncherAsync()) is { } account)
         {
-            Ui.Post(() => _trayIcon?.ShowNotification("Mit der MatCloud verbunden",
-                $"MatPhoto gleicht deine Bibliotheken und Vorgaben jetzt mit der MatCloud ab (Konto {account}, angemeldet von MatLauncher)."));
+            Ui.Post(() => _trayIcon?.ShowNotification(T("Mit der MatCloud verbunden", "Connected to MatCloud"),
+                F("MatPhoto gleicht deine Bibliotheken und Vorgaben jetzt mit der MatCloud ab (Konto {0}, angemeldet von MatLauncher).",
+                    "MatPhoto now syncs your libraries and presets with MatCloud (account {0}, signed in by MatLauncher).", account)));
         }
     }
 
@@ -171,7 +172,8 @@ public partial class App : Application
             _trayIcon?.SetUpdateAvailable(result.IsUpdateAvailable);
             if (result is { IsUpdateAvailable: true, Manifest: { } manifest } && !SettingsService.Get().InstallUpdatesAutomatically)
             {
-                _trayIcon?.ShowNotification("Update verfügbar", $"{AppInfo.DisplayName} {manifest.Version} kann installiert werden (Einstellungen › Updates).");
+                _trayIcon?.ShowNotification(T("Update verfügbar", "Update available"),
+                    F("{0} {1} kann installiert werden (Einstellungen › Updates).", "{0} {1} can be installed (Settings › Updates).", AppInfo.DisplayName, manifest.Version));
             }
         };
         UpdateCoordinator.Start();
@@ -187,7 +189,7 @@ public partial class App : Application
                 {
                     if (_mainWindow is not { IsVisible: true, IsActive: true })
                     {
-                        _trayIcon?.ShowNotification("Bibliothek nicht erreichbar", status.Message, isWarning: true);
+                        _trayIcon?.ShowNotification(T("Bibliothek nicht erreichbar", "Library not reachable"), status.Message, isWarning: true);
                     }
                 });
             }
@@ -246,6 +248,21 @@ public partial class App : Application
     });
 
     /// <summary>"Beenden": ends the application.</summary>
+    /// <summary>The language the tests run in, whatever the system and the settings say (set before the test app starts; else an English runner of CI starts the app in English).</summary>
+    internal static string? LanguageForTests { get; set; }
+
+    /// <summary>Sets the language of the process (null = the system); at the start, and in the tests and the snapshots.</summary>
+    public static string ApplyLanguage(string? setting) => MatLanguage.Apply(setting);
+
+    /// <summary>"Jetzt neu starten" of the setting Language: a new process waits for this one, which ends as Beenden does.</summary>
+    public void Restart()
+    {
+        if (MatRestart.Start())
+        {
+            ExitApplication();
+        }
+    }
+
     public void ExitApplication()
     {
         if (_isExiting)
@@ -455,6 +472,7 @@ public partial class App : Application
             return;
         }
 
-        _trayIcon?.ShowNotification("Unerwarteter Fehler", $"{e.Exception.Message} – Details im Protokoll ({AppPaths.LogDirectory}).", isWarning: true);
+        _trayIcon?.ShowNotification(T("Unerwarteter Fehler", "Unexpected error"),
+            F("{0} – Details im Protokoll ({1}).", "{0} – details in the log ({1}).", e.Exception.Message, AppPaths.LogDirectory), isWarning: true);
     }
 }

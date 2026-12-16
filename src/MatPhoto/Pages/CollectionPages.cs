@@ -17,20 +17,20 @@ namespace MatPhoto.Pages;
 /// </summary>
 public sealed class CollectionsPage : UserControl
 {
-    private readonly PageFrame _frame = new("Sammlungen", "Fotos aus verschiedenen Alben zusammenstellen, ohne sie zu verschieben – von Hand oder nach Regeln.");
+    private readonly PageFrame _frame = new(T("Sammlungen", "Collections"), T("Fotos aus verschiedenen Alben zusammenstellen, ohne sie zu verschieben – von Hand oder nach Regeln.", "Gather photos from different albums without moving them – by hand or by rules."));
     private readonly EntryList<PhotoCollection> _list;
     private readonly ComboBox _kind;
-    private readonly Button _open = Ui.Button("folder-open", "Öffnen", "MatButton.Primary");
-    private readonly Button _add = Ui.Button("plus", "Neue Sammlung");
-    private readonly Button _edit = Ui.Button("edit", "Bearbeiten");
-    private readonly Button _delete = Ui.Button("trash", "Löschen", "MatButton.Danger");
+    private readonly Button _open = Ui.Button("folder-open", T("Öffnen", "Open"), "MatButton.Primary");
+    private readonly Button _add = Ui.Button("plus", T("Neue Sammlung", "New collection"));
+    private readonly Button _edit = Ui.Button("edit", T("Bearbeiten", "Edit"));
+    private readonly Button _delete = Ui.Button("trash", T("Löschen", "Delete"), "MatButton.Danger");
 
     public CollectionsPage()
     {
-        _list = new EntryList<PhotoCollection>("Sammlungen suchen", "Sammlungen", CollectionService.List,
+        _list = new EntryList<PhotoCollection>(T("Sammlungen suchen", "Search collections"), T("Sammlungen", "Collections"), CollectionService.List,
             (collection, search) => EntryList<PhotoCollection>.Has(collection.Name, search) || EntryList<PhotoCollection>.Has(collection.Description, search), collection => collection.Id);
-        _kind = _list.Toolbar.AddChoice("Art", ["Alle Arten", "Sammlungen", "Intelligente Sammlungen"], 200);
-        var sort = _list.Toolbar.AddChoice("Sortierung", ["Name", "Zuletzt geändert", "Meiste Fotos"], 170);
+        _kind = _list.Toolbar.AddChoice(T("Art", "Kind"), [T("Alle Arten", "All kinds"), T("Sammlungen", "Collections"), T("Intelligente Sammlungen", "Smart collections")], 200);
+        var sort = _list.Toolbar.AddChoice(T("Sortierung", "Sort"), [T("Name", "Name"), T("Zuletzt geändert", "Last changed"), T("Meiste Fotos", "Most photos")], 170);
         _list.Arrange = entries =>
         {
             entries = _kind.SelectedIndex switch
@@ -47,11 +47,11 @@ public sealed class CollectionsPage : UserControl
             };
         };
         _list.Table
-            .AddColumn("Sammlung", "3*", Cell)
-            .AddColumn("Art", "180", collection => DataTable<PhotoCollection>.TextCell(collection.IsSmart ? "Intelligent" : "Von Hand", "Mat.TextMuted"))
-            .AddColumn("Fotos", "90", collection => DataTable<PhotoCollection>.TextCell(Formats.Count(CollectionService.CountOf(collection))), alignRight: true)
-            .AddColumn("Geändert", "150", collection => DataTable<PhotoCollection>.TextCell(Formats.When(collection.UpdateDate), "Mat.TextMuted"));
-        _list.Table.EmptyText = "Noch keine Sammlung.";
+            .AddColumn(T("Sammlung", "Collection"), "3*", Cell)
+            .AddColumn(T("Art", "Kind"), "180", collection => DataTable<PhotoCollection>.TextCell(collection.IsSmart ? T("Intelligent", "Smart") : T("Von Hand", "By hand"), "Mat.TextMuted"))
+            .AddColumn(T("Fotos", "Photos"), "90", collection => DataTable<PhotoCollection>.TextCell(Formats.Count(CollectionService.CountOf(collection))), alignRight: true)
+            .AddColumn(T("Geändert", "Changed"), "150", collection => DataTable<PhotoCollection>.TextCell(Formats.When(collection.UpdateDate), "Mat.TextMuted"));
+        _list.Table.EmptyText = T("Noch keine Sammlung.", "No collection yet.");
         _list.Table.ItemActivated += (_, collection) => Ui.MainOf(this)?.ShowPhotos(PhotoScope.Collection, collectionId: collection.Id);
         _list.Table.SelectionChanged += (_, _) => UpdateActions();
         _open.Click += (_, _) =>
@@ -73,7 +73,7 @@ public sealed class CollectionsPage : UserControl
         {
             if (_list.Table.SelectedItem is { } collection && await CollectionForm.ConfirmDeleteAsync(this, collection))
             {
-                await Run(() => CollectionService.DeleteAsync(collection.Id), $"„{collection.Name}“ ist gelöscht – die Fotos bleiben in ihren Alben.");
+                await Run(() => CollectionService.DeleteAsync(collection.Id), F("„{0}“ ist gelöscht – die Fotos bleiben in ihren Alben.", "“{0}” is deleted – the photos stay in their albums.", collection.Name));
             }
         };
         ActionBar.SetSeparated(_delete, true);
@@ -146,41 +146,41 @@ public sealed class CollectionsPage : UserControl
 /// <summary>Creates or edits a collection: name, description and its kind; a smart collection has its rules (only the parts that matter show).</summary>
 public sealed class CollectionForm : UserControl
 {
-    private readonly PageFrame _frame = new("Neue Sammlung");
+    private readonly PageFrame _frame = new(T("Neue Sammlung", "New collection"));
     private readonly FormFields _fields = new();
     private readonly TextBox _name = new();
     private readonly TextBox _description = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 60 };
-    private readonly ChoiceCards _kind = new("Art", [
-        new CardChoice("manual", "layers", "Sammlung", "Du legst die Fotos selbst hinein – per Ziehen oder „Zu Sammlung …“."),
-        new CardChoice("smart", "sparkles", "Intelligente Sammlung", "Zeigt jedes Foto, das den Regeln entspricht – auch künftige."),
+    private readonly ChoiceCards _kind = new(T("Art", "Kind"), [
+        new CardChoice("manual", "layers", T("Sammlung", "Collection"), T("Du legst die Fotos selbst hinein – per Ziehen oder „Zu Sammlung …“.", "You put the photos in yourself – by dragging or with “To collection …”.")),
+        new CardChoice("smart", "sparkles", T("Intelligente Sammlung", "Smart collection"), T("Zeigt jedes Foto, das den Regeln entspricht – auch künftige.", "Shows every photo that matches the rules – future ones too.")),
     ]);
     private readonly StackPanel _rules = new() { Spacing = 4 };
-    private readonly TextBox _search = new() { Watermark = "Name, Album, Stichwort, Kamera" };
-    private readonly ComboBox _rating = new() { MinWidth = 200, ItemsSource = new[] { "Egal", "ab ★", "ab ★★", "ab ★★★", "ab ★★★★", "★★★★★" } };
-    private readonly ComboBox _flag = new() { MinWidth = 200, ItemsSource = new[] { "Egal", "Favoriten", "Abgelehnte", "Ohne Markierung" } };
+    private readonly TextBox _search = new() { Watermark = T("Name, Album, Stichwort, Kamera", "Name, album, keyword, camera") };
+    private readonly ComboBox _rating = new() { MinWidth = 200, ItemsSource = new[] { T("Egal", "Any"), T("ab ★", "★ and up"), T("ab ★★", "★★ and up"), T("ab ★★★", "★★★ and up"), T("ab ★★★★", "★★★★ and up"), "★★★★★" } };
+    private readonly ComboBox _flag = new() { MinWidth = 200, ItemsSource = new[] { T("Egal", "Any"), T("Favoriten", "Favorites"), T("Abgelehnte", "Rejected"), T("Ohne Markierung", "Unflagged") } };
     private readonly ComboBox _label = new() { MinWidth = 200 };
     private readonly AutoCompleteBox _keyword = new() { MinimumPrefixLength = 1, FilterMode = AutoCompleteFilterMode.ContainsOrdinal };
     private readonly AutoCompleteBox _camera = new() { MinimumPrefixLength = 1, FilterMode = AutoCompleteFilterMode.ContainsOrdinal };
     private readonly AutoCompleteBox _person = new() { MinimumPrefixLength = 1, FilterMode = AutoCompleteFilterMode.ContainsOrdinal };
     private readonly CalendarDatePicker _from = new() { Width = 180 };
     private readonly CalendarDatePicker _to = new() { Width = 180 };
-    private readonly Button _save = Ui.Button("save", "Speichern", "MatButton.Primary");
-    private readonly Button _back = Ui.Button("back", "Zurück");
-    private readonly Button _delete = Ui.Button("trash", "Löschen", "MatButton.Danger");
+    private readonly Button _save = Ui.Button("save", T("Speichern", "Save"), "MatButton.Primary");
+    private readonly Button _back = Ui.Button("back", T("Zurück", "Back"));
+    private readonly Button _delete = Ui.Button("trash", T("Löschen", "Delete"), "MatButton.Danger");
     private Guid? _id;
 
     public CollectionForm()
     {
-        AutomationProperties.SetName(_name, "Name");
-        AutomationProperties.SetName(_description, "Beschreibung");
-        _label.ItemsSource = new[] { "Egal" }.Concat(LabelColors.All.Select(LabelColors.Name)).ToList();
+        AutomationProperties.SetName(_name, T("Name", "Name"));
+        AutomationProperties.SetName(_description, T("Beschreibung", "Description"));
+        _label.ItemsSource = new[] { T("Egal", "Any") }.Concat(LabelColors.All.Select(LabelColors.Name)).ToList();
         _kind.SelectionChanged += (_, _) => _rules.IsVisible = _kind.SelectedKey == "smart";
-        _rules.Children.Add(FormFields.Section("Regeln"));
-        _rules.Children.Add(_fields.Add("Search", "Enthält", _search));
-        _rules.Children.Add(FormFields.Pair(_fields.Add("MinRating", "Bewertung", _rating), _fields.Add("Flag", "Markierung", _flag)));
-        _rules.Children.Add(FormFields.Pair(_fields.Add("Label", "Farbe", _label), _fields.Add("Keyword", "Stichwort", _keyword)));
-        _rules.Children.Add(FormFields.Pair(_fields.Add("Camera", "Kamera", _camera), _fields.Add("Person", "Person", _person)));
-        _rules.Children.Add(FormFields.Pair(_fields.Add("TakenFrom", "Aufgenommen ab", _from), _fields.Add("TakenTo", "Aufgenommen bis", _to)));
+        _rules.Children.Add(FormFields.Section(T("Regeln", "Rules")));
+        _rules.Children.Add(_fields.Add("Search", T("Enthält", "Contains"), _search));
+        _rules.Children.Add(FormFields.Pair(_fields.Add("MinRating", T("Bewertung", "Rating"), _rating), _fields.Add("Flag", T("Markierung", "Flag"), _flag)));
+        _rules.Children.Add(FormFields.Pair(_fields.Add("Label", T("Farbe", "Color"), _label), _fields.Add("Keyword", T("Stichwort", "Keyword"), _keyword)));
+        _rules.Children.Add(FormFields.Pair(_fields.Add("Camera", T("Kamera", "Camera"), _camera), _fields.Add("Person", T("Person", "Person"), _person)));
+        _rules.Children.Add(FormFields.Pair(_fields.Add("TakenFrom", T("Aufgenommen ab", "Taken from"), _from), _fields.Add("TakenTo", T("Aufgenommen bis", "Taken until"), _to)));
         _save.IsDefault = true;
         _save.Click += async (_, _) => await SaveAsync();
         _back.Click += (_, _) => Ui.MainOf(this)?.GoBack();
@@ -201,9 +201,9 @@ public sealed class CollectionForm : UserControl
             Spacing = 4,
             Children =
             {
-                _fields.Add("Name", "Name", _name),
-                _fields.Add("Description", "Beschreibung", _description),
-                _fields.Add("Kind", "Art", _kind),
+                _fields.Add("Name", T("Name", "Name"), _name),
+                _fields.Add("Description", T("Beschreibung", "Description"), _description),
+                _fields.Add("Kind", T("Art", "Kind"), _kind),
                 _rules,
             },
         };
@@ -231,8 +231,8 @@ public sealed class CollectionForm : UserControl
         _fields.Clear();
         _frame.Message.Hide();
         var collection = id is { } known ? CollectionService.Find(known) : null;
-        _frame.TitleText.Text = collection is null ? "Neue Sammlung" : $"Sammlung „{collection.Name}“";
-        _frame.Subtitle = collection is null ? "" : $"{Formats.Count(CollectionService.CountOf(collection))} Fotos";
+        _frame.TitleText.Text = collection is null ? T("Neue Sammlung", "New collection") : F("Sammlung „{0}“", "Collection “{0}”", collection.Name);
+        _frame.Subtitle = collection is null ? "" : F("{0} Fotos", "{0} photos", Formats.Count(CollectionService.CountOf(collection)));
         _name.Text = collection?.Name ?? "";
         _description.Text = collection?.Description ?? "";
         _kind.SelectedKey = collection?.IsSmart == true ? "smart" : "manual";
@@ -255,8 +255,8 @@ public sealed class CollectionForm : UserControl
         _save.IsEnabled = LibraryService.CanWrite;
     }
 
-    internal static Task<bool> ConfirmDeleteAsync(Control owner, PhotoCollection collection) => ConfirmDialog.AskAsync(Ui.WindowOf(owner), $"„{collection.Name}“ löschen?",
-        "Nur die Sammlung geht – die Fotos bleiben in ihren Alben.", "Löschen", isDestructive: true);
+    internal static Task<bool> ConfirmDeleteAsync(Control owner, PhotoCollection collection) => ConfirmDialog.AskAsync(Ui.WindowOf(owner), F("„{0}“ löschen?", "Delete “{0}”?", collection.Name),
+        T("Nur die Sammlung geht – die Fotos bleiben in ihren Alben.", "Only the collection goes – the photos stay in their albums."), T("Löschen", "Delete"), isDestructive: true);
 
     private PhotoFilter? Filter() => _kind.SelectedKey != "smart"
         ? null

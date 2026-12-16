@@ -278,7 +278,7 @@ public sealed class AiTests : IDisposable
             {
                 Title = "Sommer am See",
                 ExistingAlbumPath = "",
-                Items = [.. group.Items.Select(item => item with { IsSelected = item.FileName == fileName })],
+                Items = [.. group.Items.Select(item => item with { Fate = item.FileName == fileName ? null : ImportFate.Skip })],
             })],
         };
     }

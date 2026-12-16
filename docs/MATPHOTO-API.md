@@ -180,7 +180,7 @@ An upload (`POST …/media`) sends `file` before `sidecar` (an older MatPhoto ta
 - `duplicates`: `skip` (what MatPhoto sends for a file it did not find in the library) – a file whose content the library has
   (`contentHash` and `size`, not in the trash) is not written again; the answer is the Media that has it with the header
   `X-MatPhoto-Duplicate: true` (MatPhoto counts it as "hatte die Bibliothek schon" and, when it moves, leaves it on the card).
-  `keep`: the person chose a file the library has (Einstellungen › Doppelte Fotos überspringen off) – it is written as before, beside a
+  `keep`: the person chose a file the library has (Einstellungen › Duplikate nicht importieren off) – it is written as before, beside a
   file of the same name as `IMG_1 (2).jpg`.
 
 ## Videos
@@ -280,10 +280,38 @@ Step 4: a rule may have `similar` and `contents` (the image model); `GET` answer
 MatPhoto decides `contents` of a MatPhoto library with its own model (when switched on here); `similar` needs MatPhoto's examples and fits nothing in
 MatPhoto's import of a MatPhoto library.
 
-**What MatPhoto does:** its import (cards, folders) reads the rules of the open library – a MatPhoto library's through this API, an older MatPhoto
-or one offline: the default – and applies them itself; *Ablehnen* uploads the file and sets `flag: "reject"` through `PUT …/marks` (MatPhoto
-stamps `rejectedAt`), *Verwerfen* uploads nothing. The rules are edited in the library form (tab Import) and saved with `PUT`. MatPhoto's own
-import review (`import/{token}`) has the same fates for the phone's backups; MatPhoto does not use it.
+**What MatPhoto Desktop does:** its import of a card or a folder of this computer reads the rules of the open library – a MatPhoto library's through
+this API, an older MatPhoto or one offline: the default – and applies them itself; *Ablehnen* uploads the file and sets `flag: "reject"` through
+`PUT …/marks` (MatPhoto stamps `rejectedAt`), *Verwerfen* uploads nothing. The rules are edited in the library form (tab Import) and saved with
+`PUT`. What waits in MatPhoto's import folders (a phone's backup, a web upload) is sorted by MatPhoto itself: [below](#the-import-of-a-matphoto-library).
+
+## The import of a MatPhoto library
+
+"Wartet auf dich" and "Einsortieren" of a MatPhoto library use MatPhoto's own import (its `docs/APP-API.md` "The smart import"; client
+`MatPhotoClient`, the review both ways in `MatPhotoImports`, the flow in `ImportService` – `ImportService.Server.cs`):
+
+| Request | What MatPhoto Desktop does with it |
+|---|---|
+| `GET import/waiting` | "Wartet auf dich": the rows of the open library (`library` = its id), also a folder with `count` 0 whose files an open review holds; `review` → "Weiter prüfen" |
+| `POST import` `{ "storage", "path", "move": true }` | "Einsortieren" of a row without `review` (`reopened: true` answers the open review) |
+| `GET import/{token}` | asked every 2 s while `analyzing` or `importing` (not after the page went, nor after its library closed); `review`: shown as the desktop's own review; `collecting` (a web upload still under way): "Wird noch hochgeladen." – neither asked again nor cancelled; `done` of a run comes before MatPhoto's scan has recorded its new photos: the change feed is asked every 2 s until the index has them (`ImportedHere` – the files of the groups not in an album of another library –, at most 60 s; the rest comes with the next look at MatPhoto) |
+| `GET import/{token}/items/{id}/thumb`, `…/preview` | the thumbnails of the review (none asked when `hasThumb` is false), the picture of its viewer |
+| `POST import/{token}/decide` | `start: false` before every `move`/`merge`, "Für später speichern", when the page is left and before another library opens; `start: true` is "Importieren". Sent: `target` (the library, the folder of "Neue Alben in" – MatPhoto's own target folder offered and kept also where no album lies yet), every group (`name` only when changed here – a choice in "Album" counts –, `include` false = skipped, `existingAlbum` always – an album of another library the group has is sent back as it is –, `fate` of a group not skipped), the files whose `fate`/`dismissed` changed since MatPhoto's last answer. MatPhoto refuses an album without a name on every decide: refused as the page goes, the edits stay in the desktop and are shown again |
+| `POST import/{token}/move`, `…/merge` | "Verschieben nach …" (also a drop on another album), "Neues Album aus Auswahl" (`group: null`, `name`), "Zusammenführen mit …"; the answer replaces the albums |
+| `POST import/{token}/cancel` | "Import abbrechen" (asked first) and "Abbrechen" while MatPhoto analyses – the files wait again |
+| `GET import/history` | "Zuletzt importiert" adds MatPhoto's ended imports (done, failed, cancelled) to this computer's. `source` is the storage's name and the rows are of every library of the account; `path` (the folder, since 16.12.2026) names the row and `library` keeps only this library's – an older MatPhoto sends neither (the storage's name, every library) |
+
+A group's key is MatPhoto's group id, a file's key its item id; a group's `name` is split into the date and the title of the card (an album the group goes
+into names it). Every field of 15.12.2026 may be missing: without `canSkip` (an older MatPhoto – the only sign of it: a route MatPhoto does not have
+answers **401** without JSON, from the sign-in of its pages, like an expired sign-in, never a bare 404), the review offers no move, merge, new album, skip of
+a single file or preview and says once "Zum Verschieben und Zusammenführen braucht MatPhoto ein Update.";
+`canSkip: false` (an upload into MatPhoto's volume) names a group's skip "Nicht importieren" and offers no skip of a file. In a skipped album (`include`
+false) the review shows what MatPhoto's run does: a file's own discard holds (also the one a rule gave), an import or rejection the person gave comes in, one
+a rule gave waits with the album. A 400 of `decide` saves nothing:
+the review stays as it is with the message; a 409 (no longer in review) shows the import as MatPhoto has it now.
+
+All of it is checked against a real MatPhoto by the opt-in `RealMatPhotoImportTests` and `RealMatPhotoWindowTests` (CLAUDE.md "Build / run / test"):
+what the review shows before "Importieren" – each file's fate, the counts of its foot – is what MatPhoto's run does.
 
 ## Collections
 

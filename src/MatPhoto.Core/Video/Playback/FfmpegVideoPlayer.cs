@@ -187,7 +187,7 @@ public sealed unsafe class FfmpegVideoPlayer : IVideoPlayer
             if (!_stop)
             {
                 Log.Warning($"Video: {exception.GetType().Name}: {exception.Message}");
-                Error = Facts?.VideoCodec is { } codec ? $"MatPhoto kann dieses Video nicht abspielen ({CodecName(codec)})." : "MatPhoto kann dieses Video nicht abspielen.";
+                Error = Facts?.VideoCodec is { } codec ? F("MatPhoto kann dieses Video nicht abspielen ({0}).", "MatPhoto can’t play this video ({0}).", CodecName(codec)) : T("MatPhoto kann dieses Video nicht abspielen.", "MatPhoto can’t play this video.");
                 SetState(PlayerState.Failed);
             }
         }

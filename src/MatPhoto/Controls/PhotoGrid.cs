@@ -42,7 +42,7 @@ public sealed class PhotoGrid : UserControl
         _rows.Margin = new Thickness(EdgePadding);
         _scroll.Content = _rows;
         Content = _scroll;
-        AutomationProperties.SetName(this, "Fotos");
+        AutomationProperties.SetName(this, T("Fotos", "Photos"));
         SizeChanged += (_, _) => Layout();
         KeyDown += OnKeyDown;
     }
@@ -521,7 +521,7 @@ public sealed class PhotoTile : Border
         AutomationProperties.SetName(_durationBadge, _duration.Text.Length > 0 ? $"Video, {_duration.Text}" : "Video");
         _image.Opacity = marks.Flag == PhotoFlag.Reject && _dimsRejected ? 0.4 : 1;
         AutomationProperties.SetName(this, Photo.FileName);
-        ToolTip.SetTip(this, $"{Photo.FileName}\n{Photo.TakenDate.ToString("dd.MM.yyyy HH:mm", Formats.German)}");
+        ToolTip.SetTip(this, $"{Photo.FileName}\n{Photo.TakenDate.ToString("g", Formats.Culture)}");
     }
 
     private async void Load()
@@ -558,7 +558,7 @@ public sealed class PhotoTile : Border
     }
 }
 
-/// <summary>The colours of the colour labels (as Lightroom: red, yellow, green, blue, purple) and their German names.</summary>
+/// <summary>The colours of the colour labels (as Lightroom: red, yellow, green, blue, purple) and their names (German or English, shown only).</summary>
 internal static class LabelColors
 {
     public static readonly ColorLabel[] All = [ColorLabel.Red, ColorLabel.Yellow, ColorLabel.Green, ColorLabel.Blue, ColorLabel.Purple];
@@ -575,11 +575,11 @@ internal static class LabelColors
 
     public static string Name(ColorLabel label) => label switch
     {
-        ColorLabel.Red => "Rot",
-        ColorLabel.Yellow => "Gelb",
-        ColorLabel.Green => "Grün",
-        ColorLabel.Blue => "Blau",
-        ColorLabel.Purple => "Lila",
-        _ => "Keine",
+        ColorLabel.Red => T("Rot", "Red"),
+        ColorLabel.Yellow => T("Gelb", "Yellow"),
+        ColorLabel.Green => T("Grün", "Green"),
+        ColorLabel.Blue => T("Blau", "Blue"),
+        ColorLabel.Purple => T("Lila", "Purple"),
+        _ => T("Keine", "None"),
     };
 }

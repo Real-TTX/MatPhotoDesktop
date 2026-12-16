@@ -68,7 +68,7 @@ internal sealed class AiClient : IDisposable
         using var response = await SendAsync(() => new HttpRequestMessage(HttpMethod.Post, "chat/completions") { Content = Body(body) }, cancellationToken);
         var document = await ReadAsync(response, cancellationToken);
         return document["choices"]?[0]?["message"]?["content"]?.GetValue<string>()
-            ?? throw new BusinessException("Der KI-Dienst hat keine Antwort geschickt.");
+            ?? throw new BusinessException(T("Der KI-Dienst hat keine Antwort geschickt.", "The AI service sent no answer."));
     }
 
     /// <summary>The vectors of texts, in their order.</summary>
@@ -79,7 +79,7 @@ internal sealed class AiClient : IDisposable
         var document = await ReadAsync(response, cancellationToken);
         if (document["data"] is not JsonArray data || data.Count != texts.Count)
         {
-            throw new BusinessException("Der KI-Dienst hat keine Vektoren geschickt – ist das Textmodell ein Embedding-Modell?");
+            throw new BusinessException(T("Der KI-Dienst hat keine Vektoren geschickt – ist das Textmodell ein Embedding-Modell?", "The AI service sent no vectors – is the text model an embedding model?"));
         }
 
         return [.. data.OrderBy(item => item?["index"]?.GetValue<int>() ?? 0)
@@ -101,11 +101,11 @@ internal sealed class AiClient : IDisposable
         }
         catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new BusinessException($"Der KI-Dienst unter {_endpoint} hat nicht rechtzeitig geantwortet.");
+            throw new BusinessException(F("Der KI-Dienst unter {0} hat nicht rechtzeitig geantwortet.", "The AI service at {0} did not answer in time.", _endpoint));
         }
         catch (HttpRequestException ex)
         {
-            throw new BusinessException($"Der KI-Dienst unter {_endpoint} ist nicht erreichbar – läuft Ollama bzw. LM Studio? ({ex.Message})");
+            throw new BusinessException(F("Der KI-Dienst unter {0} ist nicht erreichbar – läuft Ollama bzw. LM Studio? ({1})", "The AI service at {0} cannot be reached – is Ollama or LM Studio running? ({1})", _endpoint, ex.Message));
         }
 
         if (response.IsSuccessStatusCode)
@@ -118,9 +118,9 @@ internal sealed class AiClient : IDisposable
         response.Dispose();
         throw status switch
         {
-            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new BusinessException("Der KI-Dienst lehnt die Anmeldung ab – stimmt der API-Schlüssel?"),
-            HttpStatusCode.NotFound => new BusinessException($"Der KI-Dienst kennt das nicht{(detail.Length > 0 ? $": {detail}" : " – stimmt die Adresse (…/v1) und ist das Modell geladen?")}"),
-            _ => new BusinessException($"Der KI-Dienst meldet einen Fehler ({(int)status}){(detail.Length > 0 ? $": {detail}" : ".")}"),
+            HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => new BusinessException(T("Der KI-Dienst lehnt die Anmeldung ab – stimmt der API-Schlüssel?", "The AI service refuses the sign-in – is the API key right?")),
+            HttpStatusCode.NotFound => new BusinessException(T("Der KI-Dienst kennt das nicht", "The AI service doesn’t know that") + (detail.Length > 0 ? $": {detail}" : T(" – stimmt die Adresse (…/v1) und ist das Modell geladen?", " – is the address (…/v1) right and is the model loaded?"))),
+            _ => new BusinessException(F("Der KI-Dienst meldet einen Fehler ({0})", "The AI service reports an error ({0})", (int)status) + (detail.Length > 0 ? $": {detail}" : ".")),
         };
     }
 
@@ -128,11 +128,11 @@ internal sealed class AiClient : IDisposable
     {
         try
         {
-            return JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken)) ?? throw new BusinessException("Der KI-Dienst hat eine leere Antwort geschickt.");
+            return JsonNode.Parse(await response.Content.ReadAsStringAsync(cancellationToken)) ?? throw new BusinessException(T("Der KI-Dienst hat eine leere Antwort geschickt.", "The AI service sent an empty answer."));
         }
         catch (JsonException)
         {
-            throw new BusinessException("Der KI-Dienst hat keine lesbare Antwort geschickt – spricht er die OpenAI-API?");
+            throw new BusinessException(T("Der KI-Dienst hat keine lesbare Antwort geschickt – spricht er die OpenAI-API?", "The AI service sent no readable answer – does it speak the OpenAI API?"));
         }
     }
 

@@ -109,6 +109,8 @@ public sealed class ImportTests : IDisposable
             InFolder("2010 Urlaub Berlin/20100128", new DateTime(2010, 1, 28, 10, 0, 0)),
             InFolder("Alte Fotos/2008 Familie Olleck", new DateTime(2019, 3, 1, 10, 0, 0)), // the camera clock was wrong: the name stays as it is
             InFolder("DCIM/100CANON", new DateTime(2026, 5, 1, 9, 0, 0)),
+            InFolder("2026/2026.05", new DateTime(2026, 5, 1, 11, 0, 0)), // the month folders of a phone's backup name no album
+            InFolder("Urlaub Italien/2025-08", new DateTime(2025, 8, 3, 9, 0, 0)), // the album a person made, its photos by month
             Item(new DateTime(2026, 5, 3, 9, 0, 0)) with { FileName = "Screenshot_20260503.png", IsScreenshot = true },
             Item(new DateTime(2026, 5, 20, 9, 0, 0)) with { FileName = "Screenshot_20260520.png", IsScreenshot = true },
             Item(new DateTime(2026, 6, 2, 9, 0, 0)) with { FileName = "Screenshot_20260602.png", IsScreenshot = true },
@@ -118,7 +120,8 @@ public sealed class ImportTests : IDisposable
         Assert.Equal(
             [
                 ((DateOnly?)new DateOnly(2010, 1, 27), "Urlaub Berlin", ImportReason.Folder, 2),
-                (new DateOnly(2026, 5, 1), "", ImportReason.Time, 1),
+                (new DateOnly(2025, 8, 3), "Urlaub Italien", ImportReason.Folder, 1),
+                (new DateOnly(2026, 5, 1), "", ImportReason.Time, 2),
                 (null, "2008 Familie Olleck", ImportReason.Folder, 1),
                 (new DateOnly(2026, 5, 1), ImportService.ScreenshotsTitle, ImportReason.Screenshots, 2),
                 (new DateOnly(2026, 6, 1), ImportService.ScreenshotsTitle, ImportReason.Screenshots, 1),
@@ -164,7 +167,7 @@ public sealed class ImportTests : IDisposable
         var known = Assert.Single(plan.Duplicates, item => item.IsDuplicate);
         Assert.Equal(("Urlaub.jpg", "2024/2024.07.14 Sommer am See/IMG_2041.JPG"), (known.FileName, known.DuplicateOf));
         var twin = Assert.Single(plan.Duplicates, item => item.TwinOf.Length > 0);
-        Assert.False(twin.IsSelected);
+        Assert.DoesNotContain(plan.Groups.SelectMany(group => group.Items), item => item.SourcePath == twin.SourcePath);
         var group = Assert.Single(plan.Groups);
         var harz = Assert.Single(group.Items);
         Assert.Equal(("Bad Harzburg", "2025/2025.05.03 Wanderung im Harz"), (group.Place, group.ExistingAlbumPath)); // the album of that day takes it
@@ -218,7 +221,7 @@ public sealed class ImportTests : IDisposable
             Groups = [.. plan.Groups.Select((group, index) => index switch
             {
                 1 => group with { ExistingAlbumPath = trips },
-                3 => group with { Items = [.. group.Items.Select(item => item with { IsSelected = false })] },
+                3 => group with { Fate = ImportFate.Skip },
                 _ => group,
             })],
         };
@@ -275,7 +278,7 @@ public sealed class ImportTests : IDisposable
 
         var plan = await ImportService.AnalyzeAsync(card);
         var lisbon = plan.Groups.Single(group => group.Title == "Lisbon");
-        var result = await ImportService.RunAsync(plan with { Groups = [.. plan.Groups.Select(group => group == lisbon ? group with { Items = [.. group.Items.Select(item => item with { IsSelected = false })] } : group)] }, move: true);
+        var result = await ImportService.RunAsync(plan with { Groups = [.. plan.Groups.Select(group => group == lisbon ? group with { Fate = ImportFate.Skip } : group)] }, move: true);
 
         Assert.Equal(14, result.Imported);
         Assert.False(File.Exists(Path.Combine(camera, "IMG_2041.JPG")));

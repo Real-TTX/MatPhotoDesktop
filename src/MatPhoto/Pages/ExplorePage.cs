@@ -25,7 +25,7 @@ public sealed class ExplorePage : UserControl
     /// <summary>The sprite of MatDesktop has no camera: the cameras wear the picture.</summary>
     private const string CameraIcon = "image";
 
-    private readonly PageFrame _frame = new("Entdecken", "Alben, die MatPhoto selbst bildet: Orte, Arten, Jahre und Kameras");
+    private readonly PageFrame _frame = new(T("Entdecken", "Explore"), T("Alben, die MatPhoto selbst bildet: Orte, Arten, Jahre und Kameras", "Albums MatPhoto makes by itself: places, kinds, years and cameras"));
     private readonly StackPanel _sections = new() { Spacing = 28, Margin = new Thickness(0, 0, 0, 16) };
     private readonly ContentControl _host = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly ScrollViewer _scroll;
@@ -117,20 +117,20 @@ public sealed class ExplorePage : UserControl
         _sections.Children.Clear();
         if (LibraryService.Current is null)
         {
-            _host.Content = new EmptyState("compass", "Keine Bibliothek geöffnet", "Öffne eine Bibliothek: Hier stehen dann ihre Orte, Arten, Jahre und Kameras.");
+            _host.Content = new EmptyState("compass", T("Keine Bibliothek geöffnet", "No library open"), T("Öffne eine Bibliothek: Hier stehen dann ihre Orte, Arten, Jahre und Kameras.", "Open a library: its places, kinds, years and cameras then show up here."));
             return;
         }
 
         if (model.IsEmpty)
         {
-            _host.Content = new EmptyState("compass", "Noch nichts zu entdecken", "Sobald Fotos gelesen sind, erscheinen hier Orte, Arten und Jahre.");
+            _host.Content = new EmptyState("compass", T("Noch nichts zu entdecken", "Nothing to explore yet"), T("Sobald Fotos gelesen sind, erscheinen hier Orte, Arten und Jahre.", "As soon as photos have been read, places, kinds and years show up here."));
             return;
         }
 
         _host.Content = _scroll;
         if (people.Count > 0)
         {
-            var all = new Button { Content = "Alle Personen", VerticalAlignment = VerticalAlignment.Center }.Themed("MatButton.Link");
+            var all = new Button { Content = T("Alle Personen", "All people"), VerticalAlignment = VerticalAlignment.Center }.Themed("MatButton.Link");
             all.Click += (_, _) => Ui.MainOf(this)?.ShowPeople();
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             foreach (var person in people)
@@ -138,7 +138,7 @@ public sealed class ExplorePage : UserControl
                 row.Children.Add(PersonButton(person));
             }
 
-            _sections.Children.Add(Section("users", "Personen", new ScrollViewer
+            _sections.Children.Add(Section("users", T("Personen", "People"), new ScrollViewer
             {
                 Content = row,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Auto,
@@ -146,15 +146,15 @@ public sealed class ExplorePage : UserControl
             }, all));
         }
 
-        AddCards("pin", "Orte", model.Places);
+        AddCards("pin", T("Orte", "Places"), model.Places);
         if (model.Countries.Count > 1)
         {
-            AddCards("globe", "Länder", model.Countries);
+            AddCards("globe", T("Länder", "Countries"), model.Countries);
         }
 
-        AddCards("sparkles", "Arten", model.Types);
-        AddCards("calendar", "Jahre", model.Years);
-        AddCards(CameraIcon, "Kameras", model.Cameras);
+        AddCards("sparkles", T("Arten", "Kinds"), model.Types);
+        AddCards("calendar", T("Jahre", "Years"), model.Years);
+        AddCards(CameraIcon, T("Kameras", "Cameras"), model.Cameras);
         Covers = LoadCoversAsync(model, _covers.Token);
     }
 
@@ -208,7 +208,7 @@ public sealed class ExplorePage : UserControl
         name.Children.Add(Ui.Docked(new MatIcon { Icon = icon, Size = 16, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center }
             .Use(MatIcon.ForegroundProperty, "Mat.TextMuted"), Dock.Left));
         name.Children.Add(title);
-        var count = card.Count == 1 ? "1 Element" : $"{Formats.Count(card.Count)} Elemente";
+        var count = card.Count == 1 ? T("1 Element", "1 item") : F("{0} Elemente", "{0} items", Formats.Count(card.Count));
         var meta = Ui.Text(card.Subtitle is null ? count : $"{card.Subtitle} · {count}", "MatText.Muted", MatTokens.Type.FsSm);
         meta.TextTrimming = TextTrimming.CharacterEllipsis;
         var button = new Button
@@ -232,10 +232,10 @@ public sealed class ExplorePage : UserControl
     /// <summary>A person of the row on top: the round face, the name, the number of photos.</summary>
     private Button PersonButton(PersonCard person)
     {
-        var name = Ui.Text(person.Name ?? "Wer ist das?", person.Name is null ? "MatText.Muted" : null, weight: FontWeight.SemiBold);
+        var name = Ui.Text(person.Name ?? T("Wer ist das?", "Who is this?"), person.Name is null ? "MatText.Muted" : null, weight: FontWeight.SemiBold);
         name.TextAlignment = TextAlignment.Center;
         name.TextTrimming = TextTrimming.CharacterEllipsis;
-        var count = Ui.Text(person.Photos == 1 ? "1 Foto" : $"{Formats.Count(person.Photos)} Fotos", "MatText.Muted", MatTokens.Type.FsSm);
+        var count = Ui.Text(person.Photos == 1 ? T("1 Foto", "1 photo") : F("{0} Fotos", "{0} photos", Formats.Count(person.Photos)), "MatText.Muted", MatTokens.Type.FsSm);
         count.TextAlignment = TextAlignment.Center;
         var button = new Button
         {
@@ -252,7 +252,7 @@ public sealed class ExplorePage : UserControl
                 Children = { new FacePicture(person.CoverFaceId, 88) { HorizontalAlignment = HorizontalAlignment.Center }, name, count },
             },
         };
-        AutomationProperties.SetName(button, person.Name ?? "Person ohne Namen");
+        AutomationProperties.SetName(button, person.Name ?? T("Person ohne Namen", "Unnamed person"));
         button.Click += (_, _) => Ui.MainOf(this)?.ShowPerson(person.Id);
         return button;
     }

@@ -279,7 +279,7 @@ public static class ImageModels
                 {
                     if (!Convert.ToHexStringLower(await System.Security.Cryptography.SHA256.HashDataAsync(check, cancellationToken)).Equals(sha256, StringComparison.Ordinal))
                     {
-                        throw new Models.BusinessException("Das Bildmodell kam nicht unverändert an (die Prüfsumme stimmt nicht). Versuch es später noch einmal.");
+                        throw new Models.BusinessException(T("Das Bildmodell kam nicht unverändert an (die Prüfsumme stimmt nicht). Versuch es später noch einmal.", "The image model did not arrive intact (the checksum does not match). Try again later."));
                     }
                 }
 
@@ -287,11 +287,11 @@ public static class ImageModels
             }
             catch (HttpRequestException ex)
             {
-                throw new Models.BusinessException($"Das Bildmodell konnte nicht geladen werden: {ex.Message}");
+                throw new Models.BusinessException(F("Das Bildmodell konnte nicht geladen werden: {0}", "The image model could not be downloaded: {0}", ex.Message));
             }
             catch (TaskCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
-                throw new Models.BusinessException("Das Bildmodell konnte nicht geladen werden: keine Antwort.");
+                throw new Models.BusinessException(T("Das Bildmodell konnte nicht geladen werden: keine Antwort.", "The image model could not be downloaded: no answer."));
             }
             finally
             {

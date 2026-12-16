@@ -15,15 +15,17 @@ namespace MatPhoto;
 internal static class TrayBehavior
 {
     /// <summary>The words of the option – the same in Einstellungen, the setup and MatLauncher's install dialog.</summary>
-    public const string Title = "Anwendung ins Tray minimieren";
+    public static string Title => T("Anwendung ins Tray minimieren", "Minimize to tray");
 
     /// <summary>The setting as it is stored.</summary>
     public static bool MinimizeToTray => SettingsService.Get().MinimizeToTray;
 
     /// <summary>What the option does on this system.</summary>
     public static string Description => OperatingSystem.IsMacOS()
-        ? "Beim Schließen läuft MatPhoto in der Menüleiste weiter, ohne Symbol im Dock – aus: Schließen beendet MatPhoto"
-        : "Beim Schließen läuft MatPhoto im Infobereich der Taskleiste weiter – aus: kein Symbol dort, Schließen beendet MatPhoto";
+        ? T("Beim Schließen läuft MatPhoto in der Menüleiste weiter, ohne Symbol im Dock – aus: Schließen beendet MatPhoto",
+            "When closed, MatPhoto keeps running in the menu bar, without an icon in the Dock – off: closing quits MatPhoto")
+        : T("Beim Schließen läuft MatPhoto im Infobereich der Taskleiste weiter – aus: kein Symbol dort, Schließen beendet MatPhoto",
+            "When closed, MatPhoto keeps running in the notification area of the taskbar – off: no icon there, closing quits MatPhoto");
 
     /// <summary>Shows or hides the tray icon as the setting says (at start and after every change in Einstellungen).</summary>
     public static void ApplyTrayIcon()

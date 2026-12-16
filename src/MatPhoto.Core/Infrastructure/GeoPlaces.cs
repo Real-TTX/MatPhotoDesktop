@@ -63,6 +63,24 @@ public static class GeoPlaces
         return best;
     }
 
+    /// <summary>The name of a country as the program shows it: German in a German program (<see cref="CountryName"/>), else English (RegionInfo, else <see cref="CountryName"/>). Never for a name that is written into the library (an album).</summary>
+    public static string CountryDisplayName(string code)
+    {
+        if (CoreLanguage.IsGerman)
+        {
+            return CountryName(code);
+        }
+
+        try
+        {
+            return new RegionInfo(code).EnglishName;
+        }
+        catch (ArgumentException)
+        {
+            return CountryName(code);
+        }
+    }
+
     /// <summary>The name of a country in German (the culture data of the system), else the English one of GeoNames.</summary>
     public static string CountryName(string code) => CountryNames.GetOrAdd(code, key =>
     {

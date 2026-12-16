@@ -25,6 +25,9 @@ public sealed record AppSettings
 
     public ThemeChoice Theme { get; init; } = ThemeChoice.System;
 
+    /// <summary>The language of the program: <c>de</c>, <c>en</c> or null (the system decides). It takes effect at the next start (MatDesktop's MatLanguage).</summary>
+    public string? Language { get; init; }
+
     /// <summary>The library the window shows (null: the first one).</summary>
     public Guid? CurrentLibraryId { get; init; }
 

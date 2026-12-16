@@ -45,7 +45,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         if (Library.Kind == LibraryKind.NetworkShare)
         {
             var address = NetworkShares.Parse(Library.ShareAddress)
-                ?? throw new StorageException(StorageErrorKind.Unreachable, $"„{Library.ShareAddress}“ ist keine Adresse einer Freigabe.");
+                ?? throw new StorageException(StorageErrorKind.Unreachable, F("„{0}“ ist keine Adresse einer Freigabe.", "“{0}” is not the address of a share.", Library.ShareAddress));
             _root = await NetworkShares.ConnectAsync(address, Library.UserName, password, Library.Id, cancellationToken);
         }
         else
@@ -55,7 +55,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 
         if (!Directory.Exists(_root))
         {
-            throw new StorageException(StorageErrorKind.Unreachable, $"Der Ordner „{_root}“ ist nicht erreichbar.");
+            throw new StorageException(StorageErrorKind.Unreachable, F("Der Ordner „{0}“ ist nicht erreichbar.", "The folder “{0}” cannot be reached.", _root));
         }
 
         // a library of a newer MatPhoto (a newer format) is only read: this one does not know what the newer one writes
@@ -129,7 +129,9 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             {
                 if (entry is DirectoryInfo folder)
                 {
-                    if (MediaFormats.IsScanned(folder.Name) && !folder.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                    // the import folder at the top waits to be sorted: no album, its files no photos of the library (an index that has them loses them now)
+                    if (MediaFormats.IsScanned(folder.Name) && !folder.Attributes.HasFlag(FileAttributes.ReparsePoint)
+                        && !(relative.Length == 0 && LibraryLayout.IsImportsPath(folder.Name)))
                     {
                         var path = LibraryLayout.Join(relative, folder.Name);
                         folders.Add(path);
@@ -400,9 +402,15 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         var root = RootOrThrow;
         var records = new List<(PhotoRecord, DevelopSettings, long)>();
         var gone = new List<string>();
+        var waiting = new List<string>();
         foreach (var path in libraryPaths.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            if (ReadPhoto(root, path) is { } record)
+            if (LibraryLayout.IsImportsPath(path))
+            {
+                // a file of the import folder is never a photo of the library
+                waiting.Add(path);
+            }
+            else if (ReadPhoto(root, path) is { } record)
             {
                 if (record.SidecarModified != CatalogStore.SidecarUnread || store.FindByPath(path) is null)
                 {
@@ -416,6 +424,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         }
 
         store.Upsert(records);
+        store.Delete(waiting);
 
         // a file is gone only while the library can be seen: a share away for a moment answers "not there" too (the next full scan tells)
         if (gone.Count > 0 && Directory.Exists(LibraryLayout.DataDirectory(root)))
@@ -475,8 +484,19 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         for (var index = 0; index < entries.Count; index++)
         {
             var entry = entries[index];
+            if (entry.Change != JournalChange.Collection && LibraryLayout.IsImportsPath(entry.Path))
+            {
+                // the import folder is no part of the library: what another computer did in it changes nothing here
+                continue;
+            }
+
             switch (entry.Change)
             {
+                case JournalChange.Moved when entry.From is { } sorted && LibraryLayout.IsImportsPath(sorted):
+                    // sorted out of the import folder into an album: a photo that came in (an index of before still holding it there lets it go)
+                    steps.Add(() => store.Delete([sorted]));
+                    reindex.Add(entry.Path);
+                    break;
                 case JournalChange.Moved when entry.From is { } photoFrom:
                     steps.Add(() => store.Move(photoFrom, entry.Path, LibraryLayout.ParentOf(entry.Path), LibraryLayout.NameOf(entry.Path)));
                     reindex.Add(entry.Path);
@@ -663,7 +683,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             // computer, elsewhere – and must not come back with this album in it
             if (!LibraryLayout.IsYearFolder(parentFolder))
             {
-                throw new BusinessException($"Den Ordner „{LibraryLayout.NameOf(parentFolder)}“ gibt es nicht mehr.", "Parent");
+                throw new BusinessException(F("Den Ordner „{0}“ gibt es nicht mehr.", "The folder “{0}” no longer exists.", LibraryLayout.NameOf(parentFolder)), "Parent");
             }
 
             Directory.CreateDirectory(parentLocal);
@@ -883,7 +903,8 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         if (read is null && File.Exists(LibraryLayout.ManifestFile(root)))
         {
             // there but not readable now (another computer writes it, the share hiccups): never written over with a new one
-            throw new BusinessException("Die Beschreibung der Bibliothek (.thixphoto/library.json) kann gerade nicht gelesen werden. Versuche es gleich noch einmal.");
+            throw new BusinessException(T("Die Beschreibung der Bibliothek (.thixphoto/library.json) kann gerade nicht gelesen werden. Versuche es gleich noch einmal.",
+                "The description of the library (.thixphoto/library.json) cannot be read right now. Try again in a moment."));
         }
 
         var manifest = read ?? new LibraryManifest
@@ -895,7 +916,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         };
         if (manifest.FormatVersion > LibraryLayout.FormatVersion)
         {
-            throw new BusinessException($"Die Bibliothek „{library.Name}“ kann nur gelesen werden.");
+            throw new BusinessException(F("Die Bibliothek „{0}“ kann nur gelesen werden.", "The library “{0}” is read only.", library.Name));
         }
 
         LibraryFiles.WriteManifest(root, manifest with { RejectedTrashDays = days });
@@ -972,6 +993,12 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             MoveWithSidecars(source, target, MediaFormats.Of(source)?.IsRaw == true);
             var path = LibraryLayout.ToLibrary(root, target);
+            if (LibraryLayout.IsImportsPath(path))
+            {
+                // a file an import discarded goes back into the import folder, where it waits again
+                continue;
+            }
+
             restored.Add(path);
             store.AddFolder(LibraryLayout.ParentOf(path));
         }
@@ -1000,9 +1027,19 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     {
         EnsureWritable();
         var root = RootOrThrow;
+        if (LibraryLayout.IsImportsPath(albumPath))
+        {
+            throw new BusinessException(T("In den Importordner kann nichts importiert werden.", "Nothing can be imported into the import folder."), "Album");
+        }
+
         var folder = LibraryLayout.ToLocal(root, albumPath);
         Directory.CreateDirectory(folder);
         var target = UniquePath(Path.Combine(folder, Path.GetFileName(sourcePath)));
+        if (LibraryLayout.IsSameOrInsideLocal(sourcePath, root))
+        {
+            return SortIntoAlbum(store, root, sourcePath, target, albumPath);
+        }
+
         var temporary = target + ".importing";
         File.Copy(sourcePath, temporary, overwrite: true);
         File.SetLastWriteTimeUtc(temporary, File.GetLastWriteTimeUtc(sourcePath));
@@ -1030,6 +1067,148 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         Journal([Entry(JournalChange.Added, path)]);
         return new ImportedFile(path);
     }, cancellationToken);
+
+    /// <summary>
+    /// A file of the import folder sorted into an album: moved on the share (one move – never a copy and a delete) with its sidecar (Adobe's of its name becomes
+    /// its own; one another photo of that name shares is copied and stays for it), and a journal line <c>Moved</c>, so the other computers take it in. Once the
+    /// photo moved it is imported, whatever follows: a sidecar that cannot follow stays where it was (logged), the line is written, and an index that cannot
+    /// take it now (the library closed meanwhile, a share away) catches up at the next scan. The index loses the row of the import folder an index of before
+    /// may still hold.
+    /// </summary>
+    private ImportedFile SortIntoAlbum(CatalogStore store, string root, string sourcePath, string target, string albumPath)
+    {
+        var from = LibraryLayout.ToLibrary(root, sourcePath);
+        var sidecar = SourceSidecars(sourcePath).FirstOrDefault();
+        var shared = sidecar is not null && !sidecar.Equals(LibraryLayout.SidecarOf(sourcePath), StringComparison.OrdinalIgnoreCase) && HasNamesake(sourcePath);
+        File.Move(sourcePath, target);
+        var path = LibraryLayout.ToLibrary(root, target);
+        if (sidecar is not null && !File.Exists(LibraryLayout.SidecarOf(target)))
+        {
+            try
+            {
+                if (shared)
+                {
+                    File.Copy(sidecar, LibraryLayout.SidecarOf(target));
+                    File.SetLastWriteTimeUtc(LibraryLayout.SidecarOf(target), File.GetLastWriteTimeUtc(sidecar));
+                }
+                else
+                {
+                    File.Move(sidecar, LibraryLayout.SidecarOf(target));
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Warning($"Import: the sidecar of {path} stays in the import folder ({ex.Message})");
+            }
+        }
+
+        // never throws (a journal that cannot be written is logged): the other computers take the photo with its sidecar, else at their next scan
+        Journal([Entry(JournalChange.Moved, path, from)]);
+        try
+        {
+            store.Delete([from]);
+            Reindex(store, [path]);
+            store.AddFolder(albumPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or LibraryClosedException)
+        {
+            Log.Info($"Import: {path} comes into the index with the next scan ({ex.GetType().Name})");
+        }
+
+        return new ImportedFile(path);
+    }
+
+    /// <summary>
+    /// A file an import discards goes into the library's trash under <paramref name="trashPath"/> (a path of the import folder: brought back, it waits there again),
+    /// with its sidecar – also from a card (a move to another drive copies and then deletes, into the trash). No journal line: the import folder is no part of
+    /// the library.
+    /// </summary>
+    public Task<bool> TrashImportFileAsync(string sourcePath, string trashPath, CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        EnsureWritable();
+        var root = RootOrThrow;
+        var target = UniquePath(Path.Combine(NewTrashFolder(root), trashPath.Replace('/', Path.DirectorySeparatorChar)));
+        Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+        var sidecar = SourceSidecars(sourcePath).FirstOrDefault();
+        var shared = sidecar is not null && !sidecar.Equals(LibraryLayout.SidecarOf(sourcePath), StringComparison.OrdinalIgnoreCase) && HasNamesake(sourcePath);
+        File.Move(sourcePath, target);
+        if (sidecar is not null)
+        {
+            if (shared)
+            {
+                File.Copy(sidecar, LibraryLayout.SidecarOf(target), overwrite: true);
+            }
+            else
+            {
+                File.Move(sidecar, LibraryLayout.SidecarOf(target), overwrite: true);
+            }
+        }
+
+        return true;
+    }, cancellationToken);
+
+    /// <summary>
+    /// The folders below the import folder (<c>Imports/Backup Anna iPhone</c>, found without case) with the photos and videos in them and their size – the
+    /// folders a scan leaves out are left out here too; an empty one is not listed.
+    /// </summary>
+    public Task<IReadOnlyList<WaitingImport>> ListWaitingAsync(CancellationToken cancellationToken) => Task.Run(() =>
+    {
+        var root = RootOrThrow;
+        var rows = new List<WaitingImport>();
+        var imports = new DirectoryInfo(root).EnumerateDirectories().FirstOrDefault(folder => LibraryLayout.IsImportsPath(folder.Name));
+        if (imports is null)
+        {
+            return (IReadOnlyList<WaitingImport>)rows;
+        }
+
+        foreach (var folder in imports.EnumerateDirectories().Where(folder => MediaFormats.IsScanned(folder.Name)))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var (count, bytes) = CountMedia(folder, cancellationToken);
+            if (count > 0)
+            {
+                var path = LibraryLayout.Join(LibraryLayout.ImportsFolder, folder.Name);
+                rows.Add(new WaitingImport { Key = path, Name = folder.Name, Count = count, Bytes = bytes, LocalPath = folder.FullName, Path = path });
+            }
+        }
+
+        return rows.OrderBy(row => row.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }, cancellationToken);
+
+    /// <summary>The photos and videos in a folder and the folders in it a scan enters, and their bytes.</summary>
+    private static (int Count, long Bytes) CountMedia(DirectoryInfo folder, CancellationToken cancellationToken)
+    {
+        var (count, bytes) = (0, 0L);
+        var pending = new Stack<DirectoryInfo>([folder]);
+        while (pending.Count > 0)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            FileSystemInfo[] entries;
+            try
+            {
+                entries = pending.Pop().GetFileSystemInfos();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                continue;
+            }
+
+            foreach (var entry in entries)
+            {
+                if (entry is DirectoryInfo child && MediaFormats.IsScanned(child.Name) && !child.Attributes.HasFlag(FileAttributes.ReparsePoint))
+                {
+                    pending.Push(child);
+                }
+                else if (entry is FileInfo file && MediaFormats.IsMedia(file.Name))
+                {
+                    count++;
+                    bytes += file.Length;
+                }
+            }
+        }
+
+        return (count, bytes);
+    }
 
     /// <summary>The sidecars of a file outside a library: MatPhoto's <c>IMG.JPG.xmp</c>, else Adobe's <c>IMG.xmp</c> (the first one there is taken).</summary>
     internal static IReadOnlyList<string> SourceSidecars(string sourcePath) =>
@@ -1085,7 +1264,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     {
         if (!CanWrite)
         {
-            throw new BusinessException($"Die Bibliothek „{Library.Name}“ kann nur gelesen werden.");
+            throw new BusinessException(F("Die Bibliothek „{0}“ kann nur gelesen werden.", "The library “{0}” is read only.", Library.Name));
         }
     }
 
@@ -1112,8 +1291,10 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     {
         var content = XmpSidecar.Read(localPhotoPath, out var status);
         return status == SidecarStatus.Unreadable
-            ? throw new IOException($"Die XMP-Datei von „{fileName}“ kann gerade nicht gelesen werden – ein anderes Programm hat sie geöffnet, der Zugriff fehlt "
-                + "oder die Freigabe ist nicht erreichbar. Bitte später noch einmal versuchen.")
+            ? throw new IOException(F("Die XMP-Datei von „{0}“ kann gerade nicht gelesen werden – ein anderes Programm hat sie geöffnet, der Zugriff fehlt "
+                + "oder die Freigabe ist nicht erreichbar. Bitte später noch einmal versuchen.",
+                "The XMP file of “{0}” cannot be read right now – another program has it open, access is missing "
+                + "or the share cannot be reached. Please try again later.", fileName))
             : content;
     }
 

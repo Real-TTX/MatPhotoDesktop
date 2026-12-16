@@ -31,7 +31,7 @@ public static class VideoService
     public static bool IsAvailable => AvailableForTests ?? VideoSupport.IsAvailable;
 
     /// <summary>Why not (for the page: "Die Videowiedergabe ist auf diesem Computer nicht verfügbar (&lt;Grund&gt;).").</summary>
-    public static string UnavailableReason => AvailableForTests is false ? "die Video-Bibliotheken fehlen" : VideoSupport.Error ?? "";
+    public static string UnavailableReason => AvailableForTests is false ? T("die Video-Bibliotheken fehlen", "the video libraries are missing") : VideoSupport.Error ?? "";
 
     /// <summary>
     /// The player of a video of the open library: it reads the file where the library has it (a folder library: the file itself; MatPhoto: its original,
@@ -184,10 +184,10 @@ public static class VideoService
         session.EnsureWritable();
         var written = await session.ChangeOneByOneAsync(async () =>
         {
-            var photo = session.Store.Find(id) ?? throw new BusinessException("Dieses Video gibt es nicht mehr.");
+            var photo = session.Store.Find(id) ?? throw new BusinessException(T("Dieses Video gibt es nicht mehr.", "This video no longer exists."));
             if (photo.Kind != MediaKind.Video)
             {
-                throw new BusinessException("Nur Videos werden so bearbeitet.", "video");
+                throw new BusinessException(T("Nur Videos werden so bearbeitet.", "Only videos are edited this way."), "video");
             }
 
             var result = await session.Source.WriteVideoEditAsync(session.Store, photo, change, cancellationToken);
@@ -207,12 +207,12 @@ public static class VideoService
 
     /// <summary>Why videos of the open library cannot be edited here although it can be changed (an older MatPhoto); null: they can.</summary>
     public static string? EditBlockedReason() =>
-        LibraryService.Session is { Source.CanEditVideos: false } ? "Zum Bearbeiten von Videos braucht MatPhoto ein Update." : null;
+        LibraryService.Session is { Source.CanEditVideos: false } ? T("Zum Bearbeiten von Videos braucht MatPhoto ein Update.", "MatPhoto needs an update to edit videos.") : null;
 
     /// <summary>Where the edits of a video are kept, in words (the foot of the panel "Bearbeiten").</summary>
     public static string EditFooter(PhotoRecord video) => LibraryService.Session?.Source.MakesVideoPosters == false
-        ? "Das Original bleibt unverändert. MatPhoto speichert die Änderungen."
-        : $"Das Original bleibt unverändert. Die Änderungen stehen in {video.FileName}.xmp.";
+        ? T("Das Original bleibt unverändert. MatPhoto speichert die Änderungen.", "The original stays unchanged. MatPhoto saves the changes.")
+        : F("Das Original bleibt unverändert. Die Änderungen stehen in {0}.xmp.", "The original stays unchanged. The changes are kept in {0}.xmp.", video.FileName);
 
     /// <summary>
     /// A video into an export folder as <paramref name="name"/> + its extension: the original as it is, its edit kept losslessly (nothing edited: the original),
@@ -225,7 +225,7 @@ public static class VideoService
         {
             if (await session.Source.RenderVideoAsync(video, null, cancellationToken) is not { } rendered)
             {
-                throw new BusinessException("Als MP4 umwandeln kann nur MatPhoto – hier wird das Original exportiert.");
+                throw new BusinessException(T("Als MP4 umwandeln kann nur MatPhoto – hier wird das Original exportiert.", "Only MatPhoto can convert to MP4 – here the original is exported."));
             }
 
             var mp4 = Sources.FolderSource.UniquePath(Path.Combine(folder, name + ".mp4"));
@@ -281,7 +281,7 @@ public static class VideoService
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
-        var video = session.Store.Find(id) is { Kind: MediaKind.Video } found ? found : throw new BusinessException("Dieses Video gibt es nicht mehr.");
+        var video = session.Store.Find(id) is { Kind: MediaKind.Video } found ? found : throw new BusinessException(T("Dieses Video gibt es nicht mehr.", "This video no longer exists."));
         var original = await session.Source.GetOriginalAsync(video, cancellationToken);
         var folder = Path.Combine(Path.GetTempPath(), "matphoto-copy", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
@@ -309,7 +309,7 @@ public static class VideoService
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
         VideoSupport.EnsureAvailable();
-        var video = session.Store.Find(id) is { Kind: MediaKind.Video } found ? found : throw new BusinessException("Dieses Video gibt es nicht mehr.");
+        var video = session.Store.Find(id) is { Kind: MediaKind.Video } found ? found : throw new BusinessException(T("Dieses Video gibt es nicht mehr.", "This video no longer exists."));
         var original = await session.Source.GetOriginalAsync(video, cancellationToken);
         var jpeg = await VideoWork.RunAsync(() => VideoInput.FromFile(original), input =>
         {
@@ -346,7 +346,7 @@ public static class VideoService
         LibraryService.BindTo(session);
         var path = (await session.Source.ImportFileAsync(session.Store, file, video.AlbumPath, move: true, keepDuplicate: true, cancellationToken)).Path;
         LibraryService.RaiseChanged();
-        var made = session.Store.FindByPath(path) ?? throw new BusinessException("Die Datei ist gespeichert, aber noch nicht im Verzeichnis – lies die Bibliothek neu ein.");
+        var made = session.Store.FindByPath(path) ?? throw new BusinessException(T("Die Datei ist gespeichert, aber noch nicht im Verzeichnis – lies die Bibliothek neu ein.", "The file is saved but not in the index yet – rescan the library."));
         await CatalogService.ChangeMarksAsync([made.Id], _ => video.Marks with { Flag = PhotoFlag.None, Faces = [] }, cancellationToken);
         return session.Store.Find(made.Id) ?? made;
     }
@@ -368,12 +368,12 @@ public static class VideoService
     {
         if (edit.TrimStartMs < 0 || edit.TrimEndMs < 0 || edit.PosterTimeMs < 0)
         {
-            throw new BusinessException("Eine Zeit kann nicht vor dem Anfang des Videos liegen.", "video");
+            throw new BusinessException(T("Eine Zeit kann nicht vor dem Anfang des Videos liegen.", "A time can’t be before the start of the video."), "video");
         }
 
         if (edit.TrimEndMs is { } end && end < edit.TrimStartMs + VideoEdit.MinRangeMs)
         {
-            throw new BusinessException("Der Ausschnitt muss mindestens 0,1 s lang sein.", "trimEndMs");
+            throw new BusinessException(T("Der Ausschnitt muss mindestens 0,1 s lang sein.", "The range must be at least 0.1 s long."), "trimEndMs");
         }
     }
 

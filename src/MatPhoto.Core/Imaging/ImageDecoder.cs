@@ -35,7 +35,7 @@ public static class ImageDecoder
         var format = MediaFormats.Of(path);
         if (format is null || format.Kind == MediaKind.Video)
         {
-            throw new ImageDecodeException($"{Path.GetFileName(path)} ist kein Foto.");
+            throw new ImageDecodeException(F("{0} ist kein Foto.", "{0} is not a photo.", Path.GetFileName(path)));
         }
 
         try
@@ -47,7 +47,7 @@ public static class ImageDecoder
 
             if (!MagickSupport.IsAvailable)
             {
-                throw new ImageDecodeException($"{Path.GetFileName(path)}: dieses Format liest MatPhoto nur mit ImageMagick, und das gibt es für diesen Computer nicht (Mac mit Intel-Prozessor).");
+                throw new ImageDecodeException(F("{0}: dieses Format liest MatPhoto nur mit ImageMagick, und das gibt es für diesen Computer nicht (Mac mit Intel-Prozessor).", "{0}: MatPhoto reads this format only with ImageMagick, which is not available for this computer (Mac with an Intel processor).", Path.GetFileName(path)));
             }
 
             MagickGate.Wait();
@@ -62,7 +62,7 @@ public static class ImageDecoder
         }
         catch (Exception ex) when (ex is MagickException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException)
         {
-            throw new ImageDecodeException($"{Path.GetFileName(path)} kann nicht gelesen werden: {ex.Message}", ex);
+            throw new ImageDecodeException(F("{0} kann nicht gelesen werden: {1}", "{0} cannot be read: {1}", Path.GetFileName(path), ex.Message), ex);
         }
     }
 

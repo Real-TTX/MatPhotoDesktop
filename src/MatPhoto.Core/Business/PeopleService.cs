@@ -82,7 +82,7 @@ public static class PeopleService
         var clean = Clean(name);
         if (!session.Store.PersonExists(personId))
         {
-            throw new BusinessException("Diese Person gibt es nicht mehr.");
+            throw new BusinessException(T("Diese Person gibt es nicht mehr.", "This person no longer exists."));
         }
 
         if (clean is not null && session.Store.PersonOfName(clean) is { } other && other != personId)
@@ -103,12 +103,12 @@ public static class PeopleService
         var session = RequireWritable();
         if (personId == intoId)
         {
-            throw new BusinessException("Wähle eine andere Person.", "MergeInto");
+            throw new BusinessException(T("Wähle eine andere Person.", "Choose another person."), "MergeInto");
         }
 
         if (!session.Store.PersonExists(personId) || !session.Store.PersonExists(intoId))
         {
-            throw new BusinessException("Diese Person gibt es nicht mehr.");
+            throw new BusinessException(T("Diese Person gibt es nicht mehr.", "This person no longer exists."));
         }
 
         var photos = PhotosOf(session, personId).Concat(PhotosOf(session, intoId)).Distinct().ToList();
@@ -125,7 +125,7 @@ public static class PeopleService
     public static async Task<long> AssignAsync(IReadOnlyCollection<long> faceIds, string? name, CancellationToken cancellationToken = default)
     {
         var session = RequireWritable();
-        var clean = Clean(name) ?? throw new BusinessException("Gib einen Namen ein.", "Name");
+        var clean = Clean(name) ?? throw new BusinessException(T("Gib einen Namen ein.", "Enter a name."), "Name");
         var person = session.Store.EnsurePerson(clean);
         return await AssignAsync(session, faceIds, person, cancellationToken);
     }
@@ -136,7 +136,7 @@ public static class PeopleService
         var session = RequireWritable();
         if (!session.Store.PersonExists(personId))
         {
-            throw new BusinessException("Diese Person gibt es nicht mehr.");
+            throw new BusinessException(T("Diese Person gibt es nicht mehr.", "This person no longer exists."));
         }
 
         return await AssignAsync(session, faceIds, personId, cancellationToken);
@@ -147,7 +147,7 @@ public static class PeopleService
         var faces = session.Store.FacesById(faceIds);
         if (faces.Count == 0)
         {
-            throw new BusinessException("Wähle mindestens ein Gesicht.");
+            throw new BusinessException(T("Wähle mindestens ein Gesicht.", "Choose at least one face."));
         }
 
         session.Store.AssignFaces(faces.Select(face => face.Id).ToList(), personId, rejectFormer: true);
@@ -188,7 +188,7 @@ public static class PeopleService
         var session = LibraryService.RequireSession();
         if (!session.Store.FacesOfPerson(personId).Any(face => face.Id == faceId))
         {
-            throw new BusinessException("Dieses Gesicht gehört nicht zu der Person.");
+            throw new BusinessException(T("Dieses Gesicht gehört nicht zu der Person.", "This face doesn’t belong to the person."));
         }
 
         session.Store.SetCover(personId, faceId);
@@ -315,7 +315,7 @@ public static class PeopleService
         session.EnsureWritable();
         if (session.Source.Root is null)
         {
-            throw new BusinessException("Die Personen einer MatPhoto-Bibliothek benennst du in MatPhoto.");
+            throw new BusinessException(T("Die Personen einer MatPhoto-Bibliothek benennst du in MatPhoto.", "You name the people of a MatPhoto library in MatPhoto."));
         }
 
         return session;

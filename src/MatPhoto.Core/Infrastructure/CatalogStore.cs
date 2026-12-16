@@ -1124,6 +1124,25 @@ internal sealed partial class CatalogStore : IDisposable
         }
     }
 
+    /// <summary>
+    /// Whether the index still holds folders or photos of the import folder (<see cref="Files.LibraryLayout.ImportsFolder"/>, any case) – an index of a MatPhoto that
+    /// read it as albums. The next scan lets them go.
+    /// </summary>
+    public bool HoldsImportsFolder()
+    {
+        lock (_gate)
+        {
+            using var command = Connection.CreateCommand();
+            command.CommandText = """
+                SELECT EXISTS (SELECT 1 FROM Folder WHERE Path LIKE $path ESCAPE '\' OR Path LIKE $prefix ESCAPE '\')
+                    OR EXISTS (SELECT 1 FROM Photo WHERE AlbumPath LIKE $path ESCAPE '\' OR AlbumPath LIKE $prefix ESCAPE '\')
+                """;
+            command.Parameters.AddWithValue("$path", EscapeLike(Files.LibraryLayout.ImportsFolder));
+            command.Parameters.AddWithValue("$prefix", EscapeLike(Files.LibraryLayout.ImportsFolder) + "/%");
+            return Convert.ToInt64(command.ExecuteScalar(), System.Globalization.CultureInfo.InvariantCulture) != 0;
+        }
+    }
+
     // ---- State -----------------------------------------------------------------------------------------------------
 
     public string? GetState(string key)

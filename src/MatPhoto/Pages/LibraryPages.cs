@@ -18,28 +18,29 @@ namespace MatPhoto.Pages;
 /// </summary>
 public sealed class LibrariesPage : UserControl
 {
-    private readonly PageFrame _frame = new("Bibliotheken", "Wo deine Fotos liegen. Jeder Computer mit derselben Verbindung sieht dieselbe Bibliothek – mit Alben, Bewertungen und Entwicklungen.");
+    private readonly PageFrame _frame = new(T("Bibliotheken", "Libraries"), T("Wo deine Fotos liegen. Jeder Computer mit derselben Verbindung sieht dieselbe Bibliothek – mit Alben, Bewertungen und Entwicklungen.",
+        "Where your photos are. Every computer with the same connection sees the same library – with albums, ratings and developments."));
     private readonly EntryList<LibrarySummary> _list;
-    private readonly Button _open = Ui.Button("folder-open", "Öffnen", "MatButton.Primary");
-    private readonly Button _openInMatPhoto = Ui.Button("external", "In MatPhoto öffnen");
-    private readonly Button _add = Ui.Button("plus", "Neue Bibliothek");
-    private readonly Button _edit = Ui.Button("edit", "Bearbeiten");
-    private readonly Button _scan = Ui.Button("refresh", "Neu einlesen");
-    private readonly Button _delete = Ui.Button("trash", "Entfernen", "MatButton.Danger");
+    private readonly Button _open = Ui.Button("folder-open", T("Öffnen", "Open"), "MatButton.Primary");
+    private readonly Button _openInMatPhoto = Ui.Button("external", T("In MatPhoto öffnen", "Open in MatPhoto"));
+    private readonly Button _add = Ui.Button("plus", T("Neue Bibliothek", "New library"));
+    private readonly Button _edit = Ui.Button("edit", T("Bearbeiten", "Edit"));
+    private readonly Button _scan = Ui.Button("refresh", T("Neu einlesen", "Rescan"));
+    private readonly Button _delete = Ui.Button("trash", T("Entfernen", "Remove"), "MatButton.Danger");
 
     public LibrariesPage()
     {
-        _list = new EntryList<LibrarySummary>("Bibliotheken suchen", "Bibliotheken", LibraryService.Summaries,
+        _list = new EntryList<LibrarySummary>(T("Bibliotheken suchen", "Search libraries"), T("Bibliotheken", "Libraries"), LibraryService.Summaries,
             (summary, search) => EntryList<LibrarySummary>.Has(summary.Library.Name, search) || EntryList<LibrarySummary>.Has(summary.Library.Address, search), summary => summary.Library.Id);
-        var kind = _list.Toolbar.AddChoice("Art", ["Alle Arten", "Ordner", "Netzwerkfreigabe", "MatPhoto"], 180);
+        var kind = _list.Toolbar.AddChoice(T("Art", "Kind"), [T("Alle Arten", "All kinds"), T("Ordner", "Folder"), T("Netzwerkfreigabe", "Network share"), "MatPhoto"], 180);
         _list.Arrange = entries => (kind.SelectedIndex > 0 ? entries.Where(summary => (int)summary.Library.Kind == kind.SelectedIndex - 1) : entries)
             .OrderByDescending(summary => summary.IsCurrent).ThenBy(summary => summary.Library.Name, StringComparer.CurrentCultureIgnoreCase);
         _list.Table
-            .AddColumn("Bibliothek", "2*", Cell)
-            .AddColumn("Ort", "3*", summary => DataTable<LibrarySummary>.TextCell(summary.Library.Address, "Mat.TextMuted"))
-            .AddColumn("Fotos", "100", summary => DataTable<LibrarySummary>.TextCell(summary.PhotoCount >= 0 ? Formats.Count(summary.PhotoCount) : "–"), alignRight: true)
-            .AddColumn("Zustand", "200", summary => State(summary));
-        _list.Table.EmptyText = "Noch keine Bibliothek – lege eine an.";
+            .AddColumn(T("Bibliothek", "Library"), "2*", Cell)
+            .AddColumn(T("Ort", "Location"), "3*", summary => DataTable<LibrarySummary>.TextCell(summary.Library.Address, "Mat.TextMuted"))
+            .AddColumn(T("Fotos", "Photos"), "100", summary => DataTable<LibrarySummary>.TextCell(summary.PhotoCount >= 0 ? Formats.Count(summary.PhotoCount) : "–"), alignRight: true)
+            .AddColumn(T("Zustand", "State"), "200", summary => State(summary));
+        _list.Table.EmptyText = T("Noch keine Bibliothek – lege eine an.", "No library yet – create one.");
         _list.Table.ItemActivated += async (_, summary) => await OpenAsync(summary.Library);
         _list.Table.SelectionChanged += (_, _) => UpdateActions();
         _open.Click += async (_, _) =>
@@ -49,7 +50,7 @@ public sealed class LibrariesPage : UserControl
                 await OpenAsync(summary.Library);
             }
         };
-        ToolTip.SetTip(_openInMatPhoto, "Die Bibliothek im Browser in MatPhoto zeigen");
+        ToolTip.SetTip(_openInMatPhoto, T("Die Bibliothek im Browser in MatPhoto zeigen", "Show the library in MatPhoto in the browser"));
         _openInMatPhoto.Click += (_, _) =>
         {
             if (_list.Table.SelectedItem is { } summary && LibraryService.WebUrl(summary.Library) is { } url)
@@ -70,7 +71,9 @@ public sealed class LibrariesPage : UserControl
             try
             {
                 var result = await LibraryService.ScanAsync();
-                ShowMessage(result.HasChanges ? $"Eingelesen: {result.Added} neu, {result.Changed} geändert, {result.Removed} entfernt." : "Eingelesen – nichts hat sich geändert.", InfoSeverity.Success);
+                ShowMessage(result.HasChanges
+                    ? F("Eingelesen: {0} neu, {1} geändert, {2} entfernt.", "Scanned: {0} new, {1} changed, {2} removed.", result.Added, result.Changed, result.Removed)
+                    : T("Eingelesen – nichts hat sich geändert.", "Scanned – nothing has changed."), InfoSeverity.Success);
             }
             catch (BusinessException exception)
             {
@@ -86,7 +89,7 @@ public sealed class LibrariesPage : UserControl
                 try
                 {
                     LibraryService.Delete(summary.Library.Id);
-                    ShowMessage($"„{summary.Library.Name}“ ist entfernt – die Fotos sind unberührt.", InfoSeverity.Success);
+                    ShowMessage(F("„{0}“ ist entfernt – die Fotos sind unberührt.", "“{0}” has been removed – the photos are untouched.", summary.Library.Name), InfoSeverity.Success);
                 }
                 catch (BusinessException exception)
                 {
@@ -171,7 +174,7 @@ public sealed class LibrariesPage : UserControl
         var tile = Ui.IconTile(LibraryForm.IconOf(summary.Library.Kind), 34, 17);
         tile.Margin = new Thickness(0, 0, 12, 0);
         var name = new TextBlock { Text = summary.Library.Name, FontWeight = FontWeight.Medium, TextTrimming = TextTrimming.CharacterEllipsis };
-        var line = new TextBlock { Text = LibraryForm.KindName(summary.Library.Kind) + (summary.IsCurrent ? " · geöffnet" : ""), FontSize = MatTokens.Type.FsXs }.Themed("MatText.Muted");
+        var line = new TextBlock { Text = LibraryForm.KindName(summary.Library.Kind) + (summary.IsCurrent ? T(" · geöffnet", " · open") : ""), FontSize = MatTokens.Type.FsXs }.Themed("MatText.Muted");
         return new DockPanel { Children = { Ui.Docked(tile, Dock.Left), new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { name, line } } } };
     }
 
@@ -179,16 +182,16 @@ public sealed class LibrariesPage : UserControl
     {
         if (!summary.IsCurrent)
         {
-            return DataTable<LibrarySummary>.TextCell("Nicht geöffnet", "Mat.TextMuted");
+            return DataTable<LibrarySummary>.TextCell(T("Nicht geöffnet", "Not open"), "Mat.TextMuted");
         }
 
         var status = LibraryService.Status;
         return status.State switch
         {
-            LibraryState.Ready => new StatePill("Bereit", "check-circle", Tone.Success),
-            LibraryState.Offline => new StatePill("Nicht erreichbar", "alert", Tone.Warning),
-            LibraryState.Scanning => new StatePill("Liest ein …", "refresh", Tone.Accent),
-            _ => new StatePill("Öffnet …", "refresh", Tone.Accent),
+            LibraryState.Ready => new StatePill(T("Bereit", "Ready"), "check-circle", Tone.Success),
+            LibraryState.Offline => new StatePill(T("Nicht erreichbar", "Not reachable"), "alert", Tone.Warning),
+            LibraryState.Scanning => new StatePill(T("Liest ein …", "Scanning …"), "refresh", Tone.Accent),
+            _ => new StatePill(T("Öffnet …", "Opening …"), "refresh", Tone.Accent),
         };
     }
 }
@@ -199,30 +202,30 @@ public sealed class LibrariesPage : UserControl
 /// </summary>
 public sealed class LibraryForm : UserControl
 {
-    private readonly PageFrame _frame = new("Neue Bibliothek");
+    private readonly PageFrame _frame = new(T("Neue Bibliothek", "New library"));
     private readonly FormFields _fields = new();
     private readonly TabControl _tabs = new();
-    private readonly TabItem _generalTab = new() { Header = "Allgemein" };
-    private readonly TabItem _connectionTab = new() { Header = "Verbindung" };
-    private readonly TabItem _albumsTab = new() { Header = "Alben" };
+    private readonly TabItem _generalTab = new() { Header = T("Allgemein", "General") };
+    private readonly TabItem _connectionTab = new() { Header = T("Verbindung", "Connection") };
+    private readonly TabItem _albumsTab = new() { Header = T("Alben", "Albums") };
     private readonly TabItem _importTab = new() { Header = "Import" };
     private readonly InboxRulesEditor _inboxRules = new();
     private readonly TextBox _name = new();
-    private readonly ChoiceCards _kind = new("Art", [
-        new CardChoice("folder", "hard-drive", "Ordner", "Ein Ordner auf diesem Computer oder einem Laufwerk."),
-        new CardChoice("share", "network", "Netzwerkfreigabe", "Eine Freigabe auf der NAS (SMB) – mehrere Computer öffnen sie zugleich."),
-        new CardChoice("matphoto", "server", "MatPhoto", "Eine Bibliothek deines MatPhoto-Servers."),
+    private readonly ChoiceCards _kind = new(T("Art", "Kind"), [
+        new CardChoice("folder", "hard-drive", T("Ordner", "Folder"), T("Ein Ordner auf diesem Computer oder einem Laufwerk.", "A folder on this computer or a drive.")),
+        new CardChoice("share", "network", T("Netzwerkfreigabe", "Network share"), T("Eine Freigabe auf der NAS (SMB) – mehrere Computer öffnen sie zugleich.", "A share on the NAS (SMB) – several computers open it at the same time.")),
+        new CardChoice("matphoto", "server", "MatPhoto", T("Eine Bibliothek deines MatPhoto-Servers.", "A library of your MatPhoto server.")),
     ]);
     private readonly StackPanel _folderPart = new();
     private readonly StackPanel _sharePart = new();
     private readonly StackPanel _matPhotoPart = new();
     private readonly TextBox _folder = new();
-    private readonly TextBox _share = new() { Watermark = @"\\nas\fotos  oder  smb://nas/fotos" };
+    private readonly TextBox _share = new() { Watermark = T(@"\\nas\fotos  oder  smb://nas/fotos", @"\\nas\photos  or  smb://nas/photos") };
     private readonly TextBox _userName = new();
     private readonly TextBox _password = new() { PasswordChar = '●' };
     private readonly TextBox _serverUrl = new() { Watermark = "https://photo.example.com" };
-    private readonly Button _signIn = Ui.Button("globe", "Im Browser anmelden", "MatButton.Primary");
-    private readonly Button _openInMatPhoto = Ui.Button("external", "In MatPhoto öffnen");
+    private readonly Button _signIn = Ui.Button("globe", T("Im Browser anmelden", "Sign in in the browser"), "MatButton.Primary");
+    private readonly Button _openInMatPhoto = Ui.Button("external", T("In MatPhoto öffnen", "Open in MatPhoto"));
     private readonly Border _codeCard = new() { IsVisible = false };
     private readonly TextBlock _code = new() { FontSize = MatTokens.Type.Fs2xl, FontWeight = FontWeight.SemiBold, LetterSpacing = 3 };
     private readonly TextBlock _account = new();
@@ -235,9 +238,9 @@ public sealed class LibraryForm : UserControl
 
     /// <summary>The setting as the library has it (null: not known here – the field is hidden).</summary>
     private RejectedTrash? _rejectedTrashLoaded;
-    private readonly Button _save = Ui.Button("save", "Speichern", "MatButton.Primary");
-    private readonly Button _back = Ui.Button("back", "Zurück");
-    private readonly Button _delete = Ui.Button("trash", "Entfernen", "MatButton.Danger");
+    private readonly Button _save = Ui.Button("save", T("Speichern", "Save"), "MatButton.Primary");
+    private readonly Button _back = Ui.Button("back", T("Zurück", "Back"));
+    private readonly Button _delete = Ui.Button("trash", T("Entfernen", "Remove"), "MatButton.Danger");
     private IReadOnlyList<MatPhotoLibraryDto> _remoteLibraries = [];
     private string? _token;
     private string _accountName = "";
@@ -255,24 +258,24 @@ public sealed class LibraryForm : UserControl
     public LibraryForm()
     {
         AutomationProperties.SetName(_name, "Name");
-        AutomationProperties.SetName(_folder, "Ordner");
-        AutomationProperties.SetName(_share, "Freigabe");
-        AutomationProperties.SetName(_userName, "Benutzername");
-        AutomationProperties.SetName(_password, "Passwort");
-        AutomationProperties.SetName(_serverUrl, "Adresse");
-        AutomationProperties.SetName(_remoteLibrary, "Bibliothek in MatPhoto");
-        AutomationProperties.SetName(_yearFolders, "Jahresordner");
-        AutomationProperties.SetName(_dateFormat, "Datum im Albumnamen");
-        AutomationProperties.SetName(_rejectedTrash, "Abgelehnte in den Papierkorb");
-        _rejectedTrashField = _fields.Add("RejectedTrashDays", "Abgelehnte Fotos", _rejectedTrash, tab: _generalTab);
+        AutomationProperties.SetName(_folder, T("Ordner", "Folder"));
+        AutomationProperties.SetName(_share, T("Freigabe", "Share"));
+        AutomationProperties.SetName(_userName, T("Benutzername", "User name"));
+        AutomationProperties.SetName(_password, T("Passwort", "Password"));
+        AutomationProperties.SetName(_serverUrl, T("Adresse", "Address"));
+        AutomationProperties.SetName(_remoteLibrary, T("Bibliothek in MatPhoto", "Library in MatPhoto"));
+        AutomationProperties.SetName(_yearFolders, T("Jahresordner", "Year folders"));
+        AutomationProperties.SetName(_dateFormat, T("Datum im Albumnamen", "Date in the album name"));
+        AutomationProperties.SetName(_rejectedTrash, T("Abgelehnte in den Papierkorb", "Rejected into the trash"));
+        _rejectedTrashField = _fields.Add("RejectedTrashDays", T("Abgelehnte Fotos", "Rejected photos"), _rejectedTrash, tab: _generalTab);
         _rejectedTrashField.IsVisible = false;
         _kind.SelectionChanged += (_, _) => ShowKind();
 
-        var browse = Ui.Button("folder-open", "Durchsuchen …");
+        var browse = Ui.Button("folder-open", T("Durchsuchen …", "Browse …"));
         browse.Margin = new Thickness(8, 0, 0, 0);
         browse.Click += async (_, _) =>
         {
-            if (await FolderPicker.PickAsync(this, "Ordner der Bibliothek wählen", _folder.Text) is { } folder)
+            if (await FolderPicker.PickAsync(this, T("Ordner der Bibliothek wählen", "Choose the library folder"), _folder.Text) is { } folder)
             {
                 _folder.Text = folder;
                 if (string.IsNullOrWhiteSpace(_name.Text))
@@ -287,30 +290,32 @@ public sealed class LibraryForm : UserControl
             Spacing = 4,
             Children =
             {
-                _fields.Add(nameof(LibraryInput.Name), "Name", _name, "So heißt die Bibliothek in MatPhoto, z. B. „Familienfotos“.", _generalTab),
-                _fields.Add(nameof(LibraryInput.Kind), "Art", _kind, tab: _generalTab),
+                _fields.Add(nameof(LibraryInput.Name), "Name", _name, T("So heißt die Bibliothek in MatPhoto, z. B. „Familienfotos“.", "The name of the library in MatPhoto, e.g. “Family photos”."), _generalTab),
+                _fields.Add(nameof(LibraryInput.Kind), T("Art", "Kind"), _kind, tab: _generalTab),
                 _rejectedTrashField,
             },
         };
 
-        _folderPart.Children.Add(_fields.Add(nameof(LibraryInput.FolderPath), "Ordner", new DockPanel { Children = { Ui.Docked(browse, Dock.Right), _folder } },
-            "Der Ordner mit den Alben. MatPhoto legt darin den Ordner .thixphoto an (Sammlungen, Änderungsprotokoll, Vorschaubilder).", _connectionTab));
-        _sharePart.Children.Add(_fields.Add(nameof(LibraryInput.ShareAddress), "Freigabe", _share,
-            "Die Freigabe auf der NAS. Jeder Computer mit derselben Freigabe sieht dieselbe Bibliothek; Bewertungen und Entwicklungen stehen in XMP-Dateien neben den Fotos.", _connectionTab));
+        _folderPart.Children.Add(_fields.Add(nameof(LibraryInput.FolderPath), T("Ordner", "Folder"), new DockPanel { Children = { Ui.Docked(browse, Dock.Right), _folder } },
+            T("Der Ordner mit den Alben. MatPhoto legt darin den Ordner .thixphoto an (Sammlungen, Änderungsprotokoll, Vorschaubilder).",
+                "The folder with the albums. MatPhoto creates the folder .thixphoto in it (collections, change log, thumbnails)."), _connectionTab));
+        _sharePart.Children.Add(_fields.Add(nameof(LibraryInput.ShareAddress), T("Freigabe", "Share"), _share,
+            T("Die Freigabe auf der NAS. Jeder Computer mit derselben Freigabe sieht dieselbe Bibliothek; Bewertungen und Entwicklungen stehen in XMP-Dateien neben den Fotos.",
+                "The share on the NAS. Every computer with the same share sees the same library; ratings and developments are in XMP files beside the photos."), _connectionTab));
         _sharePart.Children.Add(FormFields.Pair(
-            _fields.Add(nameof(LibraryInput.UserName), "Benutzername", _userName, "Leer: die Anmeldung von Windows bzw. macOS.", _connectionTab),
-            _fields.Add(nameof(LibraryInput.Password), "Passwort", _password, "Bleibt auf diesem Computer (verschlüsselt), nie in der Cloud.", _connectionTab)));
+            _fields.Add(nameof(LibraryInput.UserName), T("Benutzername", "User name"), _userName, T("Leer: die Anmeldung von Windows bzw. macOS.", "Empty: the sign-in of Windows or macOS."), _connectionTab),
+            _fields.Add(nameof(LibraryInput.Password), T("Passwort", "Password"), _password, T("Bleibt auf diesem Computer (verschlüsselt), nie in der Cloud.", "Stays on this computer (encrypted), never in the cloud."), _connectionTab)));
 
-        var codeHint = new TextBlock { Text = "Bestätige diesen Code im Browser. Die App verbindet sich, sobald du dort zugestimmt hast.", TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted");
-        var cancelSignIn = Ui.Button("x", "Abbrechen");
+        var codeHint = new TextBlock { Text = T("Bestätige diesen Code im Browser. Die App verbindet sich, sobald du dort zugestimmt hast.", "Confirm this code in the browser. The app connects as soon as you have agreed there."), TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted");
+        var cancelSignIn = Ui.Button("x", T("Abbrechen", "Cancel"));
         cancelSignIn.Click += (_, _) => _signingIn?.Cancel();
         _code.Use(TextBlock.ForegroundProperty, "Mat.AccentText");
         _code.FontFamily = (FontFamily?)Application.Current?.FindResource("Mat.Mono") ?? FontFamily.Default;
-        _codeCard.Child = new StackPanel { Spacing = 8, Children = { Ui.Text("Dein Code", "MatText.Muted"), _code, codeHint, new ActionBar { Children = { cancelSignIn } } } };
+        _codeCard.Child = new StackPanel { Spacing = 8, Children = { Ui.Text(T("Dein Code", "Your code"), "MatText.Muted"), _code, codeHint, new ActionBar { Children = { cancelSignIn } } } };
         _codeCard.Themed("MatCard");
         _codeCard.Margin = new Thickness(0, 8, 0, 8);
         _signIn.Click += async (_, _) => await SignInAsync();
-        ToolTip.SetTip(_openInMatPhoto, "Die Bibliothek im Browser in MatPhoto zeigen");
+        ToolTip.SetTip(_openInMatPhoto, T("Die Bibliothek im Browser in MatPhoto zeigen", "Show the library in MatPhoto in the browser"));
         _openInMatPhoto.Click += (_, _) =>
         {
             if (MatPhotoWebUrl() is { } url)
@@ -327,11 +332,11 @@ public sealed class LibraryForm : UserControl
         };
         _remoteLibrary.SelectionChanged += (_, _) => ShowOpenInMatPhoto();
         _account.Themed("MatText.Muted");
-        _matPhotoPart.Children.Add(_fields.Add(nameof(LibraryInput.ServerUrl), "Adresse von MatPhoto", _serverUrl, tab: _connectionTab));
+        _matPhotoPart.Children.Add(_fields.Add(nameof(LibraryInput.ServerUrl), T("Adresse von MatPhoto", "Address of MatPhoto"), _serverUrl, tab: _connectionTab));
         _matPhotoPart.Children.Add(new ActionBar { Margin = new Thickness(0, 4, 0, 4), Children = { _signIn, _openInMatPhoto } });
         _matPhotoPart.Children.Add(_codeCard);
         _matPhotoPart.Children.Add(_account);
-        _matPhotoPart.Children.Add(_fields.Add(nameof(LibraryInput.RemoteLibraryId), "Bibliothek in MatPhoto", _remoteLibrary, tab: _connectionTab));
+        _matPhotoPart.Children.Add(_fields.Add(nameof(LibraryInput.RemoteLibraryId), T("Bibliothek in MatPhoto", "Library in MatPhoto"), _remoteLibrary, tab: _connectionTab));
         _connectionTab.Content = new StackPanel { Spacing = 4, Children = { _folderPart, _sharePart, _matPhotoPart } };
 
         _albumsTab.Content = new StackPanel
@@ -339,8 +344,8 @@ public sealed class LibraryForm : UserControl
             Spacing = 4,
             Children =
             {
-                FormFields.SwitchRow("Jahresordner", "Neue Alben liegen in einem Ordner ihres Jahres: 2026/2026.06.01 Name.", _yearFolders),
-                _fields.Add(nameof(LibraryInput.AlbumDateFormat), "Datum im Albumnamen", _dateFormat, "Wie neue Alben heißen. Bestehende Alben behalten ihren Namen.", _albumsTab),
+                FormFields.SwitchRow(T("Jahresordner", "Year folders"), T("Neue Alben liegen in einem Ordner ihres Jahres: 2026/2026.06.01 Name.", "New albums go into a folder of their year: 2026/2026.06.01 Name."), _yearFolders),
+                _fields.Add(nameof(LibraryInput.AlbumDateFormat), T("Datum im Albumnamen", "Date in the album name"), _dateFormat, T("Wie neue Alben heißen. Bestehende Alben behalten ihren Namen.", "How new albums are named. Existing albums keep their names."), _albumsTab),
             },
         };
 
@@ -405,6 +410,15 @@ public sealed class LibraryForm : UserControl
 
     internal Task InboxRulesLoaded { get; private set; } = Task.CompletedTask;
 
+    /// <summary>The line below the title names the library's place as <paramref name="address"/> (the snapshots: the same folder on every machine).</summary>
+    internal void ShowAddressAs(string address)
+    {
+        if (_id is { } id && LibraryService.Find(id) is { } library)
+        {
+            _frame.Subtitle = $"{KindName(library.Kind)} · {address}";
+        }
+    }
+
     /// <summary>
     /// The rules of the inbox (MatPhoto's docs/INBOX-RULES.md) as the open library tells them: its <c>.thixphoto/inbox-rules.json</c>, MatPhoto's own; a library that
     /// is not open shows a note (its rules are read through the library).
@@ -413,7 +427,7 @@ public sealed class LibraryForm : UserControl
     {
         if (LibraryService.Current?.Id != id)
         {
-            _inboxRules.Show(null, "Öffne die Bibliothek, um die Regeln ihres Eingangs zu sehen und zu ändern.");
+            _inboxRules.Show(null, T("Öffne die Bibliothek, um ihre Importregeln zu bearbeiten.", "Open the library to edit its import rules."));
             return;
         }
 
@@ -454,14 +468,17 @@ public sealed class LibraryForm : UserControl
 
         _rejectedTrashLoaded = setting;
         _rejectedTrashValues = RejectedTrash.Choices.Contains(setting.Days) ? RejectedTrash.Choices : [.. RejectedTrash.Choices.Append(setting.Days).Order()];
-        _rejectedTrash.ItemsSource = _rejectedTrashValues.Select(days => days == 0 ? "Behalten (nie automatisch in den Papierkorb)" : $"Nach {days} Tagen in den Papierkorb").ToList();
+        _rejectedTrash.ItemsSource = _rejectedTrashValues.Select(days => days == 0
+            ? T("Behalten (nie automatisch in den Papierkorb)", "Keep (never into the trash automatically)")
+            : days == 1 ? F("Nach {0} Tagen in den Papierkorb", "Into the trash after {0} day", days) : F("Nach {0} Tagen in den Papierkorb", "Into the trash after {0} days", days)).ToList();
         _rejectedTrash.SelectedIndex = Math.Max(0, _rejectedTrashValues.ToList().IndexOf(setting.Days));
         _rejectedTrash.IsEnabled = setting.CanChange;
         _rejectedTrashField.Hint = setting.IsSetInMatPhoto
-            ? "In MatPhoto eingestellt – MatPhoto legt abgelehnte Fotos selbst in den Papierkorb."
+            ? T("In MatPhoto eingestellt – MatPhoto legt abgelehnte Fotos selbst in den Papierkorb.", "Set in MatPhoto – MatPhoto moves rejected photos into the trash itself.")
             : setting.CanChange
-                ? "Gilt auf jedem Computer: Fotos, die du abgelehnt hast (X), kommen so viele Tage danach in den Papierkorb – von dort holst du sie zurück. Von Lightroom abgelehnte Fotos bleiben."
-                : "Die Bibliothek kann hier nur gelesen werden.";
+                ? T("Gilt auf jedem Computer: Fotos, die du abgelehnt hast (X), kommen so viele Tage danach in den Papierkorb – von dort holst du sie zurück. Von Lightroom abgelehnte Fotos bleiben.",
+                    "Applies on every computer: photos you rejected (X) go into the trash that many days later – you can get them back from there. Photos rejected in Lightroom stay.")
+                : T("Die Bibliothek kann hier nur gelesen werden.", "The library is read only here.");
         _rejectedTrashField.IsVisible = true;
     }
 
@@ -474,14 +491,15 @@ public sealed class LibraryForm : UserControl
 
     public static string KindName(LibraryKind kind) => kind switch
     {
-        LibraryKind.NetworkShare => "Netzwerkfreigabe",
+        LibraryKind.NetworkShare => T("Netzwerkfreigabe", "Network share"),
         LibraryKind.MatPhoto => "MatPhoto",
-        _ => "Ordner",
+        _ => T("Ordner", "Folder"),
     };
 
-    internal static Task<bool> ConfirmDeleteAsync(Control owner, Library library) => ConfirmDialog.AskAsync(Ui.WindowOf(owner), $"„{library.Name}“ entfernen?",
-        "MatPhoto vergisst die Bibliothek auf diesem Computer (mit der Cloud auf allen). Die Fotos, Alben und XMP-Dateien bleiben, wo sie sind – du kannst sie jederzeit wieder als Bibliothek anlegen.",
-        "Entfernen", isDestructive: true);
+    internal static Task<bool> ConfirmDeleteAsync(Control owner, Library library) => ConfirmDialog.AskAsync(Ui.WindowOf(owner), F("„{0}“ entfernen?", "Remove “{0}”?", library.Name),
+        T("MatPhoto vergisst die Bibliothek auf diesem Computer (mit der Cloud auf allen). Die Fotos, Alben und XMP-Dateien bleiben, wo sie sind – du kannst sie jederzeit wieder als Bibliothek anlegen.",
+            "MatPhoto forgets the library on this computer (with the cloud on all of them). The photos, albums and XMP files stay where they are – you can add them as a library again at any time."),
+        T("Entfernen", "Remove"), isDestructive: true);
 
     public void Load(Guid? id)
     {
@@ -492,7 +510,7 @@ public sealed class LibraryForm : UserControl
         _fields.Clear();
         _frame.Message.Hide();
         var library = id is { } known ? LibraryService.Find(known) : null;
-        _frame.TitleText.Text = library is null ? "Neue Bibliothek" : $"Bibliothek „{library.Name}“";
+        _frame.TitleText.Text = library is null ? T("Neue Bibliothek", "New library") : F("Bibliothek „{0}“", "Library “{0}”", library.Name);
         _frame.Subtitle = library is null ? "" : $"{KindName(library.Kind)} · {library.Address}";
         _name.Text = library?.Name ?? "";
         _kind.SelectedKey = library?.Kind switch { LibraryKind.NetworkShare => "share", LibraryKind.MatPhoto => "matphoto", _ => "folder" };
@@ -501,12 +519,12 @@ public sealed class LibraryForm : UserControl
         _share.Text = library?.ShareAddress ?? "";
         _userName.Text = library?.UserName ?? "";
         _password.Text = "";
-        _password.Watermark = library?.HasSecret == true ? "gespeichert – leer lassen, um es zu behalten" : "";
+        _password.Watermark = library?.HasSecret == true ? T("gespeichert – leer lassen, um es zu behalten", "saved – leave empty to keep it") : "";
         _serverUrl.Text = library?.ServerUrl ?? "";
         _accountName = library?.AccountName ?? "";
         _remoteLibraries = library is { Kind: LibraryKind.MatPhoto } ? [new MatPhotoLibraryDto(library.RemoteLibraryId, library.Name, 0, true, library.AlbumDateFormat)] : [];
         ShowRemoteLibraries(library?.RemoteLibraryId);
-        _account.Text = _accountName.Length > 0 ? $"Angemeldet als {_accountName}." : "";
+        _account.Text = _accountName.Length > 0 ? F("Angemeldet als {0}.", "Signed in as {0}.", _accountName) : "";
         _codeCard.IsVisible = false;
         _yearFolders.IsChecked = library?.UsesYearFolders ?? true;
         _dateFormat.SelectedIndex = Math.Max(0, Array.FindIndex(DateFormats, format => format.Format == (library?.AlbumDateFormat ?? "yyyy.MM.dd")));
@@ -519,7 +537,7 @@ public sealed class LibraryForm : UserControl
         _save.IsEnabled = _delete.IsEnabled = !AccessPolicy.IsConfigurationLocked;
         if (AccessPolicy.IsConfigurationLocked)
         {
-            _frame.Message.Show("Von deiner Organisation festgelegt: Bibliotheken können nicht geändert werden (Richtlinie LockConfiguration).", InfoSeverity.Info);
+            _frame.Message.Show(T("Von deiner Organisation festgelegt: Bibliotheken können nicht geändert werden (Richtlinie LockConfiguration).", "Set by your organization: libraries can’t be changed (policy LockConfiguration)."), InfoSeverity.Info);
         }
 
         _tabs.SelectedIndex = 0;
@@ -539,7 +557,7 @@ public sealed class LibraryForm : UserControl
         _albumsTab.IsVisible = Kind != LibraryKind.MatPhoto;
         if (Kind == LibraryKind.MatPhoto && !AccessPolicy.IsLibraryKindAllowed(LibraryKind.MatPhoto))
         {
-            _frame.Message.Show("Von deiner Organisation festgelegt: Bibliotheken in MatPhoto sind ausgeschaltet (Richtlinie DisableMatPhoto).", InfoSeverity.Warning);
+            _frame.Message.Show(T("Von deiner Organisation festgelegt: Bibliotheken in MatPhoto sind ausgeschaltet (Richtlinie DisableMatPhoto).", "Set by your organization: libraries in MatPhoto are turned off (policy DisableMatPhoto)."), InfoSeverity.Warning);
         }
     }
 
@@ -555,7 +573,7 @@ public sealed class LibraryForm : UserControl
 
     private void ShowRemoteLibraries(string? chosenId)
     {
-        _remoteLibrary.ItemsSource = _remoteLibraries.Select(library => library.PhotoCount > 0 ? $"{library.Name} · {Formats.Count(library.PhotoCount)} Fotos" : library.Name).ToList();
+        _remoteLibrary.ItemsSource = _remoteLibraries.Select(library => library.PhotoCount > 0 ? F("{0} · {1} Fotos", library.PhotoCount == 1 ? "{0} · {1} photo" : "{0} · {1} photos", library.Name, Formats.Count(library.PhotoCount)) : library.Name).ToList();
         _remoteLibrary.SelectedIndex = _remoteLibraries.Count == 0 ? -1 : Math.Max(0, _remoteLibraries.ToList().FindIndex(library => library.Id == chosenId));
         _remoteLibrary.IsEnabled = _remoteLibraries.Count > 0;
     }
@@ -581,7 +599,7 @@ public sealed class LibraryForm : UserControl
             var token = await LibraryService.WaitForMatPhotoSignInAsync(serverUrl, start, _signingIn.Token);
             _token = token.Token;
             _accountName = token.AccountName;
-            _account.Text = $"Angemeldet als {_accountName}.";
+            _account.Text = F("Angemeldet als {0}.", "Signed in as {0}.", _accountName);
             _remoteLibraries = await LibraryService.ListMatPhotoLibrariesAsync(serverUrl, token.Token, _signingIn.Token);
             ShowRemoteLibraries(null);
             if (string.IsNullOrWhiteSpace(_name.Text) && _remoteLibraries.Count > 0)
@@ -589,11 +607,13 @@ public sealed class LibraryForm : UserControl
                 _name.Text = _remoteLibraries[0].Name;
             }
 
-            _frame.Message.Show(_remoteLibraries.Count == 0 ? "Angemeldet – aber dein Konto hat in MatPhoto keine Bibliothek." : "Angemeldet. Wähle die Bibliothek und speichere.", InfoSeverity.Success);
+            _frame.Message.Show(_remoteLibraries.Count == 0
+                ? T("Angemeldet – aber dein Konto hat in MatPhoto keine Bibliothek.", "Signed in – but your account has no library in MatPhoto.")
+                : T("Angemeldet. Wähle die Bibliothek und speichere.", "Signed in. Choose the library and save."), InfoSeverity.Success);
         }
         catch (OperationCanceledException)
         {
-            _frame.Message.Show("Die Anmeldung wurde abgebrochen.", InfoSeverity.Info);
+            _frame.Message.Show(T("Die Anmeldung wurde abgebrochen.", "The sign-in was canceled."), InfoSeverity.Info);
         }
         catch (BusinessException exception)
         {

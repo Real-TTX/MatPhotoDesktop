@@ -35,8 +35,8 @@ public sealed partial class VideoPage : UserControl
     private readonly RatingStars _rating = new(16);
     private readonly FlagButtons _flag = new();
     private readonly LabelPicker _label = new();
-    private readonly Button _previous = IconButton(new MatIcon { Icon = "chevron-left", Size = 18 }, "Vorheriges (←)");
-    private readonly Button _next = IconButton(new MatIcon { Icon = "chevron-right", Size = 18 }, "Nächstes (→)");
+    private readonly Button _previous = IconButton(new MatIcon { Icon = "chevron-left", Size = 18 }, T("Vorheriges (←)", "Previous (←)"));
+    private readonly Button _next = IconButton(new MatIcon { Icon = "chevron-right", Size = 18 }, T("Nächstes (→)", "Next (→)"));
     private readonly ToggleButton _filmstripToggle = new() { Content = new MatIcon { Icon = "footer", Size = 18 }, Padding = new Thickness(8, 6), MinHeight = 34 };
     private readonly ListBox _filmstrip = new() { Height = 78 };
     private readonly Border _filmstripHost = new() { Margin = new Thickness(12, 0, 12, 10) };
@@ -248,13 +248,13 @@ public sealed partial class VideoPage : UserControl
 
     private Control BuildLayout()
     {
-        var back = IconButton(new MatIcon { Icon = "back", Size = 18 }, "Zurück zum Raster (Esc)");
+        var back = IconButton(new MatIcon { Icon = "back", Size = 18 }, T("Zurück zum Raster (Esc)", "Back to the grid (Esc)"));
         back.Click += (_, _) => Ui.MainOf(this)?.GoBack();
         _previous.Click += (_, _) => Step(-1);
         _next.Click += (_, _) => Step(1);
         _filmstripToggle.Themed("MatRibbon.Toggle");
-        ToolTip.SetTip(_filmstripToggle, "Filmstreifen zeigen oder ausblenden");
-        AutomationProperties.SetName(_filmstripToggle, "Filmstreifen");
+        ToolTip.SetTip(_filmstripToggle, T("Filmstreifen zeigen oder ausblenden", "Show or hide the filmstrip"));
+        AutomationProperties.SetName(_filmstripToggle, T("Filmstreifen", "Filmstrip"));
         _filmstripToggle.IsCheckedChanged += (_, _) => ShowFilmstrip(_filmstripToggle.IsChecked == true);
 
         _top.Children.Add(Ui.Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { back, _previous, _next } }, Dock.Left));
@@ -276,7 +276,7 @@ public sealed partial class VideoPage : UserControl
             Children =
             {
                 Ui.VideoIcon("video-sound", 56).Use(MatIcon.ForegroundProperty, "Mat.TextMuted"),
-                new TextBlock { Text = "Nur Ton", HorizontalAlignment = HorizontalAlignment.Center }.Themed("MatText.Muted"),
+                new TextBlock { Text = T("Nur Ton", "Sound only"), HorizontalAlignment = HorizontalAlignment.Center }.Themed("MatText.Muted"),
             },
         };
         _stageFrame.Child = new Panel { Children = { _view, _soundOnly, _status, _message, _note } };
@@ -291,7 +291,7 @@ public sealed partial class VideoPage : UserControl
         _filmstrip.ItemTemplate = new FuncDataTemplate<PhotoRecord>((photo, _) => photo is null ? new Panel() : new FilmstripTile(photo), supportsRecycling: false);
         ScrollViewer.SetHorizontalScrollBarVisibility(_filmstrip, ScrollBarVisibility.Auto);
         ScrollViewer.SetVerticalScrollBarVisibility(_filmstrip, ScrollBarVisibility.Disabled);
-        AutomationProperties.SetName(_filmstrip, "Filmstreifen");
+        AutomationProperties.SetName(_filmstrip, T("Filmstreifen", "Filmstrip"));
         _filmstrip.SelectionChanged += (_, _) =>
         {
             if (!_isSelecting && _filmstrip.SelectedItem is PhotoRecord item && item.Id != _video?.Id && IsOwnLibrary)
@@ -344,7 +344,7 @@ public sealed partial class VideoPage : UserControl
         _note.IsVisible = false;
         HideMessage();
         _name.Text = video.FileName;
-        _detail.Text = $"{video.TakenDate.ToString("dd.MM.yyyy HH:mm", Formats.German)} · {video.AlbumPath}";
+        _detail.Text = $"{video.TakenDate.ToString("g", Formats.Culture)} · {video.AlbumPath}";
         ShowMarks();
         ShowFacts(video.Video);
         _isSelecting = true;
@@ -366,24 +366,24 @@ public sealed partial class VideoPage : UserControl
 
         if (!VideoService.IsAvailable)
         {
-            ShowMessage($"Die Videowiedergabe ist auf diesem Computer nicht verfügbar ({VideoService.UnavailableReason}).", SystemPlayerButton());
+            ShowMessage(F("Die Videowiedergabe ist auf diesem Computer nicht verfügbar ({0}).", "Video playback is not available on this computer ({0}).", VideoService.UnavailableReason), SystemPlayerButton());
             return;
         }
 
         if (VideoService.HasCrashed(video))
         {
-            var retry = Ui.Button("refresh", "Erneut versuchen");
+            var retry = Ui.Button("refresh", T("Erneut versuchen", "Try again"));
             retry.Click += (_, _) =>
             {
                 VideoService.Retry(video.Id);
                 Opening = ShowVideoAsync(CatalogService.Find(video.Id) ?? video);
             };
-            ShowMessage("MatPhoto wurde beim Lesen dieses Videos beendet.", retry, SystemPlayerButton());
+            ShowMessage(T("MatPhoto wurde beim Lesen dieses Videos beendet.", "MatPhoto quit while reading this video."), retry, SystemPlayerButton());
             return;
         }
 
         // the poster at once (the tile's, larger), then the first frame of the range
-        _status.Text = "Lädt …";
+        _status.Text = T("Lädt …", "Loading …");
         _status.IsVisible = true;
         _view.ShowPoster(PhotoImages.Cached(video));
         _triedRendition = false;
@@ -400,7 +400,7 @@ public sealed partial class VideoPage : UserControl
         {
             if (load == _loadVersion && step.Total > 0)
             {
-                _status.Text = $"Video wird geladen … {Formats.Percent(step.Done / (double)step.Total)}";
+                _status.Text = F("Video wird geladen … {0}", "Loading video … {0}", Formats.Percent(step.Done / (double)step.Total));
             }
         });
         try
@@ -438,7 +438,7 @@ public sealed partial class VideoPage : UserControl
         {
             if (load == _loadVersion)
             {
-                ShowMessage($"Das Video kann nicht gelesen werden: {exception.Message}", SystemPlayerButton());
+                ShowMessage(F("Das Video kann nicht gelesen werden: {0}", "The video cannot be read: {0}", exception.Message), SystemPlayerButton());
             }
         }
     }
@@ -463,7 +463,7 @@ public sealed partial class VideoPage : UserControl
             case PlayerState.Failed:
                 _status.IsVisible = false;
                 _transport.IsEnabled = false;
-                ShowMessage(player.Error ?? "MatPhoto kann dieses Video nicht abspielen.", SystemPlayerButton());
+                ShowMessage(player.Error ?? T("MatPhoto kann dieses Video nicht abspielen.", "MatPhoto cannot play this video."), SystemPlayerButton());
                 return;
         }
 
@@ -480,7 +480,7 @@ public sealed partial class VideoPage : UserControl
             player.SetVolume(_sessionVolume);
             if (facts is { HasAudio: true } && !_edit.Mute && player.NoAudioDevice)
             {
-                ShowNote("Kein Audiogerät – das Video läuft ohne Ton.");
+                ShowNote(T("Kein Audiogerät – das Video läuft ohne Ton.", "No audio device – the video plays without sound."));
             }
         }
 
@@ -542,13 +542,13 @@ public sealed partial class VideoPage : UserControl
 
         if (facts.FrameRate > 0)
         {
-            parts.Add($"{facts.FrameRate.ToString("0.##", Formats.German)} fps");
+            parts.Add($"{facts.FrameRate.ToString("0.##", Formats.Culture)} fps");
         }
 
         _facts.Text = string.Join(" · ", parts);
         var (start, end) = (_video?.VideoEdit ?? VideoEdit.Empty).Range(facts.DurationMs);
         var shown = Formats.VideoTime(end - start, isLength: true);
-        _length.Text = end - start < facts.DurationMs ? $"Länge {shown} (gekürzt, Original {Formats.VideoTime(facts.DurationMs, isLength: true)})" : $"Länge {shown}";
+        _length.Text = end - start < facts.DurationMs ? F("Länge {0} (gekürzt, Original {1})", "Length {0} (trimmed, original {1})", shown, Formats.VideoTime(facts.DurationMs, isLength: true)) : F("Länge {0}", "Length {0}", shown);
     }
 
     private void ShowMarks()
@@ -614,7 +614,7 @@ public sealed partial class VideoPage : UserControl
     /// <summary>"Mit dem Player des Systems öffnen": the file (a MatPhoto library: its original downloaded) in the program the system plays videos with.</summary>
     private Button SystemPlayerButton()
     {
-        var button = Ui.Button("external", "Mit dem Player des Systems öffnen");
+        var button = Ui.Button("external", T("Mit dem Player des Systems öffnen", "Open in the system player"));
         button.Click += async (_, _) =>
         {
             if (_video is not { } video || !IsOwnLibrary)

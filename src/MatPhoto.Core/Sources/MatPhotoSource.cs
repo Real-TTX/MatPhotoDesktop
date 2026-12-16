@@ -15,7 +15,7 @@ namespace MatPhoto.Core.Sources;
 /// and collections through MatPhoto's API for apps. MatPhoto writes the same XMP sidecars into its storage, so a folder library on the same NAS and a MatPhoto
 /// library see the same marks.
 /// </summary>
-internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSource
+internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSource, IServerImports
 {
     private const string RevisionKey = "matphoto-revision";
     private const int PageSize = 500;
@@ -27,7 +27,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
 
     private static readonly string ColorNoiseReductionName = JsonNamingPolicy.CamelCase.ConvertName(nameof(DevelopSettings.ColorNoiseReduction));
 
-    private const string VideoUpdateMessage = "Zum Bearbeiten von Videos braucht MatPhoto ein Update.";
+    private static string VideoUpdateMessage => T("Zum Bearbeiten von Videos braucht MatPhoto ein Update.", "MatPhoto needs an update to edit videos.");
 
     private readonly MatPhotoClient _client = MatPhotoClient.Create(library.ServerUrl, token);
     private readonly string _downloads = Path.Combine(Path.GetTempPath(), "MatPhoto", library.Id.ToString("N"));
@@ -44,6 +44,9 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     /// <summary>"Abgelehnte nach … Tagen in den Papierkorb" of the library in MatPhoto (<c>GET libraries</c> at the opening; 0 off, also from an older MatPhoto).</summary>
     private int _rejectedTrashDays;
 
+    /// <summary>MatPhoto's last answer per import in review: a decision sends the files whose fate changed since.</summary>
+    private readonly ConcurrentDictionary<string, ImportPlan> _answers = new(StringComparer.Ordinal);
+
     public Library Library { get; } = library;
 
     public string? Root => null;
@@ -58,12 +61,12 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     {
         if (string.IsNullOrEmpty(token))
         {
-            throw new StorageException(StorageErrorKind.Authentication, "Diese App ist beim MatPhoto-Server nicht angemeldet. Bitte in der Bibliothek neu anmelden.");
+            throw new StorageException(StorageErrorKind.Authentication, T("Diese App ist beim MatPhoto-Server nicht angemeldet. Bitte in der Bibliothek neu anmelden.", "This app is not signed in to the MatPhoto server. Please sign in again in the library."));
         }
 
         var libraries = await _client.GetLibrariesAsync(cancellationToken);
         var remote = libraries.FirstOrDefault(item => item.Id == RemoteId)
-            ?? throw new StorageException(StorageErrorKind.Unreachable, "Die Bibliothek gibt es in MatPhoto nicht mehr (oder sie ist nicht mehr freigegeben).");
+            ?? throw new StorageException(StorageErrorKind.Unreachable, T("Die Bibliothek gibt es in MatPhoto nicht mehr (oder sie ist nicht mehr freigegeben).", "The library no longer exists in MatPhoto (or it is no longer shared)."));
         CanWrite = remote.CanWrite;
         _rejectedTrashDays = remote.RejectedTrashDays is { } days && days > 0 ? days : 0;
 
@@ -185,14 +188,14 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         catch (StorageException ex) when (ex.IsNotFound)
         {
             throw ex.IsAnswered ? new BusinessException(GoneMessage)
-                : photo.Video is { HasVideo: false } ? new BusinessException("Dieses Video hat kein Bild – ohne seinen Ton macht MatPhoto kein MP4 daraus.")
+                : photo.Video is { HasVideo: false } ? new BusinessException(T("Dieses Video hat kein Bild – ohne seinen Ton macht MatPhoto kein MP4 daraus.", "This video has no picture – without its sound MatPhoto makes no MP4 of it."))
                 : new BusinessException(RenderUpdateMessage);
         }
     }
 
-    private const string RenderUpdateMessage = "Als MP4 umwandeln kann MatPhoto erst nach einem Update.";
+    private static string RenderUpdateMessage => T("Als MP4 umwandeln kann MatPhoto erst nach einem Update.", "MatPhoto can convert to MP4 only after an update.");
 
-    private const string GoneMessage = "Dieses Video gibt es nicht mehr.";
+    private static string GoneMessage => T("Dieses Video gibt es nicht mehr.", "This video no longer exists.");
 
     /// <summary>
     /// A file the system's player opens: <c>play</c> – MatPhoto's H.264 rendition when the original is not one every player knows (a 3GP), else the original –;
@@ -464,7 +467,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
             }
             catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
             {
-                throw new StorageException(StorageErrorKind.Unreachable, "MatPhoto antwortet nicht.", ex);
+                throw new StorageException(StorageErrorKind.Unreachable, T("MatPhoto antwortet nicht.", "MatPhoto does not answer."), ex);
             }
         }
 
@@ -583,7 +586,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         Task.FromResult(new RejectedTrash(_rejectedTrashDays, IsSetInMatPhoto: true, CanChange: false));
 
     public Task WriteRejectedTrashDaysAsync(int days, CancellationToken cancellationToken) =>
-        throw new BusinessException("Das stellst du in MatPhoto ein (Verwaltung › Speicher › die Bibliothek).", "RejectedTrashDays");
+        throw new BusinessException(T("Das stellst du in MatPhoto ein (Verwaltung › Speicher › die Bibliothek).", "You set this in MatPhoto (Administration › Storage › the library)."), "RejectedTrashDays");
 
     /// <summary>MatPhoto's rules of the library (<c>GET libraries/{id}/inbox-rules</c>); an older MatPhoto without them: the default, not changeable here.</summary>
     public async Task<InboxRuleSet> ReadInboxRulesAsync(CancellationToken cancellationToken)
@@ -637,6 +640,117 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     {
         EnsureWritable();
         return _client.EmptyTrashAsync(RemoteId, cancellationToken);
+    }
+
+    /// <summary>MatPhoto keeps no file of an import of this computer in its trash: the import uses the system's trash where there surely is one.</summary>
+    public Task<bool> TrashImportFileAsync(string sourcePath, string trashPath, CancellationToken cancellationToken) => Task.FromResult(false);
+
+    /// <summary>
+    /// What waits in the import folders of this library for the account (<c>GET import/waiting</c>, its rows of this library – also a folder whose files an open
+    /// review holds all of); an older MatPhoto without it: nothing.
+    /// </summary>
+    public async Task<IReadOnlyList<WaitingImport>> ListWaitingAsync(CancellationToken cancellationToken)
+    {
+        IReadOnlyList<MatPhotoWaitingDto> rows;
+        try
+        {
+            rows = await _client.GetWaitingImportsAsync(cancellationToken);
+        }
+        catch (StorageException ex) when (ex.IsNotFound && !ex.IsAnswered)
+        {
+            return [];
+        }
+
+        return [.. rows.Where(row => row.Library == RemoteId && (row.Count > 0 || row.Review is { Length: > 0 })).Select(MatPhotoImports.ToWaiting)];
+    }
+
+    // ---- The import MatPhoto runs (IServerImports) ------------------------------------------------------------------------------------------------------
+
+    /// <summary>"Einsortieren" of a waiting folder: MatPhoto's open review of it, else a new import of it (moved within the library).</summary>
+    public async Task<string> StartImportAsync(WaitingImport row, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        if (row.Review is { } review)
+        {
+            return review;
+        }
+
+        var started = await _client.StartImportAsync(row.Storage ?? RemoteId, row.Path, move: true, cancellationToken);
+        return started.Token;
+    }
+
+    public async Task<ServerImport> GetImportAsync(string token, CancellationToken cancellationToken) =>
+        Answered(await _client.GetImportAsync(token, cancellationToken));
+
+    public async Task<byte[]?> GetImportPictureAsync(string token, string item, bool preview, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _client.GetImportPictureAsync(token, item, preview ? "preview" : "thumb", cancellationToken);
+        }
+        catch (StorageException ex) when (ex.IsNotFound && !ex.IsAnswered)
+        {
+            // no picture of it (asked only of a MatPhoto that has them: ImportPlan.ServerEdits)
+            return null;
+        }
+    }
+
+    public async Task<ServerImport> DecideImportAsync(ImportPlan plan, bool start, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        var token = plan.Token ?? throw new ArgumentException("Not an import of MatPhoto.", nameof(plan));
+        var decision = MatPhotoImports.ToDecision(plan, _answers.GetValueOrDefault(token), Library, start);
+        return Answered(await _client.DecideImportAsync(token, decision, cancellationToken));
+    }
+
+    public Task<ServerImport> MoveImportItemsAsync(string token, IReadOnlyList<string> items, string? group, string? name, CancellationToken cancellationToken) =>
+        EditImportAsync(() => _client.MoveImportItemsAsync(token, items, group, name, cancellationToken));
+
+    public Task<ServerImport> MergeImportGroupsAsync(string token, string group, string into, CancellationToken cancellationToken) =>
+        EditImportAsync(() => _client.MergeImportGroupsAsync(token, group, into, cancellationToken));
+
+    public async Task CancelImportAsync(string token, CancellationToken cancellationToken)
+    {
+        await _client.CancelImportAsync(token, cancellationToken);
+        _answers.TryRemove(token, out _);
+    }
+
+    public async Task<IReadOnlyList<ImportRun>> ImportHistoryAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            // the imports of this library – every one of the account from a MatPhoto that tells no library
+            return [.. (await _client.GetImportHistoryAsync(cancellationToken))
+                .Where(row => row.State is "done" or "failed" or "cancelled" && (row.Library is null || row.Library == RemoteId))
+                .Select(row => MatPhotoImports.ToRun(row, Library.Id))];
+        }
+        catch (StorageException ex) when (ex.IsNotFound && !ex.IsAnswered)
+        {
+            return [];
+        }
+    }
+
+    /// <summary>A move or a merge of the review (offered only by a MatPhoto that sends <c>canSkip</c>: ImportPlan.ServerEdits).</summary>
+    private async Task<ServerImport> EditImportAsync(Func<Task<MatPhotoImportDto>> edit)
+    {
+        EnsureWritable();
+        return Answered(await edit());
+    }
+
+    /// <summary>An answer of MatPhoto's import as the review shows it, kept as the last answer of its import (what a decision compares with).</summary>
+    private ServerImport Answered(MatPhotoImportDto answer)
+    {
+        var import = MatPhotoImports.ToImport(answer, Library);
+        if (import.State == ServerImportState.Review)
+        {
+            _answers[import.Token] = import.Plan;
+        }
+        else
+        {
+            _answers.TryRemove(import.Token, out _);
+        }
+
+        return import;
     }
 
     public async Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken)
@@ -720,7 +834,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     {
         if (!CanWrite)
         {
-            throw new BusinessException($"In MatPhoto darfst du die Bibliothek „{Library.Name}“ nur ansehen.");
+            throw new BusinessException(F("In MatPhoto darfst du die Bibliothek „{0}“ nur ansehen.", "In MatPhoto you may only view the library “{0}”.", Library.Name));
         }
     }
 

@@ -20,15 +20,15 @@ namespace MatPhoto.Pages;
 public sealed partial class VideoPage
 {
     private readonly VideoEditPanel _panel = new();
-    private readonly ToggleButton _panelToggle = new() { Content = new IconLabel { Icon = "sliders", Text = "Bearbeiten" } };
-    private readonly Button _undo = IconButton(new MatIcon { Icon = "undo", Size = 18 }, $"Rückgängig ({Ui.CommandKey.Name}+Z)");
-    private readonly Button _redo = IconButton(new MatIcon { Icon = "redo", Size = 18 }, $"Wiederholen ({Ui.CommandKey.Name}+Y)");
-    private readonly Button _turnLeft = IconButton(Ui.TurnIcon(right: false, 18), $"Nach links drehen ({Ui.CommandKey.Name}+←)");
-    private readonly Button _turnRight = IconButton(Ui.TurnIcon(right: true, 18), $"Nach rechts drehen ({Ui.CommandKey.Name}+→)");
+    private readonly ToggleButton _panelToggle = new() { Content = new IconLabel { Icon = "sliders", Text = T("Bearbeiten", "Edit") } };
+    private readonly Button _undo = IconButton(new MatIcon { Icon = "undo", Size = 18 }, F("Rückgängig ({0}+Z)", "Undo ({0}+Z)", Ui.CommandKey.Name));
+    private readonly Button _redo = IconButton(new MatIcon { Icon = "redo", Size = 18 }, F("Wiederholen ({0}+Y)", "Redo ({0}+Y)", Ui.CommandKey.Name));
+    private readonly Button _turnLeft = IconButton(Ui.TurnIcon(right: false, 18), F("Nach links drehen ({0}+←)", "Rotate left ({0}+←)", Ui.CommandKey.Name));
+    private readonly Button _turnRight = IconButton(Ui.TurnIcon(right: true, 18), F("Nach rechts drehen ({0}+→)", "Rotate right ({0}+→)", Ui.CommandKey.Name));
     private readonly ToggleButton _mirror = new() { Content = new MatIcon { Icon = "columns", Size = 18 }, Padding = new Thickness(8, 6), MinHeight = 34 };
-    private readonly Button _posterButton = IconButton(new MatIcon { Icon = "image", Size = 18 }, "Als Titelbild (T)");
-    private readonly Button _stillButton = IconButton(new MatIcon { Icon = "save", Size = 18 }, "Standbild speichern");
-    private readonly Button _copyButton = IconButton(new MatIcon { Icon = "save-as", Size = 18 }, "Kopie speichern");
+    private readonly Button _posterButton = IconButton(new MatIcon { Icon = "image", Size = 18 }, T("Als Titelbild (T)", "Set as poster frame (T)"));
+    private readonly Button _stillButton = IconButton(new MatIcon { Icon = "save", Size = 18 }, T("Standbild speichern", "Save still"));
+    private readonly Button _copyButton = IconButton(new MatIcon { Icon = "save-as", Size = 18 }, T("Kopie speichern", "Save a copy"));
 
     /// <summary>The last "Standbild speichern" or "Kopie speichern" (tests wait for it).</summary>
     internal Task Saving { get; private set; } = Task.CompletedTask;
@@ -81,8 +81,8 @@ public sealed partial class VideoPage
         _turnLeft.Click += (_, _) => Turn(-1);
         _turnRight.Click += (_, _) => Turn(1);
         _mirror.Themed("MatRibbon.Toggle");
-        ToolTip.SetTip(_mirror, "Spiegeln");
-        AutomationProperties.SetName(_mirror, "Spiegeln");
+        ToolTip.SetTip(_mirror, T("Spiegeln", "Flip"));
+        AutomationProperties.SetName(_mirror, T("Spiegeln", "Flip"));
         _mirror.IsCheckedChanged += (_, _) =>
         {
             if (!_isShowingMirror && (_mirror.IsChecked == true) != _flip)
@@ -93,15 +93,16 @@ public sealed partial class VideoPage
         _posterButton.Click += (_, _) => PosterHere();
         _stillButton.Click += (_, _) => Saving = SaveStillAsync();
         _copyButton.Click += (_, _) => Saving = SaveCopyAsync();
-        ToolTip.SetTip(_stillButton, "Das Bild, das gerade zu sehen ist, als Foto ins Album legen");
-        ToolTip.SetTip(_copyButton, "Das Video gekürzt, gedreht und ohne Ton als neue Datei ins Album legen – verlustfrei, ab dem Schlüsselbild vor dem Anfang");
+        ToolTip.SetTip(_stillButton, T("Das Bild, das gerade zu sehen ist, als Foto ins Album legen", "Put the frame shown now into the album as a photo"));
+        ToolTip.SetTip(_copyButton, T("Das Video gekürzt, gedreht und ohne Ton als neue Datei ins Album legen – verlustfrei, ab dem Schlüsselbild vor dem Anfang",
+            "Put the video trimmed, rotated and without sound into the album as a new file – lossless, from the keyframe before the start"));
         _panelToggle.IsChecked = _isPanelOpen;
         _panelToggle.IsCheckedChanged += (_, _) => ShowPanel(_panelToggle.IsChecked == true);
-        ToolTip.SetTip(_panelToggle, "Kürzen, Drehen, Ton und Titelbild zeigen oder ausblenden (E)");
-        AutomationProperties.SetName(_panelToggle, "Bearbeiten");
+        ToolTip.SetTip(_panelToggle, T("Kürzen, Drehen, Ton und Titelbild zeigen oder ausblenden (E)", "Show or hide trim, rotate, sound and poster frame (E)"));
+        AutomationProperties.SetName(_panelToggle, T("Bearbeiten", "Edit"));
         _saveChip.Child = _saveText;
         _saveChip.Use(Border.BackgroundProperty, "Mat.Surface2");
-        AutomationProperties.SetName(_saveChip, "Gespeichert");
+        AutomationProperties.SetName(_saveChip, T("Gespeichert", "Saved"));
         _saveTimer.Tick += async (_, _) =>
         {
             _saveTimer.Stop();
@@ -143,7 +144,7 @@ public sealed partial class VideoPage
         _historyIndex = 0;
         _mergeKey = null;
         var canWrite = LibraryService.CanWrite;
-        _panel.Lock(canWrite ? VideoService.EditBlockedReason() : "Diese Bibliothek kann hier nicht geändert werden.");
+        _panel.Lock(canWrite ? VideoService.EditBlockedReason() : T("Diese Bibliothek kann hier nicht geändert werden.", "This library cannot be changed here."));
         _undo.IsEnabled = _redo.IsEnabled = false;
         _turnLeft.IsEnabled = _turnRight.IsEnabled = _mirror.IsEnabled = _posterButton.IsEnabled = canWrite && VideoService.EditBlockedReason() is null;
         _stillButton.IsEnabled = _copyButton.IsEnabled = canWrite;
@@ -256,7 +257,7 @@ public sealed partial class VideoPage
             }
 
             player.SetMuted(_edit.Mute || _sessionMuted);
-            _transport.ShowNoSound(_edit.Mute && facts.HasAudio ? "Ton entfernt – unter „Bearbeiten“ wieder einschalten" : facts.HasAudio ? null : "Dieses Video hat keinen Ton");
+            _transport.ShowNoSound(_edit.Mute && facts.HasAudio ? T("Ton entfernt – unter „Bearbeiten“ wieder einschalten", "Sound removed – turn it back on under “Edit”") : facts.HasAudio ? null : T("Dieses Video hat keinen Ton", "This video has no sound"));
         }
 
         ShowFacts(facts);
@@ -265,7 +266,7 @@ public sealed partial class VideoPage
 
     private void ShowSaveState()
     {
-        _saveText.Text = IsSaving ? "Wird gespeichert …" : HasUnsaved ? "Nicht gespeichert" : "Gespeichert";
+        _saveText.Text = IsSaving ? T("Wird gespeichert …", "Saving …") : HasUnsaved ? T("Nicht gespeichert", "Not saved") : T("Gespeichert", "Saved");
         _saveChip.IsVisible = LibraryService.CanWrite;
     }
 
@@ -327,7 +328,7 @@ public sealed partial class VideoPage
         {
             if (version == _editVersion)
             {
-                ShowNote($"Die Änderung konnte nicht gespeichert werden: {exception.Message}");
+                ShowNote(F("Die Änderung konnte nicht gespeichert werden: {0}", "The change could not be saved: {0}", exception.Message));
             }
         }
         finally
@@ -367,12 +368,12 @@ public sealed partial class VideoPage
         {
             // the turn and mirror shown – also one the save of the edit has not written yet
             var still = await VideoService.SaveFrameAsync(video.Id, player.PositionMs, _rotation, _flip);
-            ShowNote($"Standbild „{still.FileName}“ gespeichert.");
+            ShowNote(F("Standbild „{0}“ gespeichert.", "Still “{0}” saved.", still.FileName));
         }
         catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException
                                               or Core.Video.VideoDecodeException)
         {
-            ShowNote($"Das Standbild konnte nicht gespeichert werden: {exception.Message}");
+            ShowNote(F("Das Standbild konnte nicht gespeichert werden: {0}", "The still could not be saved: {0}", exception.Message));
         }
     }
 
@@ -390,13 +391,13 @@ public sealed partial class VideoPage
             var (copy, cut) = await VideoService.SaveCopyAsync(video.Id);
             var (start, _) = _edit.Range(_controller.Player?.Facts?.DurationMs ?? video.DurationMs ?? 0);
             ShowNote(cut.StartMs < start - 1
-                ? $"Kopie gespeichert. Sie beginnt beim Schlüsselbild bei {Formats.VideoTimeExact(cut.StartMs)} – genau schneiden kann MatPhoto noch nicht."
-                : $"Kopie „{copy.FileName}“ gespeichert.");
+                ? F("Kopie gespeichert. Sie beginnt beim Schlüsselbild bei {0} – genau schneiden kann MatPhoto noch nicht.", "Copy saved. It starts at the keyframe at {0} – MatPhoto cannot cut to the exact frame yet.", Formats.VideoTimeExact(cut.StartMs))
+                : F("Kopie „{0}“ gespeichert.", "Copy “{0}” saved.", copy.FileName));
         }
         catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException
                                               or Core.Video.VideoDecodeException)
         {
-            ShowNote($"Die Kopie konnte nicht gespeichert werden: {exception.Message}");
+            ShowNote(F("Die Kopie konnte nicht gespeichert werden: {0}", "The copy could not be saved: {0}", exception.Message));
         }
     }
 

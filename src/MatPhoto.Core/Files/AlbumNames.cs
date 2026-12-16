@@ -93,6 +93,10 @@ public static partial class AlbumNames
     [GeneratedRegex(@"^(dcim|camera|kamera|camera roll|aufnahmen|pictures|bilder|fotos|photos|images|img|videos|movies|screenshots|bildschirmfotos|download|downloads|whatsapp|whatsapp images|whatsapp video|whatsapp animated gifs|telegram|telegram images|signal|sent|private|inbox|eingang|import|imports|upload|uploads|neu|new|misc|sonstiges|temp|tmp|\d{3}[a-z_]{5}|\d{3}_\d{4}|\d{3}media|\d{1,4})$", RegexOptions.IgnoreCase)]
     private static partial Regex GenericRegex();
 
+    /// <summary>A folder that is only a month (<c>2026.11</c>, <c>2026-11</c>, <c>202611</c>): the backup of a phone sorts its photos so.</summary>
+    [GeneratedRegex(@"^(?:19|20)\d{2}[.\-_ ]?(?:0[1-9]|1[0-2])$")]
+    private static partial Regex MonthRegex();
+
     /// <summary>A year at the start of a folder name and the rest (<c>2010 Ausflug Hamburg</c> → 2010, <c>Ausflug Hamburg</c>).</summary>
     public static (int? Year, string Title) ParseYear(string name)
     {
@@ -101,13 +105,14 @@ public static partial class AlbumNames
     }
 
     /// <summary>
-    /// The folder of an import that is an album a person made: the source folder without folders that are only a day (<c>2010 Urlaub Berlin/20100127</c> →
-    /// <c>2010 Urlaub Berlin</c>); null when what is left names no album (no folder, <c>DCIM/100CANON</c>, <c>WhatsApp Images</c>, <c>Fotos/2010</c>).
+    /// The folder of an import that is an album a person made: the source folder without folders that are only a day or a month (<c>2010 Urlaub Berlin/20100127</c>
+    /// → <c>2010 Urlaub Berlin</c>); null when what is left names no album (no folder, <c>DCIM/100CANON</c>, <c>WhatsApp Images</c>, <c>Fotos/2010</c>, the
+    /// <c>2026/2026.11</c> of a phone's backup).
     /// </summary>
     public static string? AlbumFolderOf(string? sourceFolder)
     {
         var parts = (sourceFolder ?? string.Empty).Split('/', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
-        while (parts.Count > 0 && Parse(parts[^1]) is { Date: not null, Title.Length: 0 })
+        while (parts.Count > 0 && (Parse(parts[^1]) is { Date: not null, Title.Length: 0 } || MonthRegex().IsMatch(parts[^1])))
         {
             parts.RemoveAt(parts.Count - 1);
         }

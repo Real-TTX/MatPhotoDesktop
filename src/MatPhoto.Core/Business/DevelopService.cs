@@ -60,9 +60,10 @@ public static class DevelopService
         var (settings, confirmation) = await ReadCurrentAsync(id, cancellationToken);
         return confirmation switch
         {
-            Confirmation.Offline => throw new BusinessException("MatPhoto ist gerade nicht erreichbar – Kopieren geht, sobald die Verbindung wieder steht."),
+            Confirmation.Offline => throw new BusinessException(T("MatPhoto ist gerade nicht erreichbar – Kopieren geht, sobald die Verbindung wieder steht.", "MatPhoto can’t be reached right now – copying works again once the connection is back.")),
             Confirmation.Unread => throw new BusinessException(
-                "Die Entwicklung dieses Fotos kann MatPhoto gerade nicht lesen – Kopieren geht, sobald MatPhoto sie wieder gelesen hat."),
+                T("Die Entwicklung dieses Fotos kann MatPhoto gerade nicht lesen – Kopieren geht, sobald MatPhoto sie wieder gelesen hat.",
+                    "MatPhoto can’t read the development of this photo right now – copying works again once MatPhoto has read it.")),
             _ => settings,
         };
     }
@@ -79,15 +80,15 @@ public static class DevelopService
             var (settings, confirmation) = await ReadCurrentAsync(id, cancellationToken);
             return new DevelopReading(settings, confirmation switch
             {
-                Confirmation.Offline => "MatPhoto ist gerade nicht erreichbar – die Entwicklung kann unvollständig sein.",
-                Confirmation.Unread => "MatPhoto kann die Entwicklung dieses Fotos gerade nicht lesen – sie kann unvollständig sein.",
+                Confirmation.Offline => T("MatPhoto ist gerade nicht erreichbar – die Entwicklung kann unvollständig sein.", "MatPhoto can’t be reached right now – the development may be incomplete."),
+                Confirmation.Unread => T("MatPhoto kann die Entwicklung dieses Fotos gerade nicht lesen – sie kann unvollständig sein.", "MatPhoto can’t read the development of this photo right now – it may be incomplete."),
                 _ => null,
             });
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Platform.StorageException)
         {
             Infrastructure.Log.Warning($"Development of photo {id}: {exception.Message}");
-            return new DevelopReading(Get(id), $"Die Entwicklung konnte nicht gelesen werden ({exception.Message}) – sie kann unvollständig sein.");
+            return new DevelopReading(Get(id), F("Die Entwicklung konnte nicht gelesen werden ({0}) – sie kann unvollständig sein.", "The development could not be read ({0}) – it may be incomplete.", exception.Message));
         }
     }
 
@@ -142,7 +143,7 @@ public static class DevelopService
 
     public static Task ApplyPresetAsync(IReadOnlyCollection<long> ids, Guid presetId, CancellationToken cancellationToken = default)
     {
-        var preset = PresetService.FindDevelop(presetId) ?? throw new BusinessException("Diese Vorgabe gibt es nicht mehr.");
+        var preset = PresetService.FindDevelop(presetId) ?? throw new BusinessException(T("Diese Vorgabe gibt es nicht mehr.", "This preset no longer exists."));
         return PasteAsync(ids, preset.Settings, cancellationToken);
     }
 
@@ -201,8 +202,10 @@ public static class DevelopService
 
         if (incomplete)
         {
-            throw new BusinessException("MatPhoto hat die Entwicklung nicht vollständig gespeichert – diese MatPhoto-Version kennt noch nicht jedes Werkzeug "
-                + "(Verstärken, Struktur, Himmel, Farbstimmung …). Bitte MatPhoto aktualisieren.");
+            throw new BusinessException(T("MatPhoto hat die Entwicklung nicht vollständig gespeichert – diese MatPhoto-Version kennt noch nicht jedes Werkzeug "
+                + "(Verstärken, Struktur, Himmel, Farbstimmung …). Bitte MatPhoto aktualisieren.",
+                "MatPhoto did not save the whole development – this version of MatPhoto doesn’t know every tool yet "
+                + "(Enhance, Texture, Sky, Color grading …). Please update MatPhoto."));
         }
     }
 

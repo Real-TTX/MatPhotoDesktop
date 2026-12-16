@@ -46,12 +46,12 @@ public sealed class VideoEditPanel : Border
     public VideoEditPanel()
     {
         Padding = new Thickness(14, 12, 12, 12);
-        AutomationProperties.SetName(_start, "Anfang des Ausschnitts");
-        AutomationProperties.SetName(_end, "Ende des Ausschnitts");
-        AutomationProperties.SetName(_startText, "Anfang");
-        AutomationProperties.SetName(_endText, "Ende");
-        AutomationProperties.SetName(_mute, "Ton entfernen");
-        AutomationProperties.SetName(_flip, "Spiegeln");
+        AutomationProperties.SetName(_start, T("Anfang des Ausschnitts", "Start of the trim"));
+        AutomationProperties.SetName(_end, T("Ende des Ausschnitts", "End of the trim"));
+        AutomationProperties.SetName(_startText, T("Anfang", "Start"));
+        AutomationProperties.SetName(_endText, T("Ende", "End"));
+        AutomationProperties.SetName(_mute, T("Ton entfernen", "Remove sound"));
+        AutomationProperties.SetName(_flip, T("Spiegeln", "Flip"));
         _playhead.Use(Border.BackgroundProperty, "Mat.Accent");
         _range.Use(Border.BackgroundProperty, "Mat.AccentSoftStrong");
         var rail = new Border { Height = 6, VerticalAlignment = VerticalAlignment.Center, CornerRadius = new CornerRadius(3) }.Use(Border.BackgroundProperty, "Mat.Surface2");
@@ -77,20 +77,20 @@ public sealed class VideoEditPanel : Border
         _endText.KeyDown += (_, e) => CommitOnEnter(e, start: false);
         _startText.LostFocus += (_, _) => Commit(start: true);
         _endText.LostFocus += (_, _) => Commit(start: false);
-        StartHere = Ui.Button("chevron-right", "Anfang hier (I)");
-        EndHere = Ui.Button("chevron-left", "Ende hier (O)");
-        var resetRange = Ui.Button("restore", "Zurücksetzen");
+        StartHere = Ui.Button("chevron-right", T("Anfang hier (I)", "Start here (I)"));
+        EndHere = Ui.Button("chevron-left", T("Ende hier (O)", "End here (O)"));
+        var resetRange = Ui.Button("restore", T("Zurücksetzen", "Reset"));
         StartHere.Click += (_, _) => HereRequested?.Invoke(this, true);
         EndHere.Click += (_, _) => HereRequested?.Invoke(this, false);
         resetRange.Click += (_, _) => Raise(_edit with { TrimStartMs = 0, TrimEndMs = null }, _rotation, _isFlipped);
-        AutomationProperties.SetName(resetRange, "Ausschnitt zurücksetzen");
+        AutomationProperties.SetName(resetRange, T("Ausschnitt zurücksetzen", "Reset trim"));
 
-        var turnLeft = Ui.Button("refresh", "Nach links drehen");
-        turnLeft.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Ui.TurnIcon(right: false, 16), new TextBlock { Text = "Links" } } };
-        var turnRight = Ui.Button("refresh", "Nach rechts drehen");
-        turnRight.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Ui.TurnIcon(right: true, 16), new TextBlock { Text = "Rechts" } } };
-        AutomationProperties.SetName(turnLeft, "Nach links drehen");
-        AutomationProperties.SetName(turnRight, "Nach rechts drehen");
+        var turnLeft = Ui.Button("refresh", T("Nach links drehen", "Rotate left"));
+        turnLeft.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Ui.TurnIcon(right: false, 16), new TextBlock { Text = T("Links", "Left") } } };
+        var turnRight = Ui.Button("refresh", T("Nach rechts drehen", "Rotate right"));
+        turnRight.Content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { Ui.TurnIcon(right: true, 16), new TextBlock { Text = T("Rechts", "Right") } } };
+        AutomationProperties.SetName(turnLeft, T("Nach links drehen", "Rotate left"));
+        AutomationProperties.SetName(turnRight, T("Nach rechts drehen", "Rotate right"));
         turnLeft.Click += (_, _) => TurnRequested?.Invoke(this, -1);
         turnRight.Click += (_, _) => TurnRequested?.Invoke(this, 1);
         _flip.IsCheckedChanged += (_, _) =>
@@ -108,26 +108,26 @@ public sealed class VideoEditPanel : Border
             }
         };
 
-        PosterHere = Ui.Button("image", "Aktuelles Bild als Titelbild (T)");
-        var automatic = Ui.Button("restore", "Automatisch");
+        PosterHere = Ui.Button("image", T("Aktuelles Bild als Titelbild (T)", "Current frame as poster frame (T)"));
+        var automatic = Ui.Button("restore", T("Automatisch", "Automatic"));
         PosterHere.Click += (_, _) => PosterRequested?.Invoke(this, EventArgs.Empty);
         automatic.Click += (_, _) => Raise(_edit with { PosterTimeMs = null }, _rotation, _isFlipped);
-        AutomationProperties.SetName(automatic, "Titelbild automatisch");
-        var resetAll = Ui.Button("restore", "Alles zurücksetzen");
+        AutomationProperties.SetName(automatic, T("Titelbild automatisch", "Automatic poster frame"));
+        var resetAll = Ui.Button("restore", T("Alles zurücksetzen", "Reset all"));
         resetAll.Click += (_, _) => Raise(VideoEdit.Empty, 0, false);
 
         _muteNote.Themed("MatText.Muted");
         _posterText.Themed("MatText.Muted");
         _footer.Themed("MatText.Muted");
-        _tools.Children.Add(Group("Kürzen",
-            Label("Anfang"), _start, _track, Label("Ende"), _end,
-            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Field("Anfang", _startText), Field("Ende", _endText) } },
+        _tools.Children.Add(Group(T("Kürzen", "Trim"),
+            Label(T("Anfang", "Start")), _start, _track, Label(T("Ende", "End")), _end,
+            new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { Field(T("Anfang", "Start"), _startText), Field(T("Ende", "End"), _endText) } },
             new WrapPanel { Children = { Spaced(StartHere), Spaced(EndHere), Spaced(resetRange) } }));
-        _tools.Children.Add(Group("Drehen und spiegeln",
+        _tools.Children.Add(Group(T("Drehen und spiegeln", "Rotate and flip"),
             new WrapPanel { Children = { Spaced(turnLeft), Spaced(turnRight) } },
-            Row("Spiegeln", _flip)));
-        _tools.Children.Add(Group("Ton", Row("Ton entfernen", _mute), _muteNote));
-        _tools.Children.Add(Group("Titelbild", _poster, _posterText, new WrapPanel { Children = { Spaced(PosterHere), Spaced(automatic) } }));
+            Row(T("Spiegeln", "Flip"), _flip)));
+        _tools.Children.Add(Group(T("Ton", "Sound"), Row(T("Ton entfernen", "Remove sound"), _mute), _muteNote));
+        _tools.Children.Add(Group(T("Titelbild", "Poster frame"), _poster, _posterText, new WrapPanel { Children = { Spaced(PosterHere), Spaced(automatic) } }));
         _tools.Children.Add(_footer);
         _tools.Children.Add(resetAll);
         _locked.Themed("MatText.Muted");
@@ -186,7 +186,7 @@ public sealed class VideoEditPanel : Border
         _isSetting = false;
         var hasSound = facts?.HasAudio ?? true;
         _mute.IsEnabled = hasSound;
-        _muteNote.Text = hasSound ? "" : "Dieses Video hat keinen Ton";
+        _muteNote.Text = hasSound ? "" : T("Dieses Video hat keinen Ton", "This video has no sound");
         _muteNote.IsVisible = !hasSound;
         _footer.Text = footer;
     }
@@ -214,7 +214,7 @@ public sealed class VideoEditPanel : Border
         _isSetting = false;
         _startText.Text = Formats.VideoTimeExact(start);
         _endText.Text = Formats.VideoTimeExact(Math.Min(end, _durationMs));
-        _posterText.Text = edit.PosterTimeMs is { } poster ? $"Titelbild bei {Formats.VideoTimeExact(poster)}" : "Titelbild: automatisch";
+        _posterText.Text = edit.PosterTimeMs is { } poster ? F("Titelbild bei {0}", "Poster frame at {0}", Formats.VideoTimeExact(poster)) : T("Titelbild: automatisch", "Poster frame: automatic");
         ShowTrack();
     }
 

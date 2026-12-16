@@ -27,24 +27,29 @@ public static class VideoLicenses
 
     /// <summary>The line of Über for a data folder (the snapshots show a typical one).</summary>
     public static string NoticeFor(string dataFolder) =>
-        $"Videos: FFmpeg {Versions.Ffmpeg} (LGPL 2.1 oder später), OpenAL Soft {Versions.OpenAl} (LGPL 2.0 oder später), zlib (zlib-Lizenz) – unverändert aus "
-        + $"ihren Quellen gebaut (GitHub-Release {ReleaseTag}, mit Quelltext und Build-Skript) – und FFmpeg.AutoGen (MIT). Die Bibliotheken lassen sich "
-        + $"durch eigene derselben Version ersetzen: in den Ordner {Path.Combine(dataFolder, "video-libs")} legen oder MATPHOTO_VIDEO_LIBS auf "
-        + "ihren Ordner setzen.";
+        F("Videos: FFmpeg {0} (LGPL 2.1 oder später), OpenAL Soft {1} (LGPL 2.0 oder später), zlib (zlib-Lizenz) – unverändert aus "
+          + "ihren Quellen gebaut (GitHub-Release {2}, mit Quelltext und Build-Skript) – und FFmpeg.AutoGen (MIT). Die Bibliotheken lassen sich "
+          + "durch eigene derselben Version ersetzen: in den Ordner {3} legen oder MATPHOTO_VIDEO_LIBS auf "
+          + "ihren Ordner setzen.",
+          "Videos: FFmpeg {0} (LGPL 2.1 or later), OpenAL Soft {1} (LGPL 2.0 or later), zlib (zlib license) – built unmodified from "
+          + "their sources (GitHub release {2}, with source code and build script) – and FFmpeg.AutoGen (MIT). You can replace the libraries "
+          + "with your own of the same version: put them into the folder {3} or set MATPHOTO_VIDEO_LIBS to "
+          + "their folder.",
+          Versions.Ffmpeg, Versions.OpenAl, ReleaseTag, Path.Combine(dataFolder, "video-libs"));
 
     /// <summary>What Über says of the libraries in use: their version and licence, shipped or replaced by the person's own (from where).</summary>
     public static string InUse()
     {
         if (!VideoSupport.IsAvailable)
         {
-            return $"nicht verfügbar ({VideoSupport.Error})";
+            return F("nicht verfügbar ({0})", "not available ({0})", VideoSupport.Error);
         }
 
         var folder = VideoSupport.LibraryFolder ?? "";
         static bool Same(string? one, string other) =>
             !string.IsNullOrEmpty(one) && Path.GetFullPath(one).TrimEnd(Path.DirectorySeparatorChar).Equals(Path.GetFullPath(other).TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase);
         var own = Same(Environment.GetEnvironmentVariable("MATPHOTO_VIDEO_LIBS"), folder) || Same(Path.Combine(AppPaths.DataDirectory, "video-libs"), folder);
-        return $"FFmpeg {VideoSupport.Version} ({VideoSupport.License}) – {(own ? $"eigene Bibliotheken aus {folder}" : "mitgeliefert")}";
+        return $"FFmpeg {VideoSupport.Version} ({VideoSupport.License}) – {(own ? F("eigene Bibliotheken aus {0}", "own libraries from {0}", folder) : T("mitgeliefert", "included"))}";
     }
 
     /// <summary>Every licence text, by file name (<c>FFmpeg-COPYING.LGPLv2.1</c>, <c>OpenAL-Soft-COPYING</c>, <c>zlib-LICENSE</c> …).</summary>

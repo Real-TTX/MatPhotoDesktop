@@ -35,6 +35,12 @@ internal sealed class LibrarySession : IDisposable
     /// <summary>The timer of rejected photos looks at once (its setting changed): the watch loop takes it at its next round.</summary>
     public bool RejectedTrashDue { get => _rejectedTrashDue; set => _rejectedTrashDue = value; }
 
+    /// <summary>
+    /// At the opening the index still held the import folder as albums (an index of a MatPhoto before it, <see cref="CatalogStore.HoldsImportsFolder"/>): the
+    /// first scan lets them go at once, and the import page says once where those photos are now.
+    /// </summary>
+    public bool ImportsLeftIndex { get; set; }
+
     /// <summary>One scan of this library after the other (Neu einlesen, the watch loop, an import). Per library: a scan of a closed one never holds up the next.</summary>
     public SemaphoreSlim ScanGate { get; } = new(1, 1);
 

@@ -15,6 +15,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- the texts that reach a person, German first: T("Speichern", "Save") (MatDesign docs/LANGUAGES.md) -->
+    <Using Include="MatPhoto.Core.Infrastructure.CoreLanguage" Static="true" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="MatPhoto.Tests" />
     <InternalsVisibleTo Include="MatPhoto" />
     <InternalsVisibleTo Include="MatPhoto.UiTests" />
