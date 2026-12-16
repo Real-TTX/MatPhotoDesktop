@@ -225,7 +225,7 @@ public sealed partial class ImportPage
 
     private async Task SaveForLater()
     {
-        if (_plan is not { Token: not null } plan || _running is not null)
+        if (_plan is not { Token: not null } plan || _running is not null || _serverBusy)
         {
             return;
         }
@@ -248,7 +248,7 @@ public sealed partial class ImportPage
 
     private async Task AbortServer()
     {
-        if (_plan is not { Token: { } token } plan || _running is not null)
+        if (_plan is not { Token: { } token } plan || _running is not null || _serverBusy)
         {
             return;
         }
@@ -307,13 +307,13 @@ public sealed partial class ImportPage
 
     private async Task EditOnServerAsync(Func<ImportPlan, CancellationToken, Task<ServerImport>> edit, Action? after)
     {
-        if (_plan is not { Token: { } token } plan || _running is not null || !_reviewPanel.IsHitTestVisible)
+        if (_plan is not { Token: { } token } plan || _running is not null || _serverBusy)
         {
             return;
         }
 
-        // the review takes no other edit while MatPhoto answers (its answer replaces the albums)
-        _reviewPanel.IsHitTestVisible = false;
+        // the review takes no other edit while MatPhoto answers (its answer replaces the albums): nothing is changed, saved, imported or cancelled meanwhile
+        SetServerBusy(true);
         try
         {
             var answer = await edit(plan with { Groups = [.. _groups], Into = Into }, CancellationToken.None);
@@ -334,7 +334,7 @@ public sealed partial class ImportPage
         catch (BusinessException exception) when (exception.Field is null)
         {
             // the import is no longer in review (another device started or cancelled it): as MatPhoto has it now
-            _reviewPanel.IsHitTestVisible = true;
+            SetServerBusy(false);
             await OpenAsync(cancellation => ImportService.ServerImportAsync(token, cancellation), exception.Message, quiet: true);
         }
         catch (LibraryClosedException)
@@ -347,8 +347,26 @@ public sealed partial class ImportPage
         }
         finally
         {
-            _reviewPanel.IsHitTestVisible = true;
+            if (_serverBusy)
+            {
+                SetServerBusy(false);
+            }
         }
+    }
+
+    /// <summary>
+    /// While MatPhoto answers a move, a new album or a merge: the cards, "Aussortieren", the bar of the chosen photos, the actions of the viewer, "Neue Alben in"
+    /// and the foot are off (a change made meanwhile would be replaced by the answer, a run would start from what is no longer so).
+    /// </summary>
+    private void SetServerBusy(bool busy)
+    {
+        _serverBusy = busy;
+        _reviewPanel.IsEnabled = !busy;
+        _selectionBar.IsEnabled = !busy;
+        _viewerActions.IsEnabled = !busy;
+        _into.IsEnabled = !busy && LibraryService.CanWrite;
+        _later.IsEnabled = _abort.IsEnabled = !busy && LibraryService.CanWrite;
+        ShowSummary();
     }
 
     /// <summary>MatPhoto's answer to an edit: its albums (an album it left as it was keeps its card), "Neue Alben in" as chosen here.</summary>

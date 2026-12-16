@@ -268,7 +268,7 @@ public sealed partial class ImportPage
         var places = ImportService.IntoChoices(plan).ToList();
         _into.ItemsSource = places;
         _into.SelectedItem = places.FirstOrDefault(place => place.Path == plan.Into) ?? places.FirstOrDefault();
-        _into.IsEnabled = LibraryService.CanWrite;
+        _into.IsEnabled = LibraryService.CanWrite && !_serverBusy;
         ShowPlan();
     }
 
@@ -364,7 +364,7 @@ public sealed partial class ImportPage
     /// <summary>"Importieren" and "Andere Quelle" – of MatPhoto's review "Importieren", "Für später speichern", "Import abbrechen".</summary>
     private void ShowReviewFooter()
     {
-        _later.IsEnabled = _abort.IsEnabled = LibraryService.CanWrite;
+        _later.IsEnabled = _abort.IsEnabled = LibraryService.CanWrite && !_serverBusy;
         _frame.SetFooter(_plan?.Token is null
             ? new ActionBar { Children = { Loose(_import), Loose(_other) } }
             : new ActionBar { Children = { Loose(_import), Loose(_later), Loose(_abort) } });
@@ -433,6 +433,11 @@ public sealed partial class ImportPage
     /// <summary>Changes files of the review: their albums' cards, their tiles, the summary follow; "Aussortieren" is built again when it changed.</summary>
     private void ChangeItems(IReadOnlyCollection<string> keys, Func<ImportItem, ImportItem> change, bool cleanupChanged)
     {
+        if (_serverBusy)
+        {
+            return; // MatPhoto's answer to a move or a merge replaces the albums: nothing changes before it
+        }
+
         var wanted = keys.ToHashSet(StringComparer.Ordinal);
         var touched = new List<string>();
         for (var index = 0; index < _groups.Count; index++)
@@ -524,7 +529,7 @@ public sealed partial class ImportPage
             + (skipped > 0 ? F(" · {0} übersprungen", " · {0} skipped", Formats.Count(skipped)) : "");
         _summary.Text = $"{first}\n{second}";
         var cleans = _plan.InPlace && _plan.Duplicates.Any(item => item.IsDuplicate);
-        _import.IsEnabled = (imports > 0 || discarded > 0 || cleans) && LibraryService.CanWrite;
+        _import.IsEnabled = (imports > 0 || discarded > 0 || cleans) && LibraryService.CanWrite && !_serverBusy;
     }
 
     /// <summary>The name of an album of the review: its title, else its date, else "Neues Album".</summary>
@@ -662,7 +667,7 @@ public sealed partial class ImportPage
         void Change(Func<ImportGroup, ImportGroup> change)
         {
             var index = _groups.FindIndex(candidate => candidate.Key == key);
-            if (index >= 0)
+            if (index >= 0 && !_serverBusy)
             {
                 _groups[index] = change(_groups[index]);
                 Update();

@@ -416,6 +416,49 @@ public sealed class InboxWindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task While_matphoto_answers_a_move_the_review_takes_no_other_edit_and_nothing_starts()
+    {
+        var server = await OpenMatPhotoAsync();
+        var window = await TestData.WindowAsync();
+        window.ShowImport();
+        var page = window.ImportPage;
+        await page.WaitingLoaded;
+        await page.SortAsync(Assert.Single(page.Waiting));
+        await page.ServerDone;
+        await page.PicturesLoaded;
+        await TestData.SettleAsync();
+        var token = page.Plan!.Token!;
+        string Key(string name) => page.Groups.SelectMany(group => group.Items).Single(item => item.FileName == name).SourcePath;
+
+        // MatPhoto takes its time with the move: the review is off, a fate set meanwhile changes nothing, "Importieren" starts nothing
+        server.HoldImportEdit = new TaskCompletionSource();
+        server.ImportEditTaken = new TaskCompletionSource();
+        page.MoveTo([Key("IMG_A3.JPG")], page.Cards[1].Key);
+        var moving = page.ServerDone;
+        await TestData.UntilAsync(() => server.ImportEditTaken.Task.IsCompleted, "the move sent");
+        Assert.False(page.ImportButton.IsEnabled || page.IntoBox.IsEnabled || page.SelectionBar.IsEnabled);
+        page.SetFates([Key("IMG_B1.JPG")], ImportFate.Discard);
+        Assert.Null(page.Groups.SelectMany(group => group.Items).Single(item => item.FileName == "IMG_B1.JPG").Fate);
+        var decided = server.Decisions.Count;
+        page.ImportButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        page.GetVisualDescendants().OfType<Button>().Single(button => Shows(button, "Für später speichern")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+        // the answer: the photo moved, the review on again, nothing else sent
+        server.HoldImportEdit.SetResult();
+        server.HoldImportEdit = null;
+        await moving;
+        await TestData.SettleAsync();
+        Assert.Equal(decided, server.Decisions.Count);
+        Assert.Equal("review", server.Import(token).State);
+        Assert.Equal([2, 3], page.Groups.Select(group => group.Items.Count));
+        Assert.True(page.ImportButton.IsEnabled && page.IntoBox.IsEnabled);
+        page.SetFates([Key("IMG_B1.JPG")], ImportFate.Discard);
+        Assert.Equal(ImportFate.Discard, page.Groups.SelectMany(group => group.Items).Single(item => item.FileName == "IMG_B1.JPG").Fate);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task An_older_matphoto_is_said_once_and_a_review_is_cancelled_with_its_files_waiting()
     {
         var server = new FakeMatPhoto { KnowsImportEdits = false };

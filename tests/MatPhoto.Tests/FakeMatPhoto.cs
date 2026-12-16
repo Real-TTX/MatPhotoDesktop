@@ -389,7 +389,15 @@ internal sealed partial class FakeMatPhoto : HttpMessageHandler
 
         if (parts[0] == "import")
         {
-            return ImportRequest(request.Method, parts[1..], request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken));
+            var importBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
+            if (HoldImportEdit is { } held && parts is [_, _, "move" or "merge"])
+            {
+                // MatPhoto answers a move or a merge later (a slow connection): what the app does meanwhile is seen
+                ImportEditTaken?.TrySetResult();
+                await held.Task.WaitAsync(cancellationToken);
+            }
+
+            return ImportRequest(request.Method, parts[1..], importBody);
         }
 
         if (parts[2..] is ["inbox-rules"])

@@ -67,6 +67,9 @@ public sealed partial class ImportPage : UserControl
     /// <summary>The save of MatPhoto's review when the page went (a reopening waits for it).</summary>
     private Task _serverSave = Task.CompletedTask;
 
+    /// <summary>MatPhoto answers a move, a new album or a merge (<see cref="SetServerBusy"/>).</summary>
+    private bool _serverBusy;
+
     public ImportPage()
     {
         _progress.Themed("MatProgress");
@@ -455,7 +458,7 @@ public sealed partial class ImportPage : UserControl
     /// <summary>The third step: copy or move (within the library always moved), with progress; then the result.</summary>
     private async Task RunAsync()
     {
-        if (_plan is null || _running is not null)
+        if (_plan is null || _running is not null || _serverBusy)
         {
             return;
         }

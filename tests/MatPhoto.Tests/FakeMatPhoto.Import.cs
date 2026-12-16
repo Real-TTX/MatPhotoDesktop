@@ -57,6 +57,11 @@ internal sealed partial class FakeMatPhoto
     /// <summary>The bodies of <c>decide</c>, as sent.</summary>
     public List<JsonObject> Decisions { get; } = [];
 
+    /// <summary>Not null: a <c>move</c> or <c>merge</c> waits for this before MatPhoto answers it (<see cref="ImportEditTaken"/> says it arrived).</summary>
+    public TaskCompletionSource? HoldImportEdit { get; set; }
+
+    public TaskCompletionSource? ImportEditTaken { get; set; }
+
     /// <summary>
     /// A folder of the import folder of a library (<paramref name="library"/>: another one than this library's too) with these files – a phone's backup.
     /// <paramref name="noThumb"/>: files MatPhoto has no thumbnail of.
