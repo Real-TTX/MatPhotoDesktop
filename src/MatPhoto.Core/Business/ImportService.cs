@@ -772,6 +772,9 @@ public static partial class ImportService
 
         var ordered = Ordered(items).ToList();
         var kept = group.TitleEdited || group.ExistingAlbumPath.Length > 0;
+
+        // files without a date of their own name no day: the group keeps its date while none of its files has one
+        var undated = ordered.All(item => item.DateSource == ImportDateSource.FileTime);
         var described = group.Reason switch
         {
             ImportReason.Folder when group.Key.StartsWith("folder:", StringComparison.Ordinal) => DescribeFolder(ordered, group.Key["folder:".Length..]),
@@ -781,7 +784,7 @@ public static partial class ImportService
         return described with
         {
             Key = group.Key,
-            Date = kept ? group.Date : described.Date,
+            Date = kept || undated ? group.Date : described.Date,
             Title = kept ? group.Title : described.Title,
             TitleEdited = group.TitleEdited,
             ExistingAlbumPath = group.ExistingAlbumPath,
@@ -1009,16 +1012,20 @@ public static partial class ImportService
         return group with { Date = date, Title = title };
     }
 
-    /// <summary>An album of files close in time: the date of its first photo and the town (else the country) most of them were taken in.</summary>
+    /// <summary>
+    /// An album of files close in time: the date of its first photo with a date of its own (a file that has only its file time names no day; none: today, as
+    /// <see cref="Suggest"/> names the files without a date) and the town (else the country) most of them were taken in.
+    /// </summary>
     private static ImportGroup Describe(List<ImportItem> items, ImportReason reason, string key)
     {
+        var dated = items.Where(item => item.DateSource != ImportDateSource.FileTime).ToList();
         var place = items.Where(item => item.Place is not null).GroupBy(item => item.Place).OrderByDescending(group => group.Count()).Select(group => group.Key).FirstOrDefault()
             ?? items.Where(item => item.Country is not null).GroupBy(item => item.Country).OrderByDescending(group => group.Count()).Select(group => group.Key).FirstOrDefault();
         return new ImportGroup
         {
             Key = key,
             Reason = place is not null && reason == ImportReason.Time ? ImportReason.Place : reason,
-            Date = items.Count == 0 ? null : DateOnly.FromDateTime(items.Min(item => item.TakenDate)),
+            Date = items.Count == 0 ? null : DateOnly.FromDateTime(dated.Count > 0 ? dated.Min(item => item.TakenDate) : AppClock.Today),
             Title = place ?? "",
             Place = place,
             Items = [.. items],

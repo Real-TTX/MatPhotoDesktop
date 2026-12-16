@@ -1,5 +1,6 @@
 using MatPhoto.Core.Business;
 using MatPhoto.Core.Files;
+using MatPhoto.Core.Infrastructure;
 using MatPhoto.Core.Models;
 
 namespace MatPhoto.Tests;
@@ -306,6 +307,24 @@ public sealed class ImportSortingTests : IDisposable
 
         Assert.Equal("Group", Assert.Throws<BusinessException>(() => ImportService.MoveItems(groups, [groups[0].Items[0].SourcePath], "time:nicht-da")).Field);
         Assert.Same(groups, ImportService.MoveItems(groups, [groups[0].Items[0].SourcePath], hamburg));
+    }
+
+    [Fact]
+    public void A_file_with_only_its_file_time_names_no_day_of_the_album_it_joins_or_makes()
+    {
+        var scan = Item(new DateTime(2019, 3, 2, 10, 0, 0)) with { DateSource = ImportDateSource.FileTime };
+        var groups = ImportService.Suggest([Item(new DateTime(2024, 7, 14, 10, 0, 0), Hamburg, "Hamburg"), scan], []);
+        var (lake, undated) = (groups.Single(group => group.Reason != ImportReason.NoDate), groups.Single(group => group.Reason == ImportReason.NoDate));
+
+        // dragged onto an album of a day: it keeps that day
+        var moved = ImportService.MoveItems(groups, [scan.SourcePath], lake.Key);
+        Assert.Equal((new DateOnly(2024, 7, 14), "Hamburg", 2), (moved.Single().Date, moved.Single().Title, moved.Single().Items.Count));
+
+        // a new album of it alone: today, as the files without a date are named; one with a dated file takes that file's day
+        var today = DateOnly.FromDateTime(AppClock.Today);
+        Assert.Equal(today, ImportService.NewGroup(groups, [scan.SourcePath]).Single(group => group.Key.StartsWith("manual:", StringComparison.Ordinal)).Date);
+        Assert.Equal(new DateOnly(2024, 7, 14), ImportService.NewGroup(groups, [scan.SourcePath, lake.Items[0].SourcePath]).Single().Date);
+        Assert.Equal(undated.Date, ImportService.MoveItems(groups, [lake.Items[0].SourcePath], undated.Key).Single().Date);
     }
 
     [Fact]
