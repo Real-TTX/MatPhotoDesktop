@@ -291,7 +291,7 @@ jobs:
   macos-arm64:
     needs: [version, macos]
     if: ${{ needs.version.outputs.channel == 'release' || inputs.arm64 }}
-    runs-on: macos-latest
+    runs-on: ${{ github.event_name == 'pull_request' && 'macos-latest' || fromJSON('["self-hosted","macOS","ARM64","mac-mini"]') }}
     timeout-minutes: 30
     steps:
       - uses: actions/download-artifact@v4
