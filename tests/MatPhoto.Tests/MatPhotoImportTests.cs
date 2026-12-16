@@ -272,6 +272,25 @@ public sealed class MatPhotoImportTests : IDisposable
     }
 
     [Fact]
+    public async Task Matphotos_target_folder_where_no_album_lies_yet_stays_the_target()
+    {
+        var server = await OpenAsync();
+        server.DefaultTargetFolder = "Neu importiert";
+        var row = Assert.Single(await ImportService.WaitingAsync());
+        var plan = (await ImportService.WaitForServerAsync((await ImportService.SortOnServerAsync(row)).Token)).Plan;
+
+        Assert.Equal("Neu importiert", plan.Into);
+        var places = ImportService.IntoChoices(plan);
+        Assert.Equal(("Neu importiert", "Neu importiert"), (places[1].Path, places[1].Name));
+        Assert.Single(places, place => place.Path == "Neu importiert");
+        await ImportService.SaveOnServerAsync(plan);
+        Assert.Equal("Neu importiert", server.Decisions[^1]["target"]!["folder"]!.GetValue<string>());
+
+        // a review of this computer offers no such place
+        Assert.DoesNotContain(ImportService.IntoChoices(plan with { Token = null }), place => place.Path == "Neu importiert");
+    }
+
+    [Fact]
     public async Task A_refused_decision_saves_nothing_and_a_cancel_lets_the_files_wait()
     {
         var server = await OpenAsync();

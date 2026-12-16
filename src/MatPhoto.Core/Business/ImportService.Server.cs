@@ -197,9 +197,21 @@ public static partial class ImportService
     public static string ServerAlbumPath(ImportGroup group, string into) =>
         LibraryLayout.Join(MatPhotoImports.ServerFolder(into), AlbumNames.Compose(group.Date, group.Title, LibraryService.Current?.AlbumDateFormat ?? "yyyy.MM.dd"));
 
-    /// <summary>The places of "Neue Alben in" of a review: of MatPhoto's review the top of the library, not its year folders (MatPhoto makes none).</summary>
-    public static IReadOnlyList<AlbumPlace> IntoChoices(ImportPlan plan) =>
-        [.. AlbumService.MoveTargets().Where(place => plan.Token is null || !(place.Path.Length == 0 && LibraryService.Current?.UsesYearFolders == true))];
+    /// <summary>
+    /// The places of "Neue Alben in" of a review: of MatPhoto's review the top of the library, not its year folders (MatPhoto makes none) – and its target folder
+    /// when no album lies there yet (the folder MatPhoto's import setting names, "Neu importiert"): offered under its path right after the top, so it stays the
+    /// target unless the person chooses another.
+    /// </summary>
+    public static IReadOnlyList<AlbumPlace> IntoChoices(ImportPlan plan)
+    {
+        var places = AlbumService.MoveTargets().Where(place => plan.Token is null || !(place.Path.Length == 0 && LibraryService.Current?.UsesYearFolders == true)).ToList();
+        if (plan.Token is not null && plan.Into.Length > 0 && plan.Into != AlbumPlace.LibraryTopPath && !places.Any(place => place.Path.Equals(plan.Into, StringComparison.OrdinalIgnoreCase)))
+        {
+            places.Insert(Math.Min(1, places.Count), new AlbumPlace(plan.Into, plan.Into, 0));
+        }
+
+        return places;
+    }
 
     /// <summary>A small picture of a file of the review: of this computer's file (<see cref="ThumbnailAsync(ImportItem, CancellationToken)"/>) or MatPhoto's.</summary>
     public static Task<byte[]?> ThumbnailAsync(ImportPlan plan, ImportItem item, CancellationToken cancellationToken = default) =>

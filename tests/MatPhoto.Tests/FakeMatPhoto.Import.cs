@@ -54,6 +54,9 @@ internal sealed partial class FakeMatPhoto
     /// <summary>The rules of the inbox of the library: a file whose name starts with <c>Prefix</c> fits (<c>then</c>: suggest, reject or discard).</summary>
     public List<(string Prefix, string Reason, string Then)> Rules { get; } = [("Screenshot", "Bildschirmfotos", "suggest")];
 
+    /// <summary>The folder new albums of an import go into (MatPhoto's import setting of the library, "Neu importiert"; empty: its top).</summary>
+    public string DefaultTargetFolder { get; set; } = "";
+
     /// <summary>The bodies of <c>decide</c>, as sent.</summary>
     public List<JsonObject> Decisions { get; } = [];
 
@@ -318,6 +321,7 @@ internal sealed partial class FakeMatPhoto
             import.Groups.Add(group);
         }
 
+        import.Folder.TargetFolder = import.Folder.TargetFolder.Length == 0 ? DefaultTargetFolder : import.Folder.TargetFolder;
         import.State = "review";
         import.Done = import.Total;
     }
