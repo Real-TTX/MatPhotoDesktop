@@ -551,6 +551,7 @@ internal static class Snapshot
         window.ImportPage.ShowSources();
 
         window.ShowLibraries();
+        window.LibrariesPage.ShowAddressAs(LibraryService.Current!.Id, LibraryShownAs);
         Settle(window);
         Save(window, folder, $"main-libraries-{theme}.png", report);
         window.ShowLibraryForm(LibraryService.List().First(library => library.Kind == LibraryKind.NetworkShare).Id);
