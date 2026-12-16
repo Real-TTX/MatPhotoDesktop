@@ -201,7 +201,8 @@ public sealed class ImportTests : IDisposable
         Assert.Equal("Meerut", Town(28.9800, 77.7064, "Meerut")); // not "Merath"
         Assert.Equal("Hoi An", Town(15.8794, 108.3350, "Hoi An")); // not "Hội An"
         Assert.Equal("Kaneohe", Town(21.3999, -157.7989, "Kaneohe")); // not "Kāne‘ohe"
-        Assert.Equal("Acapulco de Juárez", Town(16.8494, -99.9089, "Acapulco de Juárez")); // not "Acapulco"
+        Assert.Equal("Taxco de Alarcón", Town(18.5571, -99.6051, "Taxco de Alarcón")); // not "Taxco"
+        Assert.Equal("Acapulco", Town(16.8494, -99.9089, "Acapulco de Juárez")); // the short name German uses, a fix
         Assert.Equal("Kalgoorlie", Town(-30.7461, 121.4742, "Kalgoorlie")); // not "Kalgoorlie-Boulder"
         Assert.Equal("Waikato Region", Region(-37.7833, 175.2833, "Waikato Region")); // not "Waikato"
         Assert.Equal("Neu-Delhi", Town(28.6214, 77.2148, "New Delhi"));
