@@ -29,6 +29,9 @@ MatPhoto implements it; until it does, a MatPhoto library in MatPhoto shows "nic
   web session.
 - Errors: status code + `{"message": "…", "field": "…"}` (German message for people). 401 = sign in again, 403 = not allowed,
   404 = gone, 409 = conflict (e.g. an album exists), 413 = too large.
+- Language: every request sends `Accept-Language` with the language of the program (`de` or `en`, since 16.12.2026): MatPhoto answers in it
+  when the account has no language of its own – its messages, the names of the import's albums and the places (`city`, a group's `place`) of its review,
+  which the desktop shows as they come and never names again. Places of the index are the desktop's own (from the positions, `GeoPlaces`).
 - Paths of albums are relative to the library with `/` (`2024/2024.07.14 Sommer am See`), as MatPhoto's folders are.
 
 ## Device sign-in
