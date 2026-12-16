@@ -484,6 +484,7 @@ internal sealed partial class FakeMatPhoto : HttpMessageHandler
                     return Ok(new MatPhotoMediaPage([.. _media.Values.OrderBy(media => media.Id)], null, _revision));
                 case ["changes"]:
                 {
+                    ScanAfterRun(answered: true);
                     var since = long.Parse(query["since"]!);
                     var items = _media.Values.Where(media => _changedAt.GetValueOrDefault(media.Id) > since).ToList();
                     var deleted = _changedAt.Where(entry => entry.Value > since && !_media.ContainsKey(entry.Key)).Select(entry => entry.Key).ToList();

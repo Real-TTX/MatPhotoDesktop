@@ -305,6 +305,9 @@ public sealed record ServerImport
 
     public int Imported { get; init; }
 
+    /// <summary>Of <see cref="Imported"/>, the files that came into this library (not into an album of another library): what its change feed brings.</summary>
+    public int ImportedHere { get; init; }
+
     /// <summary>Not imported: duplicates, skipped and discarded files.</summary>
     public int Skipped { get; init; }
 

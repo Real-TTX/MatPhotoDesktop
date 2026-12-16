@@ -205,7 +205,9 @@ public sealed class MatPhotoImportTests : IDisposable
         Assert.Equal([harbour.Key, trip.Key], merged.Plan.Groups.Select(group => group.Key));
         Assert.Equal(["IMG_A1.JPG", "IMG_A2.JPG", "IMG_A3.JPG", "IMG_B2.JPG"], merged.Plan.Groups[0].Items.Select(item => item.FileName).Order());
 
-        // "Importieren": the run, asked until it is done; the photos into their albums and the index, the skipped one waits, the duplicate is gone
+        // "Importieren": the run, asked until it is done; the photos into their albums and the index – also when MatPhoto's scan records them only some looks
+        // at its change feed after it said done –, the skipped one waits, the duplicate is gone
+        server.ScanRoundsAfterRun = 3;
         var result = await ImportService.RunOnServerAsync(merged.Plan);
         Assert.Equal((5, 1, 0), (result.Imported, result.Waiting, result.Failed));
         Assert.Equal(["2025/2025.05.03 Wanderung im Harz", "2025.05.10 Ausflug"], result.Albums);
@@ -245,9 +247,13 @@ public sealed class MatPhotoImportTests : IDisposable
         var saved = (await ImportService.SaveOnServerAsync(plan with { Groups = [plan.Groups[0], skipped] })).Plan.Groups[1];
         Assert.Equal(shown, saved.Items.Select(item => (item.FileName, saved.FateOf(item))));
 
+        // a scan of MatPhoto that does not come: the result after the patience, the photos come with a later look
+        ImportService.ServerArrivalPatience = TimeSpan.FromMilliseconds(100);
+        server.ScanRoundsAfterRun = 1_000_000;
         var result = await ImportService.RunOnServerAsync(plan with { Groups = [plan.Groups[0], skipped] });
         Assert.Equal((4, 1, 1), (result.Imported, result.Discarded, result.Waiting));
         Assert.Equal(["IMG_B2.JPG"], server.WaitingFiles("Backup Anna iPhone"));
+        Assert.Equal(3, CatalogService.Count(PhotoScope.Everything));
     }
 
     [Fact]

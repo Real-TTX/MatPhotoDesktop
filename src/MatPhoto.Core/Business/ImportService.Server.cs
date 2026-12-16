@@ -25,6 +25,9 @@ public static partial class ImportService
     /// <summary>How often an import MatPhoto works on is asked again.</summary>
     public static TimeSpan ServerPollInterval { get; internal set; } = TimeSpan.FromSeconds(2);
 
+    /// <summary>How long a run that MatPhoto ended waits for its new photos in MatPhoto's change feed (its scan records them after the run).</summary>
+    public static TimeSpan ServerArrivalPatience { get; internal set; } = TimeSpan.FromSeconds(60);
+
     /// <summary>The open library sorts its waiting folders on its server (MatPhoto): "Einsortieren" is <see cref="SortOnServerAsync"/>.</summary>
     public static bool SortsOnServer => LibraryService.Session?.Source is IServerImports;
 
@@ -119,12 +122,14 @@ public static partial class ImportService
 
     /// <summary>
     /// "Importieren" of MatPhoto's review: the review as <paramref name="plan"/> shows it with start, then MatPhoto is asked until it is done; the new photos come
-    /// into the index from MatPhoto's change feed. A run that failed answers what MatPhoto says as an error of the result.
+    /// into the index from MatPhoto's change feed, waited for until MatPhoto recorded them (<see cref="WaitForArrivalsAsync"/>). A run that failed answers what
+    /// MatPhoto says as an error of the result.
     /// </summary>
     public static async Task<ImportResult> RunOnServerAsync(ImportPlan plan, IProgress<WorkProgress>? progress = null, CancellationToken cancellationToken = default)
     {
         var (session, server) = ServerSession(plan);
         session.EnsureWritable();
+        var before = session.Store.Count(PhotoScope.Everything);
         var started = await server.DecideImportAsync(plan, start: true, cancellationToken);
         var import = started.IsWorking ? await WaitForServerAsync(started.Token, progress, cancellationToken) : started;
         switch (import.State)
@@ -135,15 +140,7 @@ public static partial class ImportService
                 throw new BusinessException(T("Der Import wurde abgebrochen.", "The import was canceled."));
         }
 
-        try
-        {
-            await LibraryService.PollAsync(cancellationToken);
-        }
-        catch (Exception ex) when (ex is IOException or Platform.StorageException or HttpRequestException)
-        {
-            Log.Info($"Import: the new photos come with the next look at MatPhoto ({ex.GetType().Name})");
-        }
-
+        await WaitForArrivalsAsync(session, before + import.ImportedHere, cancellationToken);
         var errors = import.Errors.ToList();
         if (import.State == ServerImportState.Failed)
         {
@@ -156,6 +153,41 @@ public static partial class ImportService
             Discarded = import.Discarded,
             Waiting = import.Waiting,
         };
+    }
+
+    /// <summary>
+    /// MatPhoto says "done" before its scan has recorded the files the run moved (the scan it asks for afterwards): its change feed is asked every
+    /// <see cref="ServerPollInterval"/> until the index has <paramref name="wanted"/> photos, at most <see cref="ServerArrivalPatience"/> – the rest comes with
+    /// the next look at MatPhoto.
+    /// </summary>
+    private static async Task WaitForArrivalsAsync(LibrarySession session, int wanted, CancellationToken cancellationToken)
+    {
+        var patience = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try
+            {
+                await LibraryService.PollAsync(cancellationToken);
+            }
+            catch (Exception ex) when (ex is IOException or Platform.StorageException or HttpRequestException)
+            {
+                Log.Info($"Import: the new photos come with the next look at MatPhoto ({ex.GetType().Name})");
+                return;
+            }
+
+            if (session.Store.Count(PhotoScope.Everything) >= wanted)
+            {
+                return;
+            }
+
+            if (patience.Elapsed >= ServerArrivalPatience)
+            {
+                Log.Info("Import: MatPhoto has not recorded every new photo yet; they come with the next look at MatPhoto");
+                return;
+            }
+
+            await Task.Delay(ServerPollInterval, cancellationToken);
+        }
     }
 
     /// <summary>

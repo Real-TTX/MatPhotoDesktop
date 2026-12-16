@@ -16,7 +16,8 @@ namespace MatPhoto.Tests;
 /// <see cref="Rules"/> – a rule that rejects or discards gives the file that fate –, a file the library has as a duplicate), the review (thumbnails, previews,
 /// <c>decide</c> with MatPhoto's refusals – nothing saved, an album without a name refused on every decide, a group id it does not have passed over –,
 /// <c>move</c> and <c>merge</c> with their rules: groups left empty gone, positions 1..n, a new group after the group of the first file), the run
-/// (<see cref="ImportRounds"/> answers <c>importing</c>; in an album switched off only a fate the person gave a file imports it, any discard holds), <c>cancel</c>
+/// (<see cref="ImportRounds"/> answers <c>importing</c>; in an album switched off only a fate the person gave a file imports it, any discard holds; its photos in
+/// <c>changes</c> once <see cref="ScanRoundsAfterRun"/> answers went by, as MatPhoto's scan after the run records them), <c>cancel</c>
 /// (refused only while it imports or when it is done) and the history (named after the storage). An import of an import folder is <c>inbox</c>, never
 /// <c>inPlace</c>. A route MatPhoto does not have answers 401 without JSON (its sign-in of the pages), as the real one does: <see cref="KnowsImportEdits"/>
 /// false is a MatPhoto older than 15.12.2026, <see cref="KnowsImports"/> false one without the import API.
@@ -50,6 +51,15 @@ internal sealed partial class FakeMatPhoto
 
     /// <summary>How many answers after <c>start</c> say <c>importing</c> before it is done.</summary>
     public int ImportRounds { get; set; } = 1;
+
+    /// <summary>
+    /// How many answers of <c>changes</c> after a run go by without the photos it imported (MatPhoto says done before the scan it asks for then has recorded
+    /// them); 0: at once.
+    /// </summary>
+    public int ScanRoundsAfterRun { get; set; }
+
+    private readonly List<Action> _scanAfterRun = [];
+    private int _scanRoundsLeft;
 
     /// <summary>The rules of the inbox of the library: a file whose name starts with <c>Prefix</c> fits (<c>then</c>: suggest, reject or discard).</summary>
     public List<(string Prefix, string Reason, string Then)> Rules { get; } = [("Screenshot", "Bildschirmfotos", "suggest")];
@@ -561,14 +571,18 @@ internal sealed partial class FakeMatPhoto
                     var rejected = (item.Fate ?? group.Fate) == "reject";
                     if (!other)
                     {
-                        var mediaId = (_media.Keys.Select(key => int.TryParse(key, out var number) ? number : 0).DefaultIfEmpty(0).Max() + 1).ToString(CultureInfo.InvariantCulture);
-                        Add(mediaId, album, item.FileName, item.File.Taken, 0);
-                        if (rejected)
+                        var (fileName, taken) = (item.FileName, item.File.Taken);
+                        _scanAfterRun.Add(() =>
                         {
-                            Store(_media[mediaId] with { Marks = _media[mediaId].Marks! with { Flag = "reject" } });
-                        }
+                            var mediaId = (_media.Keys.Select(key => int.TryParse(key, out var number) ? number : 0).DefaultIfEmpty(0).Max() + 1).ToString(CultureInfo.InvariantCulture);
+                            Add(mediaId, album, fileName, taken, 0);
+                            if (rejected)
+                            {
+                                Store(_media[mediaId] with { Marks = _media[mediaId].Marks! with { Flag = "reject" } });
+                            }
 
-                        TouchAlbum(album);
+                            TouchAlbum(album);
+                        });
                     }
 
                     import.Rejected += rejected ? 1 : 0;
@@ -600,6 +614,29 @@ internal sealed partial class FakeMatPhoto
 
         import.State = "done";
         import.Done = import.Total;
+        _scanRoundsLeft = ScanRoundsAfterRun;
+        ScanAfterRun(answered: false);
+    }
+
+    /// <summary>The scan MatPhoto asks for after a run: the photos it imported are recorded once <see cref="ScanRoundsAfterRun"/> answers of <c>changes</c> went by.</summary>
+    private void ScanAfterRun(bool answered)
+    {
+        if (answered && _scanRoundsLeft > 0)
+        {
+            _scanRoundsLeft--;
+        }
+
+        if (_scanRoundsLeft > 0)
+        {
+            return;
+        }
+
+        foreach (var record in _scanAfterRun)
+        {
+            record();
+        }
+
+        _scanAfterRun.Clear();
     }
 
     /// <summary>

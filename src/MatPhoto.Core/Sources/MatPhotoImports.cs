@@ -52,8 +52,9 @@ internal static class MatPhotoImports
 
         // where the files of a done import went: the album of a group, else the folder MatPhoto made of its name in the target folder – never an album of another
         // library (this library has no such album to open)
-        var into = import.Groups
-            .Where(group => group.Items.Any(item => item.State == "imported") && !(group.ExistingAlbum is { } album && album.Library != remote))
+        var here = import.Groups.Where(group => !(group.ExistingAlbum is { } album && album.Library != remote)).ToList();
+        var into = here
+            .Where(group => group.Items.Any(item => item.State == "imported"))
             .Select(group => group.ExistingAlbum is { } album && album.Library == remote && album.Path.Length > 0
                 ? album.Path
                 : LibraryLayout.Join(import.Target.Folder.Trim('/'), AlbumNames.Clean(group.Name)))
@@ -67,6 +68,7 @@ internal static class MatPhotoImports
             Total = import.Total,
             Done = import.Done,
             Imported = import.Imported,
+            ImportedHere = here.Sum(group => group.Items.Count(item => item.State == "imported")),
             Skipped = import.Skipped,
             Failed = import.Failed,
             Rejected = import.Rejected,
