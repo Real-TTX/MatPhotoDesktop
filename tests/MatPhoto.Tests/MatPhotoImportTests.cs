@@ -217,13 +217,14 @@ public sealed class MatPhotoImportTests : IDisposable
         var waits = Assert.Single(await ImportService.WaitingAsync());
         Assert.Equal((1, (string?)null), (waits.Count, waits.Review));
 
-        // "Zuletzt importiert" has it: MatPhoto names it after its storage – after its folder once it tells it, and then only the imports of this library
-        var run = Assert.Single(await ImportService.HistoryAsync(8));
-        Assert.Equal((import.Token, 5, "Familie"), (run.Token, run.Imported, run.Source));
+        // "Zuletzt importiert" has it, named after its folder – only the imports of this library (MatPhoto's path and library, since 16.12.2026)
         server.AddDoneImport(FakeMatPhoto.OtherLibraryId, "Backup Lisa iPhone");
+        var run = Assert.Single(await ImportService.HistoryAsync(8));
+        Assert.Equal((import.Token, 5, "Backup Anna iPhone"), (run.Token, run.Imported, run.Source));
+
+        // an older MatPhoto names it after its storage and lists the imports of every library of the account
+        server.HistoryTellsFolder = false;
         Assert.Equal(["Anderswo", "Familie"], (await ImportService.HistoryAsync(8)).Select(row => row.Source).Order());
-        server.HistoryTellsFolder = true;
-        Assert.Equal("Backup Anna iPhone", Assert.Single(await ImportService.HistoryAsync(8)).Source);
         Assert.Equal("Backup Anna iPhone", MatPhotoImports.ToRun(new MatPhotoImportRowDto { Source = "Familie", Path = "Imports/Backup Anna iPhone/" }, Guid.Empty).Source);
         var elsewhere = MatPhotoImports.ToRun(new MatPhotoImportRowDto { Source = "Anderswo" }, Guid.Empty);
         Assert.Equal("Anderswo", elsewhere.Source);

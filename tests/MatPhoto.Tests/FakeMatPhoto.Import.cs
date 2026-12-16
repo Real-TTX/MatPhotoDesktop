@@ -18,9 +18,9 @@ namespace MatPhoto.Tests;
 /// <c>move</c> and <c>merge</c> with their rules: groups left empty gone, positions 1..n, a new group after the group of the first file), the run
 /// (<see cref="ImportRounds"/> answers <c>importing</c>; in an album switched off only a fate the person gave a file imports it, any discard holds; its photos in
 /// <c>changes</c> once <see cref="ScanRoundsAfterRun"/> answers went by, as MatPhoto's scan after the run records them), <c>cancel</c>
-/// (refused only while it imports or when it is done) and the history (named after the storage). An import of an import folder is <c>inbox</c>, never
-/// <c>inPlace</c>. A route MatPhoto does not have answers 401 without JSON (its sign-in of the pages), as the real one does: <see cref="KnowsImportEdits"/>
-/// false is a MatPhoto older than 15.12.2026, <see cref="KnowsImports"/> false one without the import API.
+/// (refused only while it imports or when it is done) and the history (the storage's name, the folder and the library). An import of an import folder is
+/// <c>inbox</c>, never <c>inPlace</c>. A route MatPhoto does not have answers 401 without JSON (its sign-in of the pages), as the real one does:
+/// <see cref="KnowsImportEdits"/> false is a MatPhoto older than 15.12.2026, <see cref="KnowsImports"/> false one without the import API.
 /// </summary>
 internal sealed partial class FakeMatPhoto
 {
@@ -67,8 +67,11 @@ internal sealed partial class FakeMatPhoto
     /// <summary>The folder new albums of an import go into (MatPhoto's import setting of the library, "Neu importiert"; empty: its top).</summary>
     public string DefaultTargetFolder { get; set; } = "";
 
-    /// <summary>True: <c>import/history</c> also tells each import's folder (<c>path</c>) and the library it went into (<c>library</c>), as MatPhoto is asked to.</summary>
-    public bool HistoryTellsFolder { get; set; }
+    /// <summary>
+    /// <c>import/history</c> also tells each import's folder (<c>path</c>) and the library it went into (<c>library</c>), as MatPhoto does since 16.12.2026; false:
+    /// an older MatPhoto.
+    /// </summary>
+    public bool HistoryTellsFolder { get; set; } = true;
 
     /// <summary>The bodies of <c>decide</c>, as sent.</summary>
     public List<JsonObject> Decisions { get; } = [];
@@ -171,7 +174,7 @@ internal sealed partial class FakeMatPhoto
                 case [] when method == HttpMethod.Post:
                     return StartImport(JsonNode.Parse(body!)!.AsObject());
                 case ["history"]:
-                    // as MatPhoto: the import is named after its storage, never its folder, and the row tells no library (unless HistoryTellsFolder)
+                    // as MatPhoto: source is the storage's name; path and library since 16.12.2026 (HistoryTellsFolder)
                     return JsonAnswer(new JsonArray([.. _imports.Values.Where(import => import.State is "done" or "cancelled" or "failed").Reverse().Select(import => (JsonNode)new JsonObject
                     {
                         ["token"] = import.Token,
