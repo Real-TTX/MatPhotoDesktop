@@ -47,6 +47,9 @@ internal static class Snapshot
 
     private const string PhoneShownAs = @"D:\Handy";
 
+    /// <summary>The folder of the sample library the library form names, on every machine.</summary>
+    private const string LibraryShownAs = @"D:\Fotos\Familienfotos";
+
     private static readonly string[] Themes = ["light", "dark"];
 
     private static readonly string[] SettingsTabs = [SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.AiTab, SettingsPage.PeopleTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab];
@@ -559,6 +562,7 @@ internal static class Snapshot
         window.ShowLibraryForm(LibraryService.Current!.Id);
         Wait(window.LibraryForm.InboxRulesLoaded);
         window.LibraryForm.Tabs.SelectedItem = window.LibraryForm.ImportTab;
+        window.LibraryForm.ShowAddressAs(LibraryShownAs);
         Settle(window);
         Save(window, folder, $"main-library-import-{theme}.png", report);
 

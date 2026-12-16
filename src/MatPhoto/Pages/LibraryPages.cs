@@ -410,6 +410,15 @@ public sealed class LibraryForm : UserControl
 
     internal Task InboxRulesLoaded { get; private set; } = Task.CompletedTask;
 
+    /// <summary>The line below the title names the library's place as <paramref name="address"/> (the snapshots: the same folder on every machine).</summary>
+    internal void ShowAddressAs(string address)
+    {
+        if (_id is { } id && LibraryService.Find(id) is { } library)
+        {
+            _frame.Subtitle = $"{KindName(library.Kind)} · {address}";
+        }
+    }
+
     /// <summary>
     /// The rules of the inbox (MatPhoto's docs/INBOX-RULES.md) as the open library tells them: its <c>.thixphoto/inbox-rules.json</c>, MatPhoto's own; a library that
     /// is not open shows a note (its rules are read through the library).
