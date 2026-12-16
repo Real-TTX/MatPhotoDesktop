@@ -12,5 +12,8 @@ internal static class GermanTexts
         var german = CultureInfo.GetCultureInfo("de-DE");
         CultureInfo.DefaultThreadCurrentUICulture = german;
         CultureInfo.CurrentUICulture = german;
+        // the formats of the tests are German too (a German program on a US system writes 29.99: the tests compare 29,99)
+        CultureInfo.DefaultThreadCurrentCulture = german;
+        CultureInfo.CurrentCulture = german;
     }
 }
