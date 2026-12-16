@@ -50,9 +50,10 @@ internal static class MatPhotoImports
             ServerAlbums = albums,
         };
 
-        // where the files of a done import went: the album of a group, else the folder MatPhoto made of its name in the target folder
+        // where the files of a done import went: the album of a group, else the folder MatPhoto made of its name in the target folder – never an album of another
+        // library (this library has no such album to open)
         var into = import.Groups
-            .Where(group => group.Items.Any(item => item.State == "imported"))
+            .Where(group => group.Items.Any(item => item.State == "imported") && !(group.ExistingAlbum is { } album && album.Library != remote))
             .Select(group => group.ExistingAlbum is { } album && album.Library == remote && album.Path.Length > 0
                 ? album.Path
                 : LibraryLayout.Join(import.Target.Folder.Trim('/'), AlbumNames.Clean(group.Name)))
@@ -91,7 +92,8 @@ internal static class MatPhotoImports
         var groups = new List<MatPhotoDecisionGroup>();
         foreach (var group in plan.Groups)
         {
-            string? album = null;
+            // an album of this library by its id, else the album of another library MatPhoto's review has (sent as it is), else null: a new folder
+            var album = group.OtherLibraryAlbum?.Id;
             if (group.ExistingAlbumPath.Length > 0 && !ids.TryGetValue(group.ExistingAlbumPath, out album))
             {
                 throw new BusinessException(F("Das Album „{0}“ kann diese Fotos nicht aufnehmen. Wähle ein anderes.", "The album “{0}” can’t take these photos. Choose another one.",
@@ -172,10 +174,16 @@ internal static class MatPhotoImports
         _ => null,
     };
 
-    /// <summary>An album of MatPhoto's review: named as MatPhoto names it – one that goes into an album of the library after that album, as the review shows it.</summary>
+    /// <summary>
+    /// An album of MatPhoto's review: named as MatPhoto names it – one that goes into an album of the library after that album, as the review shows it; one that
+    /// goes into an album of another library keeps that album (<see cref="ImportGroup.OtherLibraryAlbum"/>).
+    /// </summary>
     private static ImportGroup ToGroup(MatPhotoImportGroupDto group, string remote)
     {
         var existing = group.ExistingAlbum is { } album && album.Library == remote ? album.Path : "";
+        var other = group.ExistingAlbum is { Id.Length: > 0 } foreign && foreign.Library != remote
+            ? new ServerAlbum(foreign.Id, foreign.Path, LibraryLayout.NameOf(foreign.Path), AlbumNames.Parse(LibraryLayout.NameOf(foreign.Path)).Date)
+            : null;
         var (date, title) = AlbumNames.Parse(existing.Length > 0 ? LibraryLayout.NameOf(existing) : group.Name);
         var fate = FateOf(group.Fate) is { } own && own != ImportFate.Skip ? own : ImportFate.Import;
         return new ImportGroup
@@ -193,6 +201,7 @@ internal static class MatPhotoImports
             Title = title,
             Place = group.Place,
             ExistingAlbumPath = existing,
+            OtherLibraryAlbum = other,
             Fate = group.Include ? fate : ImportFate.Skip,
             Items = [.. group.Items.Select(item => ToItem(item, group.StartDate))],
         };

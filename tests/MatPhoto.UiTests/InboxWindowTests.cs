@@ -288,26 +288,7 @@ public sealed class InboxWindowTests : IDisposable
     [AvaloniaFact]
     public async Task Wartet_auf_dich_of_a_matphoto_library_shows_matphotos_review_and_sends_every_edit_there()
     {
-        var server = new FakeMatPhoto();
-        var taken = new DateTime(2025, 5, 3, 10, 0, 0);
-        server.AddWaiting("Backup Anna iPhone",
-        [
-            ("IMG_A1.JPG", taken, "Hamburg"), ("IMG_A2.JPG", taken.AddHours(1), "Hamburg"), ("IMG_A3.JPG", taken.AddHours(2), null),
-            ("IMG_B1.JPG", taken.AddDays(7), "Berlin"), ("IMG_B2.JPG", taken.AddDays(7).AddHours(1), "Berlin"),
-        ]);
-        Core.Sources.MatPhotoClient.HandlerFactory = () => server;
-        var library = LibraryService.Save(new LibraryInput
-        {
-            Name = "Familie",
-            Kind = LibraryKind.MatPhoto,
-            ServerUrl = "https://photo.example.com",
-            RemoteLibraryId = FakeMatPhoto.LibraryId,
-            AccountName = "anna@example.com",
-            Token = FakeMatPhoto.Token,
-        });
-        await LibraryService.OpenAsync(library.Id);
-        await LibraryService.ScanAsync();
-
+        var server = await OpenMatPhotoAsync();
         var window = await TestData.WindowAsync();
         window.ShowImport();
         var page = window.ImportPage;
@@ -397,6 +378,44 @@ public sealed class InboxWindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Matphotos_review_keeps_an_album_of_another_library_and_a_new_album_instead_of_a_found_one_gets_the_name_shown()
+    {
+        var server = await OpenMatPhotoAsync();
+        var token = (await ImportService.WaitForServerAsync((await ImportService.SortOnServerAsync(Assert.Single(await ImportService.WaitingAsync()))).Token)).Token;
+        server.PutIntoAlbum(token, 1, FakeMatPhoto.OtherLibraryAlbumId); // the trip on the web into an album of another library
+        var window = await TestData.WindowAsync();
+        window.ShowImport();
+        var page = window.ImportPage;
+        await page.WaitingLoaded;
+        await page.SortAsync(Assert.Single(page.Waiting)); // "Weiter prüfen"
+        await page.ServerDone;
+        await page.PicturesLoaded;
+        await TestData.SettleAsync();
+
+        // the trip: the other library's album in its field and its line, its name not to be changed here
+        var trip = page.Cards[1];
+        Assert.Equal(FakeMatPhoto.OtherLibraryAlbumId, Assert.IsType<ServerAlbum>(trip.Album.SelectedItem).Id);
+        Assert.Contains(trip.Album.GetVisualDescendants().OfType<TextBlock>(), block => block.Text == "2024.07.14 Bei Oma (andere Bibliothek)");
+        Assert.Contains(page.GetVisualDescendants().OfType<TextBlock>(), block => block.Text?.EndsWith(" · → 2024/2024.07.14 Bei Oma (andere Bibliothek)", StringComparison.Ordinal) == true);
+        Assert.False(trip.Title.IsEnabled);
+
+        // the hike MatPhoto put into the album of its day: "Neues Album" makes the album of the name shown
+        var hike = page.Cards[0];
+        Assert.Equal("Wanderung im Harz", hike.Heading.Text);
+        hike.Album.SelectedIndex = 0;
+        await TestData.SettleAsync();
+        Assert.True(page.Groups[0].TitleEdited);
+        page.GetVisualDescendants().OfType<Button>().Single(button => Shows(button, "Für später speichern")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await page.ServerDone;
+        var sent = server.Decisions[^1]["groups"]!.AsArray();
+        Assert.Equal(("2025.05.03 Wanderung im Harz", null), (sent[0]!["name"]!.GetValue<string>(), sent[0]!["existingAlbum"]?.GetValue<string>()));
+        Assert.Equal(FakeMatPhoto.OtherLibraryAlbumId, sent[1]!["existingAlbum"]!.GetValue<string>());
+        Assert.Equal(("2025.05.03 Wanderung im Harz", null, FakeMatPhoto.OtherLibraryAlbumId), (server.Import(token).Groups[0].Name, server.Import(token).Groups[0].Album, server.Import(token).Groups[1].Album));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task An_older_matphoto_is_said_once_and_a_review_is_cancelled_with_its_files_waiting()
     {
         var server = new FakeMatPhoto { KnowsImportEdits = false };
@@ -442,6 +461,31 @@ public sealed class InboxWindowTests : IDisposable
         Assert.Equal(2, Assert.Single(page.Waiting).Count);
         window.IsExiting = true;
         window.Close();
+    }
+
+    /// <summary>The library "Familie" of a MatPhoto open, with a phone's backup of two days waiting in its import folder.</summary>
+    private static async Task<FakeMatPhoto> OpenMatPhotoAsync()
+    {
+        var server = new FakeMatPhoto();
+        var taken = new DateTime(2025, 5, 3, 10, 0, 0);
+        server.AddWaiting("Backup Anna iPhone",
+        [
+            ("IMG_A1.JPG", taken, "Hamburg"), ("IMG_A2.JPG", taken.AddHours(1), "Hamburg"), ("IMG_A3.JPG", taken.AddHours(2), null),
+            ("IMG_B1.JPG", taken.AddDays(7), "Berlin"), ("IMG_B2.JPG", taken.AddDays(7).AddHours(1), "Berlin"),
+        ]);
+        Core.Sources.MatPhotoClient.HandlerFactory = () => server;
+        var library = LibraryService.Save(new LibraryInput
+        {
+            Name = "Familie",
+            Kind = LibraryKind.MatPhoto,
+            ServerUrl = "https://photo.example.com",
+            RemoteLibraryId = FakeMatPhoto.LibraryId,
+            AccountName = "anna@example.com",
+            Token = FakeMatPhoto.Token,
+        });
+        await LibraryService.OpenAsync(library.Id);
+        await LibraryService.ScanAsync();
+        return server;
     }
 
     private static bool Shows(Control page, string text) => page.GetVisualDescendants().OfType<TextBlock>().Any(block => block.Text == text && block.IsEffectivelyVisible);

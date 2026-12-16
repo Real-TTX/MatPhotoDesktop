@@ -535,6 +535,9 @@ public sealed partial class ImportPage
     private static string MenuLabelOf(ImportGroup group) =>
         group.Title.Length > 0 && group.Date is { } date ? $"{group.Title} · {date.ToString("d", Formats.Culture)}" : HeadingOf(group);
 
+    /// <summary>An album of another library in the field Album: "Bei Oma (andere Bibliothek)".</summary>
+    private static string OtherLibraryLabel(ServerAlbum album) => F("{0} (andere Bibliothek)", "{0} (another library)", album.Name);
+
     /// <summary>"3. Mai 2025" ("May 3, 2025").</summary>
     private static string LongDate => T("d. MMMM yyyy", "MMMM d, yyyy");
 
@@ -585,13 +588,19 @@ public sealed partial class ImportPage
             choices.Insert(1, group.ExistingAlbumPath);
         }
 
+        // an album of another library MatPhoto's review has for the group (put there on the web): offered as it is, under that name
+        if (group.OtherLibraryAlbum is { } other)
+        {
+            choices.Insert(1, other);
+        }
+
         album.ItemsSource = choices;
-        album.SelectedItem = group.ExistingAlbumPath.Length > 0 ? group.ExistingAlbumPath : NewAlbumChoice;
+        album.SelectedItem = group.ExistingAlbumPath.Length > 0 ? group.ExistingAlbumPath : group.OtherLibraryAlbum ?? NewAlbumChoice;
         album.ItemTemplate = new FuncDataTemplate<object>((choice, _) => new TextBlock
         {
-            Text = choice is string path ? LibraryLayout.NameOf(path) : NewAlbum,
+            Text = choice switch { string path => LibraryLayout.NameOf(path), ServerAlbum foreign => OtherLibraryLabel(foreign), _ => NewAlbum },
             TextTrimming = TextTrimming.CharacterEllipsis,
-            [ToolTip.TipProperty] = choice as string,
+            [ToolTip.TipProperty] = choice switch { string path => path, ServerAlbum foreign => foreign.Path, _ => null },
         }, supportsRecycling: false);
 
         var strip = Strip(group.Items, _loads, tiles, key);
@@ -622,6 +631,10 @@ public sealed partial class ImportPage
             {
                 where = $"→ {current.ExistingAlbumPath}";
             }
+            else if (current.OtherLibraryAlbum is { } foreign)
+            {
+                where = F("→ {0} (andere Bibliothek)", "→ {0} (another library)", foreign.Path);
+            }
             else if (LibraryService.Current is { } library && AlbumNames.Compose(current.Date, current.Title, library.AlbumDateFormat).Length > 0)
             {
                 var path = plan.Token is null ? AlbumService.PlannedPath(null, current.Date, current.Title, Into) : ImportService.ServerAlbumPath(current, Into);
@@ -634,7 +647,7 @@ public sealed partial class ImportPage
 
             target.Text = $"{Formats.Files(current.Items.Count)} · {span}{(duplicates > 0 ? F(" · {0} schon vorhanden", " · {0} already in the library", Formats.Count(duplicates)) : "")} · {where}";
             var open = current.Fate is not (ImportFate.Skip or ImportFate.Discard);
-            date.IsEnabled = title.IsEnabled = open && current.ExistingAlbumPath.Length == 0;
+            date.IsEnabled = title.IsEnabled = open && current.ExistingAlbumPath.Length == 0 && current.OtherLibraryAlbum is null;
             album.IsEnabled = open;
             var places = current.Places;
             placeText.Text = places.Count == 0 ? T("Kein Ort", "No place")
@@ -686,12 +699,14 @@ public sealed partial class ImportPage
         album.SelectionChanged += (_, _) =>
         {
             var chosen = album.SelectedItem as string ?? "";
-            if (GroupOf(key)?.ExistingAlbumPath == chosen)
+            var foreign = album.SelectedItem as ServerAlbum;
+            if (GroupOf(key) is not { } shown || (shown.ExistingAlbumPath == chosen && shown.OtherLibraryAlbum == foreign))
             {
                 return;
             }
 
-            Change(current => current with { ExistingAlbumPath = chosen });
+            // the name shown is the one the album gets: chosen here, it is the person's (MatPhoto's review is sent it, also when "Neues Album" follows an album)
+            Change(current => current with { ExistingAlbumPath = chosen, OtherLibraryAlbum = foreign, TitleEdited = true });
             if (chosen.Length > 0)
             {
                 // the name shows the album it goes into (and stays when "Neues Album" is chosen again) – one MatPhoto offers by its folder's name

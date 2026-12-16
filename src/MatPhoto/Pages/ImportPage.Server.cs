@@ -363,5 +363,5 @@ public sealed partial class ImportPage
     /// <summary>The same album with the same files and fates (its card can stay).</summary>
     private static bool SameGroup(ImportGroup old, ImportGroup now) =>
         old.Key == now.Key && old.Reason == now.Reason && old.Date == now.Date && old.Title == now.Title && old.TitleEdited == now.TitleEdited && old.Place == now.Place
-        && old.ExistingAlbumPath == now.ExistingAlbumPath && old.Fate == now.Fate && old.Items.SequenceEqual(now.Items);
+        && old.ExistingAlbumPath == now.ExistingAlbumPath && old.OtherLibraryAlbum == now.OtherLibraryAlbum && old.Fate == now.Fate && old.Items.SequenceEqual(now.Items);
 }

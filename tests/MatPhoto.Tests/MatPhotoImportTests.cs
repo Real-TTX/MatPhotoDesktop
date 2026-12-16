@@ -235,6 +235,34 @@ public sealed class MatPhotoImportTests : IDisposable
     }
 
     [Fact]
+    public async Task An_album_of_another_library_the_web_chose_is_kept_through_every_decision_and_named_nowhere_in_this_library()
+    {
+        var server = await OpenAsync();
+        var row = Assert.Single(await ImportService.WaitingAsync());
+        var import = await ImportService.WaitForServerAsync((await ImportService.SortOnServerAsync(row)).Token);
+        server.PutIntoAlbum(import.Token, 1, FakeMatPhoto.OtherLibraryAlbumId);
+        var plan = (await ImportService.ServerImportAsync(import.Token)).Plan;
+        var trip = plan.Groups[1];
+        Assert.Equal((FakeMatPhoto.OtherLibraryAlbumId, FakeMatPhoto.OtherLibraryAlbumPath, ""), (trip.OtherLibraryAlbum?.Id, trip.OtherLibraryAlbum?.Path, trip.ExistingAlbumPath));
+        Assert.DoesNotContain(plan.ServerAlbums, album => album.Id == FakeMatPhoto.OtherLibraryAlbumId);
+
+        // a file skipped and saved, a photo moved in: the album stays the other library's
+        var saved = await ImportService.SaveOnServerAsync(plan with { Groups = [plan.Groups[0], trip with { Items = [trip.Items[0] with { Fate = ImportFate.Skip, FateChosen = true }, .. trip.Items.Skip(1)] }] });
+        Assert.Equal(FakeMatPhoto.OtherLibraryAlbumId, server.Import(import.Token).Groups[1].Album);
+        var moved = await ImportService.MoveOnServerAsync(saved.Plan, [saved.Plan.Groups[0].Items[0].SourcePath], trip.Key);
+        Assert.Equal((FakeMatPhoto.OtherLibraryAlbumId, FakeMatPhoto.OtherLibraryAlbumId), (server.Import(import.Token).Groups[1].Album, moved.Plan.Groups[1].OtherLibraryAlbum?.Id));
+
+        // imported: its files went into the other library – the result names only the album of this library
+        var result = await ImportService.RunOnServerAsync(moved.Plan);
+        Assert.Equal(["2025/2025.05.03 Wanderung im Harz"], result.Albums);
+        Assert.Equal(5, result.Imported);
+        Assert.Equal(5, CatalogService.Count(PhotoScope.Everything)); // the hike's two photos came into this library, the trip's went to the other
+
+        // "Neues Album" instead: nothing of the other library sent
+        Assert.Null(MatPhotoImports.ToDecision(plan with { Groups = [plan.Groups[0], trip with { OtherLibraryAlbum = null }] }, plan, LibraryService.Current!, start: false).Groups[1].ExistingAlbum);
+    }
+
+    [Fact]
     public async Task A_refused_decision_saves_nothing_and_a_cancel_lets_the_files_wait()
     {
         var server = await OpenAsync();

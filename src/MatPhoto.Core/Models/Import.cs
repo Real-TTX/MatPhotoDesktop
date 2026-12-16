@@ -162,6 +162,12 @@ public sealed record ImportGroup
     /// <summary>An album the photos go into that exists already (its path), or empty for a new one.</summary>
     public string ExistingAlbumPath { get; init; } = "";
 
+    /// <summary>
+    /// An album of another library of the account MatPhoto's review put the group into (the web offers the albums of every library the person may change), or
+    /// null: kept and sent as it is until the person picks another album here; the files go into that library.
+    /// </summary>
+    public ServerAlbum? OtherLibraryAlbum { get; init; }
+
     public IReadOnlyList<ImportItem> Items { get; init; } = [];
 
     /// <summary>What becomes of its files (a file may have a fate of its own); <see cref="ImportFate.Skip"/>: the group is skipped.</summary>
