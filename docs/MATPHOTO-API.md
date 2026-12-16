@@ -294,12 +294,12 @@ this API, an older MatPhoto or one offline: the default – and applies them its
 |---|---|
 | `GET import/waiting` | "Wartet auf dich": the rows of the open library (`library` = its id), also a folder with `count` 0 whose files an open review holds; `review` → "Weiter prüfen" |
 | `POST import` `{ "storage", "path", "move": true }` | "Einsortieren" of a row without `review` (`reopened: true` answers the open review) |
-| `GET import/{token}` | asked every 2 s while `analyzing` or `importing` (not after the page went, nor after its library closed); `review`: shown as the desktop's own review; `collecting` (a web upload still under way): "Wird noch hochgeladen." – neither asked again nor cancelled |
+| `GET import/{token}` | asked every 2 s while `analyzing` or `importing` (not after the page went, nor after its library closed); `review`: shown as the desktop's own review; `collecting` (a web upload still under way): "Wird noch hochgeladen." – neither asked again nor cancelled; `done` of a run comes before MatPhoto's scan has recorded its new photos: the change feed is asked every 2 s until the index has them (`ImportedHere` – the files of the groups not in an album of another library –, at most 60 s; the rest comes with the next look at MatPhoto) |
 | `GET import/{token}/items/{id}/thumb`, `…/preview` | the thumbnails of the review (none asked when `hasThumb` is false), the picture of its viewer |
 | `POST import/{token}/decide` | `start: false` before every `move`/`merge`, "Für später speichern", when the page is left and before another library opens; `start: true` is "Importieren". Sent: `target` (the library, the folder of "Neue Alben in" – MatPhoto's own target folder offered and kept also where no album lies yet), every group (`name` only when changed here – a choice in "Album" counts –, `include` false = skipped, `existingAlbum` always – an album of another library the group has is sent back as it is –, `fate` of a group not skipped), the files whose `fate`/`dismissed` changed since MatPhoto's last answer. MatPhoto refuses an album without a name on every decide: refused as the page goes, the edits stay in the desktop and are shown again |
 | `POST import/{token}/move`, `…/merge` | "Verschieben nach …" (also a drop on another album), "Neues Album aus Auswahl" (`group: null`, `name`), "Zusammenführen mit …"; the answer replaces the albums |
 | `POST import/{token}/cancel` | "Import abbrechen" (asked first) and "Abbrechen" while MatPhoto analyses – the files wait again |
-| `GET import/history` | "Zuletzt importiert" adds MatPhoto's ended imports (done, failed, cancelled) to this computer's. `source` is the storage's name and the rows are of every library of the account; an optional `path` (the folder) names the row and an optional `library` keeps only this library's – MatPhoto does not send them yet |
+| `GET import/history` | "Zuletzt importiert" adds MatPhoto's ended imports (done, failed, cancelled) to this computer's. `source` is the storage's name and the rows are of every library of the account; `path` (the folder, since 16.12.2026) names the row and `library` keeps only this library's – an older MatPhoto sends neither (the storage's name, every library) |
 
 A group's key is MatPhoto's group id, a file's key its item id; a group's `name` is split into the date and the title of the card (an album the group goes
 into names it). Every field of 15.12.2026 may be missing: without `canSkip` (an older MatPhoto – the only sign of it: a route MatPhoto does not have
@@ -309,6 +309,9 @@ a single file or preview and says once "Zum Verschieben und Zusammenführen brau
 false) the review shows what MatPhoto's run does: a file's own discard holds (also the one a rule gave), an import or rejection the person gave comes in, one
 a rule gave waits with the album. A 400 of `decide` saves nothing:
 the review stays as it is with the message; a 409 (no longer in review) shows the import as MatPhoto has it now.
+
+All of it is checked against a real MatPhoto by the opt-in `RealMatPhotoImportTests` and `RealMatPhotoWindowTests` (CLAUDE.md "Build / run / test"):
+what the review shows before "Importieren" – each file's fate, the counts of its foot – is what MatPhoto's run does.
 
 ## Collections
 

@@ -58,9 +58,10 @@ the value reads it as off, an autostart already set up stays).
     library (`MatPhotoImportTests` against `FakeMatPhoto.Import.cs`: the rows of this library, an open review reopened (also a row without its token), the
     review both ways (`MatPhotoImports`: albums, files, skip, "Aussortieren", duplicates, the albums of this library with their ids, only what changed sent, the
     nulls on the wire), a waiting folder sorted end to end – asked while it analyses, a rename and a skip sent with the decision before a move, a new album, a
-    merge, the run with what still waits, the history (named after its folder and of this library only once MatPhoto tells them) –, a skipped album as MatPhoto runs
-    it (a rule's discard holds, a photo the person imports comes in, a rule's rejection waits), an album of another library kept through every decision,
-    MatPhoto's target folder kept, a refused decision saving nothing (an album without a name on every decide), "Für später speichern" and a cancel (twice), an
+    merge, the run with what still waits – its new photos waited for until MatPhoto's scan recorded them (`FakeMatPhoto.ScanRoundsAfterRun`), a scan that does not
+    come given up after `ImportService.ServerArrivalPatience` –, the history (named after its folder and of this library only; an older MatPhoto: its storage's
+    name, every library) –, a skipped album as MatPhoto runs it (a rule's discard holds, a photo the person imports comes in, a rule's rejection waits), an
+    album of another library kept through every decision, MatPhoto's target folder kept, a refused decision saving nothing (an album without a name on every decide), "Für später speichern" and a cancel (twice), an
     upload still collecting, an older MatPhoto (told only by its missing `canSkip`; an unknown group id passed over) and one without the import API – the fake
     answers like MatPhoto's `AppLibrary.Import`: a route MatPhoto does not have is 401 without JSON, an import of an import folder is `inbox`, never
     `inPlace`); into MatPhoto the sidecar in the upload (an older MatPhoto: the marks put after it), `contentHash` saving
@@ -85,7 +86,8 @@ the value reads it as off, an autostart already set up stays).
     app sends, an album trashed by another device or found by its scan, holds a single-photo GET and can be down), MatCloud against `FakeCloud` (`CloudSyncTests`),
     the AI against `FakeAi` (`AiTests`: OpenAI API with a chat that answers per album and concept vectors – the UI tests link it too;
     `RealAiTests` only with `MATPHOTO_REAL_AI=http://localhost:11434/v1`: a real model describes the samples, a report shows the
-    similarities of nine searches – run it after changing the prompt, the embedding prefixes or the cut),
+    similarities of nine searches – run it after changing the prompt, the embedding prefixes or the cut), MatPhoto's import against a real MatPhoto
+    (`RealMatPhotoImportTests`, only with `MATPHOTO_REAL_SERVER`, `MATPHOTO_REAL_TOKEN`, `MATPHOTO_REAL_FOLDER`: below),
     setup/autostart/updates (`PlatformTests`), the faces (`FaceTests`: the port of MatPhoto's engine – the similarity onto the template, the grid of
     YuNet, the boxes that overlap, the RGB order of the pixels – and of its grouping, a child joining the grown-up through the most alike face; with
     `MATPHOTO_FACE_MODELS=<folder with the two .onnx>` the real models load and find nothing on a picture without a face), people (`PeopleTests`, faces
@@ -206,6 +208,31 @@ the value reads it as off, an autostart already set up stays).
   **CI:** the test steps stop a test that hangs after 10 minutes (`--blame-hang-timeout`, a full dump) and the step after 30;
   `scripts/test-hang-stacks.sh` then prints the tests in the order they ran, the stacks of every thread, the awaits that wait (`dumpasync`)
   and Avalonia's dispatchers into the log.
+- **MatPhoto's import against a real MatPhoto** (opt-in, never in CI; run it after changing `ImportService.Server.cs`, `MatPhotoImports`, the import of
+  `MatPhotoSource`/`MatPhotoClient`, or when MatPhoto changed its import): `RealMatPhotoImportTests` (core) drives the desktop's own code end to end – "Wartet
+  auf dich" of the folder's library, "Einsortieren", the review MatPhoto analysed (every file once, thumbnail and preview JPEG), an album without a name refused
+  with nothing saved, a skip sent with the decision before a move, a new album of a selection named by MatPhoto and renamed here, a merge keeping the fates, a
+  skipped album with a photo imported, one rejected and one discarded out of it, a rule's rejection waiting with its skipped album and one "Wie das Album", the
+  save keeping what the review shows, the run whose counts are those of the review's foot (imported, rejected, discarded, still waiting), the new photos in
+  the index, "Zuletzt importiert" named after the folder, an edit after the run refused without a field, what still waits sorted again and reopened (a row with
+  and without its token), cancelled; `RealMatPhotoWindowTests` (UI) the same folder in the window – "Wartet auf dich", "Einsortieren", the cards with
+  MatPhoto's thumbnails, the viewer's preview, a skip saved as the page goes and shown again – and cancels its review at the end. Both need
+  `MATPHOTO_REAL_SERVER` (the address), `MATPHOTO_REAL_TOKEN` (a device token of an account that may change the library: never print it, never commit it) and
+  `MATPHOTO_REAL_FOLDER` (a folder below the import folder, `Imports/<name>` or its name: two days of photos, one with at least four, the other with at least
+  three). The core test sorts the folder for real: a fresh folder every run, a test MatPhoto only. On the throwaway test stack (`~/matmobile-test` on
+  ve-docker-2, port 14830, library 1 "Beispiele" of admin@example.com) a folder is made by the web container's user and filled from the host with the photos
+  of `~/matmobile-test/desktop-seed` (a copy of `Imports/Kamera`: two days of seven photos and two screenshots), each with a few bytes of its own appended
+  (no duplicates of the library):
+  ```
+  ssh ve-docker-2 'set -e; N="Desktop Test 7"; D=~/matmobile-test/sample/Imports/"$N"
+    docker exec matmobile-test-web-1 sh -c "mkdir \"/storage/sample/Imports/$N\" && chmod a+rwx \"/storage/sample/Imports/$N\""
+    for f in ~/matmobile-test/desktop-seed/*; do cp "$f" "$D/"; printf "%s" "$(date +%s%N)" >> "$D/${f##*/}"; done; chmod a+rw "$D"/*'
+  MATPHOTO_REAL_SERVER=http://10.10.238.204:14830 MATPHOTO_REAL_TOKEN=$(cat <token file>) MATPHOTO_REAL_FOLDER="Imports/Desktop Test 7" \
+    dotnet test tests/MatPhoto.Tests --filter RealMatPhotoImportTests --logger "console;verbosity=detailed"
+  ```
+  The detailed logger shows the review after every step. The UI test the same with `tests/MatPhoto.UiTests --filter RealMatPhotoWindowTests`
+  (`MATPHOTO_SCREENSHOTS=<folder>` keeps its pictures) – one project after the other, never both at once on one folder. Without the three variables both are
+  skipped.
 - **Snapshots:** `dotnet run --project src/MatPhoto -- --snapshot docs/images [--language en]` draws every window headless (light, dark) from the
   sample library "Familienfotos" (+ a NAS and a MatPhoto library that stay closed, two collections) with pinned clock 12.11.2026 14:32,
   version 1.0.0, computer ANNA-PC (the samples with drawn people named in their sidecars and the sample video: `SamplePhotos.Write(withPeople: true,
@@ -459,7 +486,8 @@ src/MatPhoto.Core     (no UI) models, business layer (static classes), library f
                        MoveItems/NewGroup/Merge (Describe again, ImportGroup.TitleEdited kept); RunAsync's `handled` + Remaining: a stopped
                        run imports nothing twice, an album it made and left empty goes; ImportService.Server.cs: MatPhoto's import of a MatPhoto library –
                        SortOnServerAsync (a new import or the open review), WaitForServerAsync (ServerPollInterval 2 s), Save/Move/Merge/Run/CancelOnServerAsync
-                       (edits sent with decide start false before a move or merge), HistoryAsync, ThumbnailAsync(plan, …)/PreviewAsync (MatPhoto's pictures,
+                       (edits sent with decide start false before a move or merge; a run waits for its photos in the change feed: WaitForArrivalsAsync,
+                       ServerImport.ImportedHere, ServerArrivalPatience 60 s), HistoryAsync, ThumbnailAsync(plan, …)/PreviewAsync (MatPhoto's pictures,
                        PreviewEdge for a file of this computer); ImportPlan.Token/CanSkip/ServerEdits/ServerAlbums), ExportService, SettingsService, AccessPolicy, CloudSyncService + CloudSyncItems,
                        UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database,
                        LookService (the 22 looks in six groups, Apply with a strength via DevelopSettings.Blend, ApplyAsync for many
