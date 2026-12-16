@@ -11,7 +11,7 @@ namespace MatPhoto.Core.Platform;
 /// good where there is no trash: a share in the network). Only <see cref="Business.FileActionService"/> calls these; it checks
 /// first whether it may.
 /// </summary>
-internal static class FileSystemActions
+internal static partial class FileSystemActions
 {
     /// <summary>Tests see what would happen instead of the system doing it.</summary>
     internal static Action<string, string>? ForTests { get; set; }
@@ -88,7 +88,9 @@ internal static class FileSystemActions
 
     /// <summary>
     /// Moves the path into the system's trash only where there surely is one – Windows: a local fixed drive (a share and a memory card have none, a delete there
-    /// is for good); macOS: Finder's trash. False leaves it as it is, never deleted for good.
+    /// is for good) whose recycle bin takes it (not set to delete at once, the file not larger than the bin; else Windows would delete it for good without a
+    /// word – what it decides only itself, it asks first: FOF_WANTNUKEWARNING, declined it stays); macOS: Finder's trash. False leaves it as it is, never
+    /// deleted for good.
     /// </summary>
     public static bool TryTrash(string path)
     {
@@ -101,16 +103,88 @@ internal static class FileSystemActions
 
         if (OperatingSystem.IsWindows())
         {
-            if (!HasRecycleBin(path))
+            if (!HasRecycleBin(path) || !RecycleBinTakes(path))
             {
                 return false;
             }
 
-            DeleteWindows(path, toRecycleBin: true);
-            return !File.Exists(path) && !Directory.Exists(path);
+            return RecycleWindows(path) && !File.Exists(path) && !Directory.Exists(path);
         }
 
         return OperatingSystem.IsMacOS() && MacTrash.MoveToTrash(path);
+    }
+
+    /// <summary>
+    /// Whether the recycle bin of the path's drive takes a file of its size, as far as its settings tell (Explorer's per drive, the policies): not when it
+    /// deletes at once (NukeOnDelete) or the file is larger than the bin. A drive whose bin was never set has Windows' default – there Windows asks before it
+    /// would delete for good (<see cref="RecycleWindows"/>).
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static bool RecycleBinTakes(string path)
+    {
+        try
+        {
+            var size = File.Exists(path) ? new FileInfo(path).Length : 0;
+            var root = Path.GetPathRoot(Path.GetFullPath(path))!;
+            using (var policy = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"))
+            using (var machine = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Policies\Explorer"))
+            {
+                if (policy?.GetValue("NukeOnDelete") is 1 || machine?.GetValue("NukeOnDelete") is 1)
+                {
+                    return false;
+                }
+
+                if ((policy?.GetValue("RecycleBinSize") ?? machine?.GetValue("RecycleBinSize")) is int percent && size > new DriveInfo(root).TotalSize / 100 * percent)
+                {
+                    return false;
+                }
+            }
+
+            var volume = new char[64];
+            if (!GetVolumeNameForVolumeMountPoint(root.EndsWith('\\') ? root : root + "\\", volume, (uint)volume.Length))
+            {
+                return true;
+            }
+
+            // \\?\Volume{guid}\ → Explorer's settings of the bin of that drive
+            var name = new string(volume).TrimEnd('\0');
+            var guid = name[(name.IndexOf('{', StringComparison.Ordinal) is var start and >= 0 ? start : 0)..].TrimEnd('\\');
+            using var bin = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\BitBucket\Volume\" + guid);
+            return bin is null || (bin.GetValue("NukeOnDelete") is not 1 && !(bin.GetValue("MaxCapacity") is int megabytes && size > megabytes * 1024L * 1024L));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            // what cannot be read leaves it to Windows' question
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Into the recycle bin through SHFileOperation, never for good: FOF_WANTNUKEWARNING makes Windows ask before it would delete instead (a file too large for
+    /// the bin); declined or stopped, false and the file stays. An error throws.
+    /// </summary>
+    [SupportedOSPlatform("windows")]
+    private static bool RecycleWindows(string path)
+    {
+        var operation = new ShFileOperation
+        {
+            Function = FoDelete,
+            From = path + "\0\0",
+            Flags = (ushort)(FofNoConfirmation | FofNoErrorUi | FofSilent | FofAllowUndo | FofWantNukeWarning),
+        };
+        var result = SHFileOperation(ref operation);
+        if (operation.AnyOperationsAborted || result is ErrorCancelled or DeOpCancelled)
+        {
+            Log.Info($"Trash: {Path.GetFileName(path)} stays where it is (the recycle bin would not take it)");
+            return false;
+        }
+
+        if (result != 0)
+        {
+            throw new IOException(F("Löschen ist fehlgeschlagen (Fehler {0}). Ist die Datei geöffnet oder schreibgeschützt?", "Deleting failed (error {0}). Is the file open or read-only?", result));
+        }
+
+        return true;
     }
 
     /// <summary>A path on a local fixed drive of Windows: its recycle bin takes it.</summary>
@@ -175,6 +249,13 @@ internal static class FileSystemActions
     private const ushort FofNoConfirmation = 0x0010;
     private const ushort FofAllowUndo = 0x0040;
     private const ushort FofNoErrorUi = 0x0400;
+    private const ushort FofWantNukeWarning = 0x4000;
+    private const int ErrorCancelled = 1223;
+    private const int DeOpCancelled = 0x75;
+
+    [LibraryImport("kernel32.dll", EntryPoint = "GetVolumeNameForVolumeMountPointW", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetVolumeNameForVolumeMountPoint(string mountPoint, [Out] char[] volumeName, uint length);
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     private struct ShFileOperation
