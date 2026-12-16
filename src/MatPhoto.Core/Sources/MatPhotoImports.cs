@@ -199,8 +199,8 @@ internal static class MatPhotoImports
     }
 
     /// <summary>
-    /// A file of MatPhoto's import. Its own fate counts as the person's (<see cref="ImportItem.FateChosen"/>: it holds in a skipped album) unless it is what its
-    /// rule does.
+    /// A file of MatPhoto's import. Its own fate holds in a skipped album (<see cref="ImportItem.FateChosen"/>) as MatPhoto runs it (its <c>ImportService.Imports</c>
+    /// and <c>Discards</c>): a discard always – also the one a rule gave –, an import or a rejection only when it is not what its rule does.
     /// </summary>
     private static ImportItem ToItem(MatPhotoImportItemDto item, DateTime? fallback)
     {
@@ -217,7 +217,7 @@ internal static class MatPhotoImports
             Place = item.City,
             Error = item.Error ?? "",
             Fate = fate,
-            FateChosen = fate is not null && (fate == ImportFate.Skip || item.Rule is null || item.Rule.Dismissed || fate != ruleFate),
+            FateChosen = fate is ImportFate.Skip or ImportFate.Discard || (fate is not null && (item.Rule is null || item.Rule.Dismissed || fate != ruleFate)),
             RuleIndex = item.Rule is null ? null : 0,
             RuleReason = item.Rule?.Reason ?? "",
             RuleAction = action,

@@ -85,13 +85,13 @@ public sealed class MatPhotoImportTests : IDisposable
         Assert.Equal((new DateOnly(2025, 5, 3), "Wanderung im Harz", ImportReason.Time, "2025/2025.05.03 Wanderung im Harz"), (harbour.Date, harbour.Title, harbour.Reason, harbour.ExistingAlbumPath));
         Assert.Equal((ImportFate.Skip, ImportReason.Place, "Berlin"), (berlin.Fate, berlin.Reason, berlin.Place));
 
-        // a file's own fate: skip is the person's, the rule's discard is the rule's (it waits with its skipped album), its rule in "Aussortieren"
+        // a file's own fate: skip is the person's; a discard holds in a skipped album as MatPhoto runs it, also the one its rule gave; its rule in "Aussortieren"
         var skipped = harbour.Items[0];
         Assert.Equal(("11", ImportFate.Skip, true), (skipped.SourcePath, skipped.Fate, skipped.FateChosen));
         Assert.Equal(MediaKind.Video, harbour.Items[1].Kind);
         var screenshot = berlin.Items[1];
-        Assert.Equal((ImportFate.Discard, false, InboxRuleAction.Discard, "Bildschirmfotos", true, false), (screenshot.Fate, screenshot.FateChosen, screenshot.RuleAction, screenshot.RuleReason, screenshot.IsCleanup, screenshot.HasThumbnail));
-        Assert.Equal(ImportFate.Skip, berlin.FateOf(screenshot));
+        Assert.Equal((ImportFate.Discard, true, InboxRuleAction.Discard, "Bildschirmfotos", true, false), (screenshot.Fate, screenshot.FateChosen, screenshot.RuleAction, screenshot.RuleReason, screenshot.IsCleanup, screenshot.HasThumbnail));
+        Assert.Equal(ImportFate.Discard, berlin.FateOf(screenshot));
         Assert.Equal(berlin.Items[0].TakenDate, berlin.Items.Min(item => item.TakenDate)); // a file without a date takes its album's
         Assert.Equal(new DateTime(2025, 5, 10, 9, 0, 0), screenshot.TakenDate);
 
@@ -209,6 +209,29 @@ public sealed class MatPhotoImportTests : IDisposable
         // "Zuletzt importiert" has it (MatPhoto names it after its storage)
         var run = Assert.Single(await ImportService.HistoryAsync(8));
         Assert.Equal((import.Token, 5, "Familie"), (run.Token, run.Imported, run.Source));
+    }
+
+    [Fact]
+    public async Task In_a_skipped_album_a_discard_of_a_rule_and_a_photo_the_person_imports_act_as_matphoto_runs_them_and_a_rejection_of_a_rule_waits()
+    {
+        var server = await OpenAsync();
+        server.Rules.Clear();
+        server.Rules.Add(("Screenshot", "Bildschirmfotos", "discard"));
+        server.Rules.Add(("IMG_B2", "Kassenzettel", "reject"));
+        var row = Assert.Single(await ImportService.WaitingAsync());
+        var plan = (await ImportService.WaitForServerAsync((await ImportService.SortOnServerAsync(row)).Token)).Plan;
+
+        // the trip skipped, one of its photos imported by the person: the review shows what MatPhoto will do, also after its answer
+        var trip = plan.Groups[1];
+        var skipped = trip with { Fate = ImportFate.Skip, Items = [.. trip.Items.Select(item => item.FileName == "IMG_B1.JPG" ? item with { Fate = ImportFate.Import, FateChosen = true } : item)] };
+        (string, ImportFate)[] shown = [("IMG_B1.JPG", ImportFate.Import), ("IMG_B2.JPG", ImportFate.Skip), ("Screenshot_1.png", ImportFate.Discard)];
+        Assert.Equal(shown, skipped.Items.Select(item => (item.FileName, skipped.FateOf(item))));
+        var saved = (await ImportService.SaveOnServerAsync(plan with { Groups = [plan.Groups[0], skipped] })).Plan.Groups[1];
+        Assert.Equal(shown, saved.Items.Select(item => (item.FileName, saved.FateOf(item))));
+
+        var result = await ImportService.RunOnServerAsync(plan with { Groups = [plan.Groups[0], skipped] });
+        Assert.Equal((4, 1, 1), (result.Imported, result.Discarded, result.Waiting));
+        Assert.Equal(["IMG_B2.JPG"], server.WaitingFiles("Backup Anna iPhone"));
     }
 
     [Fact]
