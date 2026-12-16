@@ -69,6 +69,8 @@ public sealed class PeoplePage : UserControl
         _settings.Click += (_, _) => Ui.MainOf(this)?.ShowSettings(SettingsPage.PeopleTab);
         _settings.HorizontalAlignment = HorizontalAlignment.Left;
         var body = new StackPanel { Spacing = 16, Children = { _empty, _settings, _cards } };
+        // a part of Entdecken
+        _frame.SetBack(T("Entdecken", "Explore"), () => Ui.MainOf(this)?.GoBack());
         _frame.SetToolbar(_toolbar);
         _frame.Body = new ScrollViewer { Content = body, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         Content = _frame;

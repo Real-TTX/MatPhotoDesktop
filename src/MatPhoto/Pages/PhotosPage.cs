@@ -55,6 +55,8 @@ public sealed class PhotosPage : UserControl
     private readonly Button _removeFromCollection = Ui.Button("minus", T("Aus Sammlung entfernen", "Remove from collection"));
     private readonly Button _trash = Ui.Button("trash", T("In den Papierkorb", "Move to trash"), "MatButton.Danger");
     private readonly Button _trashRejected = Ui.Button("trash", T("Alle in den Papierkorb", "Move all to trash"), "MatButton.Danger");
+    private readonly Button _import = Ui.Button("download", T("Importieren", "Import"), "MatButton.Primary");
+    private readonly Button _more = new();
     private readonly CheckBox _hideRejected;
     private readonly InfoPanel _panel;
     private PhotoQuery _query = new() { Scope = PhotoScope.All };
@@ -186,11 +188,20 @@ public sealed class PhotosPage : UserControl
         _selectionText.Themed("MatText.Muted");
         _frame.SetFooter(new ActionBar { Children = { _develop, _export, _move, _addToCollection, _removeFromCollection, _trash, _trashRejected } }, _selectionText);
 
-        var import = Ui.Button("download", T("Importieren …", "Import …"));
-        import.Click += (_, _) => Ui.MainOf(this)?.ShowImport();
+        // Alle Fotos: "Importieren" and, quieter, "…" with Abgelehnt and Papierkorb – the pages that belong to all photos
+        _import.Click += (_, _) => Ui.MainOf(this)?.ShowImport();
+        _import.VerticalAlignment = _more.VerticalAlignment = VerticalAlignment.Center;
+        ToolTip.SetTip(_import, F("Fotos von Speicherkarte oder Ordner importieren ({0}+I)", "Import photos from a memory card or a folder ({0}+I)", Ui.CommandKey.Name));
+        _more.Content = new MatIcon { Icon = "more-horizontal", Size = 18 };
+        _more.Padding = new Thickness(8, 4);
+        _more.Themed("MatButton.Icon");
+        AutomationProperties.SetName(_more, T("Weitere Ansichten", "More views"));
+        ToolTip.SetTip(_more, T("Abgelehnt, Papierkorb", "Rejected, trash"));
+        _more.Click += (_, _) => MoreMenu().ShowAt(_more);
         _frame.AddHeaderButton(new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Children = { sizeIcon, _size } });
         _frame.AddHeaderButton(_panelToggle);
-        _frame.AddHeaderButton(import);
+        _frame.AddHeaderButton(_more);
+        _frame.AddHeaderButton(_import);
 
         Content = _frame;
         KeyDown += OnKeyDown;
@@ -214,6 +225,25 @@ public sealed class PhotosPage : UserControl
 
     /// <summary>"Alle in den Papierkorb" (the view Abgelehnt).</summary>
     internal Button TrashRejectedButton => _trashRejected;
+
+    /// <summary>"Importieren" beside the title of Alle Fotos.</summary>
+    internal Button ImportButton => _import;
+
+    /// <summary>"…" beside the title of Alle Fotos: Abgelehnt and Papierkorb.</summary>
+    internal Button MoreButton => _more;
+
+    /// <summary>The link back above the title (Abgelehnt: to Alle Fotos; an automatic album: to Entdecken).</summary>
+    internal Button BackButton => _frame.BackButton;
+
+    /// <summary>The menu of "…": Abgelehnt and Papierkorb, each opening its page (Alle Fotos stays the item of the menu).</summary>
+    internal MenuFlyout MoreMenu()
+    {
+        var rejected = new MenuItem { Header = T("Abgelehnt", "Rejected"), Icon = new MatIcon { Icon = "x-circle", Size = 16 } };
+        rejected.Click += (_, _) => Ui.MainOf(this)?.ShowRejected();
+        var trash = new MenuItem { Header = T("Papierkorb", "Trash"), Icon = new MatIcon { Icon = "trash", Size = 16 } };
+        trash.Click += (_, _) => Ui.MainOf(this)?.ShowTrash();
+        return new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight, Items = { rejected, trash } };
+    }
 
     public string TitleText => _frame.TitleText.Text ?? "";
 
@@ -401,6 +431,21 @@ public sealed class PhotosPage : UserControl
         _frame.Subtitle = subtitle;
         _removeFromCollection.IsVisible = _query.Scope == PhotoScope.Collection && CollectionService.Find(_query.CollectionId) is { IsSmart: false };
         _hideRejected.IsVisible = _query.Scope is PhotoScope.Album or PhotoScope.Collection;
+
+        // Importieren and "…" (Abgelehnt, Papierkorb) on Alle Fotos; the view Abgelehnt and an automatic album of Entdecken lead back to their page
+        _import.IsVisible = _more.IsVisible = _query.Scope == PhotoScope.All;
+        switch (_query.Scope)
+        {
+            case PhotoScope.Rejected:
+                _frame.SetBack(T("Alle Fotos", "All photos"), () => Ui.MainOf(this)?.ShowPhotos(PhotoScope.All));
+                break;
+            case PhotoScope.Explore:
+                _frame.SetBack(T("Entdecken", "Explore"), () => Ui.MainOf(this)?.GoBack());
+                break;
+            default:
+                _frame.SetBack(null);
+                break;
+        }
     }
 
     private void Show(IReadOnlyList<PhotoRecord> photos)
@@ -460,6 +505,7 @@ public sealed class PhotosPage : UserControl
     {
         _shownLibrary = null;
         _frame.TitleText.Text = T("Willkommen bei MatPhoto", "Welcome to MatPhoto");
+        _frame.SetBack(null);
         _frame.Subtitle = "";
 
         // nothing to search, filter or act on yet: only the way to a library

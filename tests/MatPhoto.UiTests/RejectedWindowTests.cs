@@ -13,7 +13,7 @@ using MatPhoto.Tests;
 namespace MatPhoto.UiTests;
 
 /// <summary>
-/// "Abgelehnt" in the window: the entry of the menu below Papierkorb with every rejected photo (not dimmed there) and "Alle in den Papierkorb" (asked first), X
+/// "Abgelehnt" in the window: "…" of Alle Fotos opening every rejected photo (not dimmed there) and "Alle in den Papierkorb" (asked first), X
 /// and U in the grid and the photo view writing the flag and its moment into the XMP file, the rejected photo leaving Alle Fotos and staying dimmed in its album
 /// with "Abgelehnte ausblenden" (remembered), and the library form with the timer of a folder library and MatPhoto's own, only shown.
 /// </summary>
@@ -34,22 +34,27 @@ public sealed class RejectedWindowTests : IDisposable
         var photos = window.PhotosPage;
         var grid = photos.Grid;
 
-        // Abgelehnt sits right below Papierkorb and shows the reject of the samples as it is (not dimmed), with "Alle in den Papierkorb"
-        var entries = ((Panel)menu.ItemOf(PhotoSidebar.RejectedKey)!.Parent!).Children;
-        Assert.Equal(entries.IndexOf(menu.ItemOf(PhotoSidebar.TrashKey)!) + 1, entries.IndexOf(menu.ItemOf(PhotoSidebar.RejectedKey)!));
-        menu.ItemOf(PhotoSidebar.RejectedKey)!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        // Abgelehnt is in "…" beside the title of Alle Fotos (no item of the menu) and shows the reject of the samples as it is (not dimmed), with "Alle in den
+        // Papierkorb"; Alle Fotos stays the item of the menu
+        Assert.Null(menu.ItemOf("rejected"));
+        await TestData.UntilAsync(() => photos.Query.Scope == PhotoScope.All && grid.Photos.Count == 16, "Alle Fotos");
+        Assert.True(photos.MoreButton.IsVisible);
+        photos.MoreMenu().Items.OfType<MenuItem>().First(item => (string?)item.Header == "Abgelehnt").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         await TestData.UntilAsync(() => photos.Query.Scope == PhotoScope.Rejected && grid.Photos.Count == 1, "the rejected photo");
-        Assert.Equal(("Abgelehnt", PhotoSidebar.RejectedKey), (photos.TitleText, menu.Current));
+        Assert.Equal(("Abgelehnt", PhotoSidebar.AllKey), (photos.TitleText, menu.Current));
+        Assert.False(photos.MoreButton.IsVisible || photos.ImportButton.IsVisible);
+        Assert.True(photos.BackButton.IsVisible);
         Assert.Equal("P1050101.JPG", grid.Photos[0].FileName);
         await TestData.UntilAsync(() => grid.TilesShown.Count == 1, "its tile");
         Assert.Equal(1, grid.TilesShown.Single().PictureOpacity);
         Assert.True(photos.TrashRejectedButton.IsVisible && photos.TrashRejectedButton.IsEnabled);
         Assert.False(photos.HideRejectedSwitch.IsVisible);
 
-        // X in the grid of all photos: the photo is rejected from now on and leaves it
-        window.ShowPhotos(PhotoScope.All);
+        // the link back above the title leads to Alle Fotos; X in its grid: the photo is rejected from now on and leaves it
+        photos.BackButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await TestData.UntilAsync(() => photos.Query.Scope == PhotoScope.All && grid.Photos.Count == 16, "16 photos (the rejected one is no memory)");
         Assert.False(photos.TrashRejectedButton.IsVisible);
+        Assert.False(photos.BackButton.IsVisible);
         var lake = grid.Photos.First(each => each.FileName == "IMG_2041.JPG");
         var local = Path.Combine(folder, lake.Path.Replace('/', Path.DirectorySeparatorChar));
         grid.Select(lake.Id);

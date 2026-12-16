@@ -52,6 +52,8 @@ public sealed class TrashPage : UserControl
             }
         };
         ActionBar.SetSeparated(_empty, true);
+        // a page of Alle Fotos (its "…")
+        _frame.SetBack(T("Alle Fotos", "All photos"), () => Ui.MainOf(this)?.GoBack());
         _frame.SetToolbar(_list.Toolbar);
         _frame.Body = _list.Table;
         _frame.SetFooter(new ActionBar { Children = { _restore, _empty } }, _list.Pager);

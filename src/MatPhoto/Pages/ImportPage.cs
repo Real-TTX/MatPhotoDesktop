@@ -95,6 +95,8 @@ public sealed partial class ImportPage : UserControl
         };
         _later.Click += async (_, _) => await SaveForLaterAsync();
         _abort.Click += async (_, _) => await AbortServerAsync();
+        // a page of Alle Fotos (its button "Importieren", Ctrl/Cmd+I)
+        _frame.SetBack(T("Alle Fotos", "All photos"), () => Ui.MainOf(this)?.GoBack());
         _frame.Body = _step;
         Content = _frame;
         BuildSelectionBar();

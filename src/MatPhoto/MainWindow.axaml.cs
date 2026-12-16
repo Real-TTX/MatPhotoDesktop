@@ -19,8 +19,8 @@ using MatPhoto.Pages;
 namespace MatPhoto;
 
 /// <summary>
-/// The main window: the photos of the library (all, favourites, edited, an album, a collection), the develop view, the albums, the collections, the import, the
-/// libraries, the presets, the trash, the settings and About in one window. Forms and the develop view open on top of a page and "Zurück" (or Esc) returns to it.
+/// The main window: the photos of the library (all, favourites, edited, an album, a collection), the develop view, the albums, Entdecken with the people, the collections, the
+/// import and the trash (pages of Alle Fotos), the libraries, the settings with the presets and About in one window. Forms and the develop view open on top of a page and "Zurück" (or Esc) returns to it.
 /// Closing the window ends MatPhoto – or, with "Anwendung ins Tray minimieren" on, only hides it: MatPhoto keeps the library up to date in the tray /
 /// menu bar (TrayBehavior). Keys: Ctrl/Cmd+1 Alle Fotos, +2 Favoriten, +3 Alben,
 /// +4 Sammlungen, +I Importieren, +, Einstellungen, +B fold the menu, F5 read the library again, Esc back.
@@ -40,7 +40,6 @@ public partial class MainWindow : MatWindow
     private readonly Lazy<ImportPage> _import = new(() => new ImportPage());
     private readonly Lazy<LibrariesPage> _libraries = new(() => new LibrariesPage());
     private readonly Lazy<LibraryForm> _libraryForm = new(() => new LibraryForm());
-    private readonly Lazy<PresetsPage> _presets = new(() => new PresetsPage());
     private readonly Lazy<DevelopPresetForm> _developPresetForm = new(() => new DevelopPresetForm());
     private readonly Lazy<ExportPresetForm> _exportPresetForm = new(() => new ExportPresetForm());
     private readonly Lazy<TrashPage> _trash = new(() => new TrashPage());
@@ -189,7 +188,8 @@ public partial class MainWindow : MatWindow
 
     public LibraryForm LibraryForm => _libraryForm.Value;
 
-    public PresetsPage PresetsPage => _presets.Value;
+    /// <summary>The presets: the tab Vorgaben of the settings.</summary>
+    public PresetsPage PresetsPage => _settings.Value.Presets;
 
     public DevelopPresetForm DevelopPresetForm => _developPresetForm.Value;
 
@@ -295,7 +295,6 @@ public partial class MainWindow : MatWindow
         {
             PhotoScope.Favorites => PhotoSidebar.FavoritesKey,
             PhotoScope.Edited => PhotoSidebar.EditedKey,
-            PhotoScope.Rejected => PhotoSidebar.RejectedKey,
             PhotoScope.Album => PhotoSidebar.AlbumPrefix + albumPath,
             PhotoScope.Collection => PhotoSidebar.CollectionPrefix + collectionId.ToString("D"),
             _ => PhotoSidebar.AllKey,
@@ -320,7 +319,11 @@ public partial class MainWindow : MatWindow
         _photos.ShowExplore(scope);
     }
 
-    public void ShowPeople() => ShowSection(PhotoSidebar.PeopleKey, _people.Value);
+    /// <summary>
+    /// Personen – a part of Entdecken: opened from Entdecken ("Alle anzeigen") it lies on top of it; from elsewhere it is shown alone. Back leads
+    /// to Entdecken, which stays the current item of the menu.
+    /// </summary>
+    public void ShowPeople() => ShowBelow(PhotoSidebar.ExploreKey, _people.Value, _explore.IsValueCreated && PageHost.Content == _explore.Value);
 
     /// <summary>One person (from the page Personen or the info panel); back leads where it was opened from.</summary>
     public void ShowPerson(long personId)
@@ -346,20 +349,50 @@ public partial class MainWindow : MatWindow
 
     public void ShowCollections() => ShowSection(PhotoSidebar.CollectionsKey, _collections.Value);
 
-    public void ShowImport() => ShowSection(PhotoSidebar.ImportKey, _import.Value);
+    /// <summary>Importieren – a page of Alle Fotos (its button, Ctrl/Cmd+I, the tray, "Wartet auf dich"): "Alle Fotos" stays the current item of the menu.</summary>
+    public void ShowImport() => ShowBelow(PhotoSidebar.AllKey, _import.Value, IsShowingAllPhotos);
 
     public void ShowLibraries() => ShowSection(PhotoSidebar.LibrariesKey, _libraries.Value);
 
+    /// <summary>The presets: the tab Vorgaben of the settings (<paramref name="tab"/>: the develop or the export presets).</summary>
     public void ShowPresets(string? tab = null)
     {
-        ShowSection(PhotoSidebar.PresetsKey, _presets.Value);
+        ShowSettings(SettingsPage.PresetsTab);
         if (tab is not null)
         {
-            _presets.Value.SelectTab(tab);
+            _settings.Value.Presets.SelectTab(tab);
         }
     }
 
-    public void ShowTrash() => ShowSection(PhotoSidebar.TrashKey, _trash.Value);
+    /// <summary>The trash – a page of Alle Fotos ("…" beside Importieren): "Alle Fotos" stays the current item of the menu.</summary>
+    public void ShowTrash() => ShowBelow(PhotoSidebar.AllKey, _trash.Value, IsShowingAllPhotos);
+
+    /// <summary>The view Abgelehnt – a view of Alle Fotos ("…" beside Importieren): "Alle Fotos" stays the current item of the menu.</summary>
+    public void ShowRejected() => ShowPhotos(PhotoScope.Rejected);
+
+    /// <summary>Alle Fotos is shown (not another view of the grid, not a page on top of it).</summary>
+    private bool IsShowingAllPhotos => PageHost.Content == _photos && _photos.Query.Scope == PhotoScope.All && Sidebar.Current == PhotoSidebar.AllKey;
+
+    /// <summary>
+    /// A page that belongs to a page of the menu (<paramref name="parentKey"/>: Importieren and Papierkorb to Alle Fotos, Personen to Entdecken): opened from
+    /// that page it lies on top of it, so back finds it as it was; else it is shown alone and back leads to that page (<see cref="GoBack"/>). The item of
+    /// the menu stays the parent's.
+    /// </summary>
+    private void ShowBelow(string parentKey, Control page, bool fromParent)
+    {
+        if (PageHost.Content == page)
+        {
+            Sidebar.Current = parentKey;
+        }
+        else if (fromParent)
+        {
+            Push(page);
+        }
+        else
+        {
+            ShowSection(parentKey, page);
+        }
+    }
 
     public void ShowSettings(string? tab = null)
     {
@@ -436,11 +469,26 @@ public partial class MainWindow : MatWindow
         Push(_exportPresetForm.Value);
     }
 
-    /// <summary>Back to the page a form or the develop view was opened from (the photos when there is none).</summary>
+    /// <summary>
+    /// Back to the page a form or the develop view was opened from; with none, to the page of the menu a page belongs to (Personen: Entdecken; Importieren,
+    /// Papierkorb, Abgelehnt: Alle Fotos), else the photos.
+    /// </summary>
     public void GoBack()
     {
         if (_history.Count == 0)
         {
+            if (Sidebar.Current == PhotoSidebar.ExploreKey && !(_explore.IsValueCreated && PageHost.Content == _explore.Value))
+            {
+                ShowExplore();
+                return;
+            }
+
+            if (Sidebar.Current == PhotoSidebar.AllKey && (PageHost.Content != _photos || _photos.Query.Scope == PhotoScope.Rejected))
+            {
+                ShowPhotos(PhotoScope.All);
+                return;
+            }
+
             ShowSection(Sidebar.Current?.StartsWith(PhotoSidebar.AlbumPrefix, StringComparison.Ordinal) == true ? Sidebar.Current : PhotoSidebar.AllKey, _photos);
             _photos.Reload();
             return;
@@ -472,9 +520,6 @@ public partial class MainWindow : MatWindow
             case LibrariesPage libraries:
                 libraries.Refresh();
                 break;
-            case PresetsPage presets:
-                presets.Refresh();
-                break;
         }
     }
 
@@ -488,32 +533,17 @@ public partial class MainWindow : MatWindow
             case PhotoSidebar.EditedKey:
                 ShowPhotos(PhotoScope.Edited);
                 break;
-            case PhotoSidebar.TrashKey:
-                ShowTrash();
-                break;
-            case PhotoSidebar.RejectedKey:
-                ShowPhotos(PhotoScope.Rejected);
-                break;
             case PhotoSidebar.AlbumsKey:
                 ShowAlbums();
                 break;
             case PhotoSidebar.ExploreKey:
                 ShowExplore();
                 break;
-            case PhotoSidebar.PeopleKey:
-                ShowPeople();
-                break;
             case PhotoSidebar.CollectionsKey:
                 ShowCollections();
                 break;
-            case PhotoSidebar.ImportKey:
-                ShowImport();
-                break;
             case PhotoSidebar.LibrariesKey:
                 ShowLibraries();
-                break;
-            case PhotoSidebar.PresetsKey:
-                ShowPresets();
                 break;
             case PhotoSidebar.SettingsKey:
                 ShowSettings();
@@ -612,17 +642,17 @@ public partial class MainWindow : MatWindow
         _developPresetForm.Value.Closed = preset =>
         {
             GoBack();
-            if (preset is not null && PageHost.Content is PresetsPage presets)
+            if (preset is not null && PageHost.Content is SettingsPage settings)
             {
-                presets.ShowMessage(F("„{0}“ ist gespeichert.", "“{0}” is saved.", preset.Name), InfoSeverity.Success);
+                settings.Presets.ShowMessage(F("„{0}“ ist gespeichert.", "“{0}” is saved.", preset.Name), InfoSeverity.Success);
             }
         };
         _exportPresetForm.Value.Closed = preset =>
         {
             GoBack();
-            if (preset is not null && PageHost.Content is PresetsPage presets)
+            if (preset is not null && PageHost.Content is SettingsPage settings)
             {
-                presets.ShowMessage(F("„{0}“ ist gespeichert.", "“{0}” is saved.", preset.Name), InfoSeverity.Success);
+                settings.Presets.ShowMessage(F("„{0}“ ist gespeichert.", "“{0}” is saved.", preset.Name), InfoSeverity.Success);
             }
         };
     }
@@ -809,7 +839,7 @@ public partial class MainWindow : MatWindow
                 _ = RescanAsync();
                 break;
             case Key.Escape when OwnedWindows.Count == 0 && PageHost.Content is not Pages.DevelopPage { IsCropping: true } and not Pages.VideoPage { IsFullScreen: true }
-                                 && (_history.Count > 0 || PageHost.Content is not Pages.PhotosPage):
+                                 && (_history.Count > 0 || PageHost.Content is not Pages.PhotosPage || _photos.Query.Scope == PhotoScope.Rejected):
                 e.Handled = true;
                 GoBack();
                 break;
