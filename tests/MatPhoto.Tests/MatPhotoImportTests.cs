@@ -215,9 +215,16 @@ public sealed class MatPhotoImportTests : IDisposable
         var waits = Assert.Single(await ImportService.WaitingAsync());
         Assert.Equal((1, (string?)null), (waits.Count, waits.Review));
 
-        // "Zuletzt importiert" has it (MatPhoto names it after its storage)
+        // "Zuletzt importiert" has it: MatPhoto names it after its storage – after its folder once it tells it, and then only the imports of this library
         var run = Assert.Single(await ImportService.HistoryAsync(8));
         Assert.Equal((import.Token, 5, "Familie"), (run.Token, run.Imported, run.Source));
+        server.AddDoneImport(FakeMatPhoto.OtherLibraryId, "Backup Lisa iPhone");
+        Assert.Equal(["Anderswo", "Familie"], (await ImportService.HistoryAsync(8)).Select(row => row.Source).Order());
+        server.HistoryTellsFolder = true;
+        Assert.Equal("Backup Anna iPhone", Assert.Single(await ImportService.HistoryAsync(8)).Source);
+        Assert.Equal("Backup Anna iPhone", MatPhotoImports.ToRun(new MatPhotoImportRowDto { Source = "Familie", Path = "Imports/Backup Anna iPhone/" }, Guid.Empty).Source);
+        var elsewhere = MatPhotoImports.ToRun(new MatPhotoImportRowDto { Source = "Anderswo" }, Guid.Empty);
+        Assert.Equal("Anderswo", elsewhere.Source);
     }
 
     [Fact]

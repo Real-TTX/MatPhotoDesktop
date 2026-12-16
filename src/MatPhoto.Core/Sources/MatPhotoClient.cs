@@ -392,7 +392,14 @@ public sealed record MatPhotoImportRowDto
 {
     public string Token { get; init; } = "";
 
+    /// <summary>The name of the storage the files came from (or the words for an upload of the web) – not the folder.</summary>
     public string Source { get; init; } = "";
+
+    /// <summary>The folder the files came from (<c>Imports/Backup Anna iPhone</c>), when MatPhoto tells it; null from a MatPhoto that does not.</summary>
+    public string? Path { get; init; }
+
+    /// <summary>The library the files went into, when MatPhoto tells it; null from a MatPhoto that does not.</summary>
+    public string? Library { get; init; }
 
     public string State { get; init; } = "";
 

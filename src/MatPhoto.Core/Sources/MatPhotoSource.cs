@@ -719,8 +719,9 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     {
         try
         {
+            // the imports of this library – every one of the account from a MatPhoto that tells no library
             return [.. (await _client.GetImportHistoryAsync(cancellationToken))
-                .Where(row => row.State is "done" or "failed" or "cancelled")
+                .Where(row => row.State is "done" or "failed" or "cancelled" && (row.Library is null || row.Library == RemoteId))
                 .Select(row => MatPhotoImports.ToRun(row, Library.Id))];
         }
         catch (StorageException ex) when (ex.IsNotFound && !ex.IsAnswered)

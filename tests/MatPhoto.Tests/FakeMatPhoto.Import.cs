@@ -57,6 +57,9 @@ internal sealed partial class FakeMatPhoto
     /// <summary>The folder new albums of an import go into (MatPhoto's import setting of the library, "Neu importiert"; empty: its top).</summary>
     public string DefaultTargetFolder { get; set; } = "";
 
+    /// <summary>True: <c>import/history</c> also tells each import's folder (<c>path</c>) and the library it went into (<c>library</c>), as MatPhoto is asked to.</summary>
+    public bool HistoryTellsFolder { get; set; }
+
     /// <summary>The bodies of <c>decide</c>, as sent.</summary>
     public List<JsonObject> Decisions { get; } = [];
 
@@ -88,6 +91,16 @@ internal sealed partial class FakeMatPhoto
             var import = new FakeImport(Guid.NewGuid().ToString("n"), folder) { State = "collecting", Total = files.Count };
             _imports[import.Token] = import;
             return import.Token;
+        }
+    }
+
+    /// <summary>A done import of a folder of another library of the account (its history lists it too).</summary>
+    public void AddDoneImport(string library, string name)
+    {
+        lock (_gate)
+        {
+            var import = new FakeImport(Guid.NewGuid().ToString("n"), new FakeWaiting(library, "Imports/" + name, name, [])) { State = "done", Total = 1, Done = 1, Imported = 1 };
+            _imports[import.Token] = import;
         }
     }
 
@@ -148,11 +161,13 @@ internal sealed partial class FakeMatPhoto
                 case [] when method == HttpMethod.Post:
                     return StartImport(JsonNode.Parse(body!)!.AsObject());
                 case ["history"]:
-                    // as MatPhoto: the import is named after its storage, never its folder, and the row tells no library
+                    // as MatPhoto: the import is named after its storage, never its folder, and the row tells no library (unless HistoryTellsFolder)
                     return JsonAnswer(new JsonArray([.. _imports.Values.Where(import => import.State is "done" or "cancelled" or "failed").Reverse().Select(import => (JsonNode)new JsonObject
                     {
                         ["token"] = import.Token,
-                        ["source"] = "Familie",
+                        ["source"] = import.Folder.Library == LibraryId ? "Familie" : "Anderswo",
+                        ["path"] = HistoryTellsFolder ? import.Folder.Path : null,
+                        ["library"] = HistoryTellsFolder ? import.Folder.Library : null,
                         ["state"] = import.State,
                         ["total"] = import.Total,
                         ["imported"] = import.Imported,

@@ -126,12 +126,12 @@ internal static class MatPhotoImports
         Held = row.Held,
     };
 
-    /// <summary>An import of MatPhoto's history as a run of "Zuletzt importiert".</summary>
+    /// <summary>An import of MatPhoto's history as a run of "Zuletzt importiert": named after its folder when MatPhoto tells it, else after its storage.</summary>
     public static ImportRun ToRun(MatPhotoImportRowDto row, Guid libraryId) => new()
     {
         LibraryId = libraryId,
         Date = (row.FinishedDate ?? row.CreateDate).ToLocalTime().DateTime,
-        Source = row.Source,
+        Source = row.Path is { Length: > 0 } path && LibraryLayout.NameOf(path.Trim('/')) is { Length: > 0 } folder ? folder : row.Source,
         Moved = true,
         Imported = row.Imported,
         Skipped = row.Skipped,
