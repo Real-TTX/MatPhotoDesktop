@@ -145,6 +145,10 @@ public sealed class ImportSortingTests : IDisposable
         _data.UseComputer("anna-pc");
         await LibraryService.OpenAsync();
         Assert.Equal(2, Assert.Single(await ImportService.WaitingAsync()).Count);
+
+        // a Synology share puts its thumbnails beside the photos (@eaDir): the emptied month folders go with it
+        var thumbs = Directory.CreateDirectory(Path.Combine(month, "@eaDir", "IMG_20250503_121500.jpg"));
+        File.WriteAllText(Path.Combine(thumbs.FullName, "SYNOPHOTO_THUMB_S.jpg"), "thumb");
         var rest = await ImportService.AnalyzeAsync(device);
         Assert.Equal(2, (await ImportService.RunAsync(rest, move: false)).Imported);
         Assert.False(Directory.Exists(Path.Combine(device, "2025")));

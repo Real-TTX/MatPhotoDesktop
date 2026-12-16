@@ -1044,9 +1044,10 @@ public static partial class ImportService
     }
 
     /// <summary>
-    /// After a move: the folders below the source the files left that hold nothing else now (only what a system leaves: <c>.DS_Store</c>, <c>Thumbs.db</c> …) are
-    /// removed, the deepest first, so their parents can follow. <paramref name="keptFolder"/> itself stays (a card, an inbox is used again), with
-    /// <paramref name="keepChildren"/> the folders right in it too (the folders of the devices in the import folder).
+    /// After a move: the folders below the source the files left that hold nothing else now (only what a system or a NAS leaves: <c>.DS_Store</c>, <c>Thumbs.db</c>,
+    /// Synology's <c>@eaDir</c> folder …, as <c>IPhotoSource.RemoveEmptyFolderAsync</c> takes it) are removed with it, the deepest first, so their parents can
+    /// follow. <paramref name="keptFolder"/> itself stays (a card, an inbox is used again), with <paramref name="keepChildren"/> the folders right in it too (the
+    /// folders of the devices in the import folder).
     /// </summary>
     private static void RemoveEmptyFolders(string keptFolder, IEnumerable<string> left, bool keepChildren)
     {
@@ -1069,16 +1070,29 @@ public static partial class ImportService
         {
             try
             {
-                var entries = new DirectoryInfo(folder).GetFileSystemInfos();
-                if (entries.All(entry => entry is FileInfo && MediaFormats.IsSystemLeftover(entry.Name)))
+                var directory = new DirectoryInfo(folder);
+                var entries = directory.GetFileSystemInfos();
+                if (entries.All(entry => MediaFormats.IsSystemLeftover(entry.Name)))
                 {
-                    foreach (var entry in entries)
+                    if (directory.Attributes.HasFlag(FileAttributes.ReadOnly))
                     {
-                        entry.Attributes = FileAttributes.Normal;
-                        entry.Delete();
+                        directory.Attributes &= ~FileAttributes.ReadOnly; // Windows marks a folder with a desktop.ini so, and does not delete it then
                     }
 
-                    Directory.Delete(folder);
+                    foreach (var entry in entries)
+                    {
+                        if (entry is DirectoryInfo leftover)
+                        {
+                            leftover.Delete(recursive: true);
+                        }
+                        else
+                        {
+                            entry.Attributes = FileAttributes.Normal;
+                            entry.Delete();
+                        }
+                    }
+
+                    directory.Delete(recursive: false);
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
