@@ -58,21 +58,27 @@ public sealed class LibraryTests : IDisposable
     [MagickFact]
     public async Task The_search_finds_a_place_by_the_name_the_index_keeps_and_by_its_german_name()
     {
-        // a photo taken in Munich, in an album that does not name the town
+        // a photo taken in Munich, in an album that does not name the town; one in Naples (Italy, German Neapel) and one in Naples, Florida (no German name)
         var root = _data.Samples();
         var trip = Path.Combine(root, "2026", "2026.05.03 Ausflug");
         Directory.CreateDirectory(trip);
-        using (var image = new MagickImage(ImageEncoder.Jpeg(new SKBitmap(300, 200), 88)))
+        void Taken(string fileName, double latitude, double longitude)
         {
+            static Rational[] Degrees(double value) => [new Rational((uint)Math.Floor(value), 1), new Rational((uint)Math.Floor(value % 1 * 60), 1), new Rational((uint)Math.Round(value * 3600 % 60 * 100), 100)];
+            using var image = new MagickImage(ImageEncoder.Jpeg(new SKBitmap(300, 200), 88));
             var exif = new ExifProfile();
             exif.SetValue(ExifTag.DateTimeOriginal, "2026:05:03 12:00:00");
-            exif.SetValue(ExifTag.GPSLatitudeRef, "N");
-            exif.SetValue(ExifTag.GPSLatitude, [new Rational(48, 1), new Rational(8, 1), new Rational(2640, 100)]);
-            exif.SetValue(ExifTag.GPSLongitudeRef, "E");
-            exif.SetValue(ExifTag.GPSLongitude, [new Rational(11, 1), new Rational(34, 1), new Rational(3000, 100)]);
+            exif.SetValue(ExifTag.GPSLatitudeRef, latitude < 0 ? "S" : "N");
+            exif.SetValue(ExifTag.GPSLatitude, Degrees(Math.Abs(latitude)));
+            exif.SetValue(ExifTag.GPSLongitudeRef, longitude < 0 ? "W" : "E");
+            exif.SetValue(ExifTag.GPSLongitude, Degrees(Math.Abs(longitude)));
             image.SetProfile(exif);
-            image.Write(Path.Combine(trip, "IMG_9100.JPG"), MagickFormat.Jpeg);
+            image.Write(Path.Combine(trip, fileName), MagickFormat.Jpeg);
         }
+
+        Taken("IMG_9100.JPG", 48.1407, 11.5750);
+        Taken("IMG_9101.JPG", 40.8518, 14.2681);
+        Taken("IMG_9102.JPG", 26.1420, -81.7948);
 
         await TestData.OpenFolderAsync(root);
         int Found(string search) => CatalogService.Query(new PhotoQuery { Filter = new PhotoFilter { Search = search } }).TotalCount;
@@ -83,9 +89,12 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal((8, 8, 3), (Found("Deutschland"), Found("germany"), Found("Portugal")));
         Assert.Equal((1, 0), (Found("München Deutschland"), Found("München Portugal"))); // every word
         Assert.Equal(0, Found("Mailand"));
+
+        // a German name finds only the towns that have it: Neapel is Naples in Italy, not Naples in Florida – GeoNames' name finds both, as the index keeps them
+        Assert.Equal((1, 2), (Found("Neapel"), Found("Naples")));
         using (GermanTexts.English())
         {
-            Assert.Equal((1, 1), (Found("München"), Found("Munich"))); // whatever the program speaks
+            Assert.Equal((1, 1, 1), (Found("München"), Found("Munich"), Found("Neapel"))); // whatever the program speaks
         }
     }
 

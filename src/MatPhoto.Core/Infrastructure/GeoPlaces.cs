@@ -106,8 +106,10 @@ public static class GeoPlaces
     }
 
     /// <summary>
-    /// The names the index keeps of the towns whose name – as GeoNames names it, or the German one – contains <paramref name="text"/> (case and accents ignored:
-    /// "munchen" and "Köln" find München and Köln): the search finds a town by the name the person reads, whatever the index keeps. Empty for an empty text.
+    /// The towns whose name – as GeoNames names it, or the German one – contains <paramref name="text"/> (case and accents ignored: "munchen" and "Köln" find
+    /// München and Köln), each as the index keeps it with its country: <c>IT/Naples</c> (<see cref="TownKey"/>) – the search finds a town by the name the person
+    /// reads, whatever the index keeps, and "Neapel" never finds Naples in Florida, which has no German name of its own (MatPhoto compares its <c>PlaceKey</c> so).
+    /// Empty for an empty text.
     /// </summary>
     public static IReadOnlyCollection<string> TownsNamed(string text)
     {
@@ -122,7 +124,7 @@ public static class GeoPlaces
         {
             if (town.Folded.Contains(folded, StringComparison.Ordinal) || (town.FoldedGerman?.Contains(folded, StringComparison.Ordinal) ?? false))
             {
-                found.Add(town.City);
+                found.Add(TownKey(town.CountryCode, town.City));
             }
         }
 
@@ -135,6 +137,9 @@ public static class GeoPlaces
         var folded = Fold(text.Trim());
         return folded.Length == 0 ? [] : [.. Search.Value.Countries.Where(country => country.Names.Any(name => name.Contains(folded, StringComparison.Ordinal))).Select(country => country.Code)];
     }
+
+    /// <summary>A town as the index keeps it with its country (<c>DE/Munich</c>: <c>CountryCode || '/' || City</c>), what <see cref="TownsNamed"/> answers.</summary>
+    public static string TownKey(string countryCode, string city) => countryCode + "/" + city;
 
     /// <summary>The great-circle distance in kilometres.</summary>
     public static double DistanceKm(double lat1, double lon1, double lat2, double lon2)
@@ -168,7 +173,7 @@ public static class GeoPlaces
 
     private sealed record Index(Dictionary<int, List<Place>> Cells, Dictionary<string, Country> Countries, Dictionary<(string Country, string City), string> GermanTowns);
 
-    private sealed record SearchTown(string City, string Folded, string? FoldedGerman);
+    private sealed record SearchTown(string CountryCode, string City, string Folded, string? FoldedGerman);
 
     private sealed record SearchCountry(string Code, string[] Names);
 
@@ -177,8 +182,8 @@ public static class GeoPlaces
     private static SearchIndex MakeSearch()
     {
         var index = Data.Value;
-        var towns = index.Cells.Values.SelectMany(list => list).Select(place => (place.City, place.GermanCity)).Distinct()
-            .Select(town => new SearchTown(town.City, Fold(town.City), town.GermanCity is null ? null : Fold(town.GermanCity))).ToList();
+        var towns = index.Cells.Values.SelectMany(list => list).Select(place => (place.CountryCode, place.City, place.GermanCity)).Distinct()
+            .Select(town => new SearchTown(town.CountryCode, town.City, Fold(town.City), town.GermanCity is null ? null : Fold(town.GermanCity))).ToList();
         var countries = index.Countries.Select(country => new SearchCountry(country.Key, country.Value.German is { } german ? [Fold(country.Value.Name), Fold(german)] : [Fold(country.Value.Name)])).ToList();
         return new SearchIndex(towns, countries);
     }

@@ -1574,13 +1574,14 @@ internal sealed partial class CatalogStore : IDisposable
             command.Parameters.AddWithValue(name, "%" + EscapeLike(words[index].ToLowerInvariant()) + "%");
 
             // a word also finds the place: the town the index keeps (Lisbon) by its own name and the German one (Lissabon), the country by both (Portugal) – GeoPlaces
-            // turns the words into the names the index keeps; City LIKE for a town the data does not know any more
+            // turns the words into the towns the index keeps with their country (PT/Lisbon: "Neapel" finds Naples in Italy, not the one in Florida); City LIKE for a
+            // town the data does not know any more
             var matches = new List<string> { $"SearchText LIKE {name} ESCAPE '\\'", $"City LIKE {name} ESCAPE '\\'" };
             if (words[index].Length >= MinPlaceWord)
             {
                 if (GeoPlaces.TownsNamed(words[index]) is { Count: > 0 } towns)
                 {
-                    matches.Add($"City IN (SELECT value FROM json_each({name}t))");
+                    matches.Add($"CountryCode || '/' || City IN (SELECT value FROM json_each({name}t))");
                     command.Parameters.AddWithValue(name + "t", JsonSerializer.Serialize(towns));
                 }
 

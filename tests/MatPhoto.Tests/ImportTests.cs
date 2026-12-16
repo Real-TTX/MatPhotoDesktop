@@ -109,13 +109,19 @@ public sealed class ImportTests : IDisposable
     [Fact]
     public void The_search_finds_a_town_and_a_country_by_both_names()
     {
-        Assert.Contains("Munich", GeoPlaces.TownsNamed("München"));
-        Assert.Contains("Munich", GeoPlaces.TownsNamed("munchen")); // case and accents ignored
-        Assert.Contains("Munich", GeoPlaces.TownsNamed("Munich"));
-        Assert.Contains("Lisbon", GeoPlaces.TownsNamed("Lissab"));
-        Assert.Contains("Köln", GeoPlaces.TownsNamed("koln"));
-        Assert.Contains("Bussolengo", GeoPlaces.TownsNamed("Bussolengo"));
-        Assert.DoesNotContain("München", GeoPlaces.TownsNamed("München")); // the names the index keeps
+        Assert.Contains("DE/Munich", GeoPlaces.TownsNamed("München"));
+        Assert.Contains("DE/Munich", GeoPlaces.TownsNamed("munchen")); // case and accents ignored
+        Assert.Contains("DE/Munich", GeoPlaces.TownsNamed("Munich"));
+        Assert.Contains("PT/Lisbon", GeoPlaces.TownsNamed("Lissab"));
+        Assert.Contains("DE/Köln", GeoPlaces.TownsNamed("koln"));
+        Assert.Contains("IT/Bussolengo", GeoPlaces.TownsNamed("Bussolengo"));
+        Assert.DoesNotContain("DE/München", GeoPlaces.TownsNamed("München")); // the names the index keeps, with their country
+
+        // a German name stands for the towns that have it, not for every town of GeoNames' name: Neapel is Naples in Italy, Naples in Florida has none
+        Assert.Contains("IT/Naples", GeoPlaces.TownsNamed("Neapel"));
+        Assert.DoesNotContain("US/Naples", GeoPlaces.TownsNamed("Neapel"));
+        Assert.Contains("US/Naples", GeoPlaces.TownsNamed("Naples"));
+        Assert.DoesNotContain("US/Vienna", GeoPlaces.TownsNamed("Wien"));
         Assert.Empty(GeoPlaces.TownsNamed(" "));
         Assert.Equal(["DE"], GeoPlaces.CountriesNamed("Deutschland"));
         Assert.Equal(["DE"], GeoPlaces.CountriesNamed("germany"));
