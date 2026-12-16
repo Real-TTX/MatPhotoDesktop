@@ -52,13 +52,13 @@ internal static class Snapshot
 
     private static readonly string[] Themes = ["light", "dark"];
 
-    private static readonly string[] SettingsTabs = [SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.AiTab, SettingsPage.PeopleTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab];
+    private static readonly string[] SettingsTabs = [SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.PresetsTab, SettingsPage.AiTab, SettingsPage.PeopleTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab];
 
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-video", "main-albums", "main-album-form", "main-explore", "main-people", "main-person", "main-collections", "main-collection-form",
-        "main-import", "main-import-review", "main-import-sort", "main-import-viewer", "main-import-cleanup", "main-libraries", "main-library-form", "main-library-connection", "main-library-import", "main-presets", "main-presets-export", "main-preset-form",
+        "main-import", "main-import-review", "main-import-sort", "main-import-viewer", "main-import-cleanup", "main-libraries", "main-library-form", "main-library-connection", "main-library-import", "main-preset-form",
         "main-export-preset-form", "main-trash", "main-rejected",
         .. SettingsTabs.Select(tab => $"main-settings-{tab}"),
         "main-about", "main-folded", "toast",
@@ -486,7 +486,7 @@ internal static class Snapshot
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-explore-{theme}.png", report);
 
-        // Personen: the people the sidecars name, and Lena with her faces
+        // Personen: a part of Entdecken – "Alle anzeigen": the people the sidecars name, and Lena with her faces
         window.ShowPeople();
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-people-{theme}.png", report);
@@ -551,6 +551,7 @@ internal static class Snapshot
         window.ImportPage.ShowSources();
 
         window.ShowLibraries();
+        window.LibrariesPage.ShowAddressAs(LibraryService.Current!.Id, LibraryShownAs);
         Settle(window);
         Save(window, folder, $"main-libraries-{theme}.png", report);
         window.ShowLibraryForm(LibraryService.List().First(library => library.Kind == LibraryKind.NetworkShare).Id);
@@ -566,12 +567,9 @@ internal static class Snapshot
         Settle(window);
         Save(window, folder, $"main-library-import-{theme}.png", report);
 
-        window.ShowPresets(PresetsPage.DevelopTab);
+        // the forms of the presets, opened from the tab Vorgaben of the settings (drawn with the other tabs below)
+        window.ShowPresets();
         Settle(window);
-        Save(window, folder, $"main-presets-{theme}.png", report);
-        window.ShowPresets(PresetsPage.ExportTab);
-        Settle(window);
-        Save(window, folder, $"main-presets-export-{theme}.png", report);
         window.ShowDevelopPresetForm(PresetService.ListDevelop()[0].Id, null);
         Settle(window);
         Save(window, folder, $"main-preset-form-{theme}.png", report);

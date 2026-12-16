@@ -7,8 +7,8 @@ using MatDesktop;
 namespace MatPhoto.Controls;
 
 /// <summary>
-/// The frame of every page: the title (with buttons at its right where a page has them), a sentence below it, the message line, then the toolbar (filter, search,
-/// sort) above the content and the actions (left, from positive to negative, delete with a gap) and the pagination below it – one code for all pages.
+/// The frame of every page: above the title of a page opened from another one a link back to it (Alle Fotos above Papierkorb, Entdecken above Personen), the
+/// title (with buttons at its right where a page has them), a sentence below it, the message line, then the toolbar (filter, search, sort) above the content and the actions (left, from positive to negative, delete with a gap) and the pagination below it – one code for all pages.
 /// </summary>
 internal sealed class PageFrame : DockPanel
 {
@@ -18,6 +18,8 @@ internal sealed class PageFrame : DockPanel
     private readonly ContentControl _toolbar = new() { Margin = new Thickness(0, 16, 0, 0), IsVisible = false };
     private readonly DockPanel _footer = new() { Margin = new Thickness(0, 14, 0, 0), IsVisible = false };
     private readonly ContentControl _body = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
+    private readonly TextBlock _backText = new() { VerticalAlignment = VerticalAlignment.Center };
+    private Action? _backAction;
 
     public PageFrame(string title, string? subtitle = null)
     {
@@ -27,6 +29,20 @@ internal sealed class PageFrame : DockPanel
         SubtitleText = new TextBlock { Text = subtitle ?? "", TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0), IsVisible = subtitle is not null }.Themed("MatText.Muted");
         _titleRow.Children.Add(Ui.Docked(_headerButtons, Dock.Right));
         _titleRow.Children.Add(TitleText);
+        BackButton = new Button
+        {
+            IsVisible = false,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 0, 0, 6),
+            Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 4,
+                Children = { new MatIcon { Icon = "chevron-left", Size = 14, VerticalAlignment = VerticalAlignment.Center }, _backText },
+            },
+        }.Themed("MatButton.Link");
+        BackButton.Click += (_, _) => _backAction?.Invoke();
+        _top.Children.Add(BackButton);
         _top.Children.Add(_titleRow);
         _top.Children.Add(SubtitleText);
         _top.Children.Add(Message);
@@ -46,6 +62,19 @@ internal sealed class PageFrame : DockPanel
     public TextBlock SubtitleText { get; }
 
     public InfoBar Message { get; } = new();
+
+    /// <summary>The link back above the title (hidden on a page of the menu).</summary>
+    public Button BackButton { get; }
+
+    /// <summary>The link back above the title: the name of the page it leads to and what it does; null: no link (a page of the menu).</summary>
+    public void SetBack(string? label, Action? back = null)
+    {
+        _backAction = back;
+        _backText.Text = label ?? "";
+        BackButton.IsVisible = label is not null;
+        Avalonia.Automation.AutomationProperties.SetName(BackButton, label is null ? null : F("Zurück zu {0}", "Back to {0}", label));
+        ToolTip.SetTip(BackButton, label is null ? null : F("Zurück zu {0} (Esc)", "Back to {0} (Esc)", label));
+    }
 
     public string Subtitle
     {

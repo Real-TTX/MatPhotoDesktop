@@ -73,6 +73,8 @@ public sealed partial class LanguageTests : IDisposable
 
         window.ShowPhotos(PhotoScope.All);
         await Look("All photos", 4);
+        // "Import" and "…" with Rejected and Trash (the menu is not open: its entries are read here)
+        Assert.Equal(["Rejected", "Trash"], window.PhotosPage.MoreMenu().Items.OfType<MenuItem>().Select(item => item.Header as string));
         var grid = window.PhotosPage.Grid;
         await TestData.UntilAsync(() => grid.Photos.Count > 0, "the photos in the grid");
         if (MatPhoto.Core.Imaging.MagickSupport.IsAvailable)
@@ -145,7 +147,9 @@ public sealed partial class LanguageTests : IDisposable
         await Look("Export preset form");
         window.ShowTrash();
         await Look("Trash");
-        foreach (var tab in new[] { SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.AiTab, SettingsPage.PeopleTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab })
+        window.ShowRejected();
+        await Look("Rejected");
+        foreach (var tab in new[] { SettingsPage.GeneralTab, SettingsPage.LibraryTab, SettingsPage.ImportTab, SettingsPage.PresetsTab, SettingsPage.AiTab, SettingsPage.PeopleTab, SettingsPage.CloudTab, SettingsPage.UpdatesTab, SettingsPage.AdvancedTab })
         {
             window.ShowSettings(tab);
             await Look($"Settings, {tab}");

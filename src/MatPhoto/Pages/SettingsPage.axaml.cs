@@ -27,6 +27,7 @@ public partial class SettingsPage : UserControl
     public const string GeneralTab = "general";
     public const string LibraryTab = "library";
     public const string ImportTab = "import";
+    public const string PresetsTab = "presets";
     public const string AiTab = "ai";
     public const string PeopleTab = "people";
     public const string CloudTab = "cloud";
@@ -42,6 +43,8 @@ public partial class SettingsPage : UserControl
     public SettingsPage()
     {
         InitializeComponent();
+        PresetsTabItem.Content = Presets;
+        Presets.MessageTarget = ShowMessage;
         AutostartSwitch.IsCheckedChanged += (_, _) => Apply(() =>
         {
             if (AutostartSwitch.IsChecked == true)
@@ -76,6 +79,9 @@ public partial class SettingsPage : UserControl
         Load();
     }
 
+    /// <summary>The tab Vorgaben: the develop and export presets.</summary>
+    public PresetsPage Presets { get; } = new();
+
     /// <summary>A sign-in in the browser is waiting for its confirmation (the main window stays open meanwhile).</summary>
     public bool IsSigningInInBrowser => _browserSignIn is not null;
 
@@ -83,6 +89,7 @@ public partial class SettingsPage : UserControl
     {
         LibraryTab => LibraryTabItem,
         ImportTab => ImportTabItem,
+        PresetsTab => PresetsTabItem,
         AiTab => AiTabItem,
         PeopleTab => PeopleTabItem,
         CloudTab => CloudTabItem,

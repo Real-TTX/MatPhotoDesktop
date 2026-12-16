@@ -9,8 +9,9 @@ using MatPhoto.Core.Models;
 namespace MatPhoto.UiTests;
 
 /// <summary>
-/// The menu without collections or without a library: Importieren follows right below Sammlungen – no empty stretch between them (it looked broken on a
-/// Mac); with a long album tree the views scroll and Importieren … Einstellungen stay on screen below them.
+/// The menu: Alle Fotos, Favoriten, Bearbeitet, Entdecken, Alben, Sammlungen, then Bibliotheken and Einstellungen – nothing more. Without collections or
+/// without a library Bibliotheken follows right below Sammlungen – no empty stretch between them (it looked broken on a Mac); with a long album tree the views
+/// scroll and Bibliotheken and Einstellungen stay on screen below them.
 /// </summary>
 public sealed class SidebarLayoutTests : IDisposable
 {
@@ -19,7 +20,24 @@ public sealed class SidebarLayoutTests : IDisposable
     public void Dispose() => _data.Dispose();
 
     [AvaloniaFact]
-    public async Task Without_a_library_Importieren_follows_right_below_Sammlungen()
+    public async Task The_menu_has_the_views_albums_collections_libraries_and_settings_only()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var menu = window.Sidebar;
+        string[] keys = [PhotoSidebar.AllKey, PhotoSidebar.FavoritesKey, PhotoSidebar.EditedKey, PhotoSidebar.ExploreKey, PhotoSidebar.AlbumsKey, PhotoSidebar.CollectionsKey, PhotoSidebar.LibrariesKey, PhotoSidebar.SettingsKey];
+        var tops = keys.Select(key => Bounds(window, key).Top).ToList();
+        Assert.Equal(tops.Order(), tops);
+        Assert.Equal(["Alle Fotos", "Favoriten", "Bearbeitet", "Entdecken", "Alben", "Sammlungen", "Bibliotheken", "Einstellungen"], keys.Select(key => menu.ItemOf(key)!.Label));
+
+        // Importieren, Papierkorb and Abgelehnt belong to Alle Fotos, Personen to Entdecken, the presets to the settings
+        Assert.All(["people", "trash", "rejected", "import", "presets"], key => Assert.Null(menu.ItemOf(key)));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Without_a_library_Bibliotheken_follows_right_below_Sammlungen()
     {
         var window = await TestData.WindowAsync();
         Keep(window, "sidebar-no-library.png");
@@ -29,7 +47,7 @@ public sealed class SidebarLayoutTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task A_library_without_collections_has_no_empty_stretch_above_Importieren()
+    public async Task A_library_without_collections_has_no_empty_stretch_above_Bibliotheken()
     {
         var folder = Path.Combine(_data.Folder, "Leer");
         Directory.CreateDirectory(Path.Combine(folder, "2026", "2026.06.01 Sommer"));
@@ -45,7 +63,7 @@ public sealed class SidebarLayoutTests : IDisposable
     }
 
     [AvaloniaFact]
-    public async Task A_long_album_tree_scrolls_and_keeps_Importieren_to_Einstellungen_on_screen()
+    public async Task A_long_album_tree_scrolls_and_keeps_Bibliotheken_and_Einstellungen_on_screen()
     {
         var folder = await _data.OpenSamplesAsync();
         for (var day = 1; day <= 28; day++)
@@ -59,17 +77,17 @@ public sealed class SidebarLayoutTests : IDisposable
         await TestData.SettleAsync();
         Keep(window, "sidebar-long-tree.png");
         var settings = Bounds(window, PhotoSidebar.SettingsKey);
-        var import = Bounds(window, PhotoSidebar.ImportKey);
+        var libraries = Bounds(window, PhotoSidebar.LibrariesKey);
         Assert.True(settings.Bottom <= window.Sidebar.Bounds.Height, $"Einstellungen ends at {settings.Bottom}, the menu at {window.Sidebar.Bounds.Height}");
-        // the scrolled part ends above Importieren: Sammlungen is pushed out of view, never drawn under Importieren
+        // the scrolled part ends above Bibliotheken: Sammlungen is pushed out of view, never drawn under Bibliotheken
         var collections = Bounds(window, PhotoSidebar.CollectionsKey);
-        Assert.True(collections.Top >= import.Top || collections.Bottom <= import.Top, $"Sammlungen {collections} overlaps Importieren {import}");
+        Assert.True(collections.Top >= libraries.Top || collections.Bottom <= libraries.Top, $"Sammlungen {collections} overlaps Bibliotheken {libraries}");
         window.IsExiting = true;
         window.Close();
     }
 
-    /// <summary>The room between the bottom of Sammlungen and the top of Importieren in the menu.</summary>
-    private static double Gap(MainWindow window) => Bounds(window, PhotoSidebar.ImportKey).Top - Bounds(window, PhotoSidebar.CollectionsKey).Bottom;
+    /// <summary>The room between the bottom of Sammlungen and the top of Bibliotheken in the menu.</summary>
+    private static double Gap(MainWindow window) => Bounds(window, PhotoSidebar.LibrariesKey).Top - Bounds(window, PhotoSidebar.CollectionsKey).Bottom;
 
     private static Rect Bounds(MainWindow window, string key)
     {

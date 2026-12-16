@@ -3,7 +3,7 @@
              xmlns:mat="using:MatDesktop"
              xmlns:controls="using:MatPhoto.Controls"
              x:Class="MatPhoto.Pages.SettingsPage">
-  <!-- Settings in tabs: Allgemein | Bibliothek | Import und Export | KI | Personen | Cloud | Updates | Erweitert. A switch applies at once (like macOS),
+  <!-- Settings in tabs: Allgemein | Bibliothek | Import und Export | Vorgaben | KI | Personen | Cloud | Updates | Erweitert. A switch applies at once (like macOS),
        the KI tab is a form (address, models, key) with Speichern. -->
   <Border Background="{DynamicResource Mat.Surface}">
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -74,6 +74,9 @@
               </mat:MatSettingRow>
             </StackPanel>
           </TabItem>
+
+          <!-- ===== Presets: the develop and export presets (PresetsPage, set in the constructor) ===== -->
+          <TabItem x:Name="PresetsTabItem" Header="{mat:T Vorgaben, Presets}" />
 
           <!-- ===== AI ===== -->
           <TabItem x:Name="AiTabItem" Header="{mat:T KI, AI}">

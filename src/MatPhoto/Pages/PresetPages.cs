@@ -12,19 +12,19 @@ using MatPhoto.Dialogs;
 namespace MatPhoto.Pages;
 
 /// <summary>
-/// The presets in two tabs: Entwicklung (a look applied in one click: Lightroom's presets) and Export (format, size, quality, names, watermark). With the cloud they are
-/// the same on every computer.
+/// The presets – the tab Vorgaben of the settings: Entwicklung (a look applied in one click: Lightroom's presets, with a search) and below it Export (format, size,
+/// quality, names, watermark), each a list with Neue Vorgabe, Bearbeiten and Löschen. With the cloud they are the same on every computer. The settings page
+/// scrolls: the lists grow with their entries (a page of 50 at most).
 /// </summary>
 public sealed class PresetsPage : UserControl
 {
     public const string DevelopTab = "develop";
     public const string ExportTab = "export";
 
-    private readonly PageFrame _frame = new(T("Vorgaben", "Presets"), T("Entwicklungen und Exporte, die du immer wieder brauchst – mit der Cloud auf allen Computern gleich.",
-        "Developments and exports you need again and again – the same on every computer with the cloud."));
-    private readonly TabControl _tabs = new();
     private readonly EntryList<DevelopPreset> _develop;
     private readonly EntryList<ExportPreset> _export;
+    private readonly Control _developSection;
+    private readonly Control _exportSection;
 
     public PresetsPage()
     {
@@ -47,10 +47,11 @@ public sealed class PresetsPage : UserControl
             .AddColumn(T("Dateiname", "File name"), "2*", preset => DataTable<ExportPreset>.TextCell(preset.FileNamePattern + preset.Extension, "Mat.TextMuted"));
         _export.Table.ItemActivated += (_, preset) => Ui.MainOf(this)?.ShowExportPresetForm(preset.Id);
 
-        _tabs.Items.Add(new TabItem { Header = T("Entwicklung", "Develop"), Content = ListTab(_develop, isDevelop: true) });
-        _tabs.Items.Add(new TabItem { Header = "Export", Content = ListTab(_export, isDevelop: false) });
-        _frame.Body = _tabs;
-        Content = _frame;
+        _developSection = Section(T("Entwicklung", "Develop"), T("Ein Look mit einem Klick – auch in der Fotoansicht und im Raster.", "A look in one click – in the photo view and the grid too."),
+            ListTab(_develop, isDevelop: true));
+        _exportSection = Section("Export", T("Format, Größe, Qualität, Dateiname und Wasserzeichen eines Exports.", "Format, size, quality, file name and watermark of an export."),
+            ListTab(_export, isDevelop: false));
+        Content = new StackPanel { Spacing = 28, Children = { _developSection, _exportSection } };
         Ui.WhileShown(this, () => PresetService.Changed += OnChanged, () => PresetService.Changed -= OnChanged, Refresh);
     }
 
@@ -58,9 +59,29 @@ public sealed class PresetsPage : UserControl
 
     internal DataTable<ExportPreset> ExportTable => _export.Table;
 
-    public void SelectTab(string tab) => _tabs.SelectedIndex = tab == ExportTab ? 1 : 0;
+    /// <summary>The list asked for last (<see cref="DevelopTab"/>, <see cref="ExportTab"/>; tests).</summary>
+    internal string ShownTab { get; private set; } = DevelopTab;
 
-    public void ShowMessage(string message, InfoSeverity severity) => _frame.Message.Show(message, severity);
+    /// <summary>Where a message goes (the settings page the presets are a tab of).</summary>
+    internal Action<string, InfoSeverity>? MessageTarget { get; set; }
+
+    /// <summary>Brings the develop or the export presets into view.</summary>
+    public void SelectTab(string tab)
+    {
+        ShownTab = tab == ExportTab ? ExportTab : DevelopTab;
+        var section = ShownTab == ExportTab ? _exportSection : _developSection;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() => section.BringIntoView(), Avalonia.Threading.DispatcherPriority.Loaded);
+    }
+
+    public void ShowMessage(string message, InfoSeverity severity) => MessageTarget?.Invoke(message, severity);
+
+    private static Control Section(string title, string description, Control list)
+    {
+        var text = Ui.Text(description, "MatText.Muted");
+        text.TextWrapping = TextWrapping.Wrap;
+        text.Margin = new Thickness(0, 2, 0, 0);
+        return new StackPanel { Children = { Ui.Text(title, "MatText.SectionTitle"), text, list } };
+    }
 
     public void Refresh()
     {
@@ -168,8 +189,15 @@ public sealed class PresetsPage : UserControl
         };
         list.Table.SelectionChanged += (_, _) => edit.IsEnabled = delete.IsEnabled = list.Table.SelectedItem is not null;
         var actions = new DockPanel { Margin = new Thickness(0, 14, 0, 0), Children = { Ui.Docked(list.Pager, Dock.Right), new ActionBar { Children = { add, edit, delete } } } };
+        // the settings page scrolls: the table keeps a height of its own (it scrolls within it), so its rows are laid out in the width it has
+        list.Table.MaxHeight = 420;
         var panel = new DockPanel { Margin = new Thickness(0, 12, 0, 0) };
-        panel.Children.Add(Ui.Docked(list.Toolbar, Dock.Top));
+        if (isDevelop)
+        {
+            // the develop presets may be many (groups): a search; the export presets are a few
+            panel.Children.Add(Ui.Docked(list.Toolbar, Dock.Top));
+        }
+
         panel.Children.Add(Ui.Docked(actions, Dock.Bottom));
         panel.Children.Add(list.Table);
         return panel;

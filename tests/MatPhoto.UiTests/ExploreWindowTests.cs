@@ -1,6 +1,8 @@
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
+using Avalonia.LogicalTree;
 using Avalonia.VisualTree;
 using MatPhoto.Controls;
 using MatPhoto.Core.Business;
@@ -11,7 +13,7 @@ using MatPhoto.Pages;
 namespace MatPhoto.UiTests;
 
 /// <summary>
-/// The page Entdecken: opened from the menu (above Personen), the people of the sidecars in the row on top, the automatic albums as cards with their covers,
+/// The page Entdecken: opened from the menu, the people of the sidecars in the row on top (Personen a part of it: "Alle anzeigen" and the way back), the automatic albums as cards with their covers,
 /// a card opening the grid of its photos (with its title, the menu still on Entdecken) and back to the page; a library without photos says there is nothing yet.
 /// </summary>
 public sealed class ExploreWindowTests : IDisposable
@@ -29,10 +31,9 @@ public sealed class ExploreWindowTests : IDisposable
         await FaceService.WaitForBackgroundAsync();
         var window = await TestData.WindowAsync();
 
-        // Entdecken sits above Personen in the menu
+        // Personen is a part of Entdecken, no item of the menu of its own
         var menu = window.Menu;
-        var entries = ((Panel)menu.ItemOf(PhotoSidebar.ExploreKey)!.Parent!).Children;
-        Assert.Equal(entries.IndexOf(menu.ItemOf(PhotoSidebar.PeopleKey)!) - 1, entries.IndexOf(menu.ItemOf(PhotoSidebar.ExploreKey)!));
+        Assert.Null(menu.ItemOf("people"));
         Click(menu.ItemOf(PhotoSidebar.ExploreKey)!);
         var page = Assert.IsType<ExplorePage>(window.CurrentPage);
         await TestData.UntilAsync(() => page.Shown is not null, "the automatic albums");
@@ -69,11 +70,44 @@ public sealed class ExploreWindowTests : IDisposable
         window.GoBack();
         Assert.IsType<ExplorePage>(window.CurrentPage);
 
-        // the people: "Alle Personen" and a person open their pages
+        // the people: a person and "Alle anzeigen" open their pages on top of Entdecken – the menu stays on Entdecken, back (the link above the title) leads here
         window.ShowPerson(page.People[0].Id);
         Assert.IsType<PersonPage>(window.CurrentPage);
         window.GoBack();
         Assert.IsType<ExplorePage>(window.CurrentPage);
+        await TestData.UntilAsync(() => page.AllPeopleButton is not null, "the people again");
+        Click(page.AllPeopleButton!);
+        var people = Assert.IsType<PeoplePage>(window.CurrentPage);
+        await TestData.UntilAsync(() => people.Shown.Count >= 3, "every person");
+        Assert.Equal(PhotoSidebar.ExploreKey, menu.Current);
+        var back = people.GetLogicalDescendants().OfType<Button>().Single(button => AutomationProperties.GetName(button) == "Zurück zu Entdecken");
+        Assert.True(back.IsVisible);
+        Click(back);
+        Assert.IsType<ExplorePage>(window.CurrentPage);
+        Assert.Equal(PhotoSidebar.ExploreKey, menu.Current);
+
+        // opened from elsewhere, Personen still belongs to Entdecken: Esc leads there
+        window.ShowPhotos(PhotoScope.All);
+        window.ShowPeople();
+        Assert.IsType<PeoplePage>(window.CurrentPage);
+        Assert.Equal(PhotoSidebar.ExploreKey, menu.Current);
+        window.GoBack();
+        Assert.IsType<ExplorePage>(window.CurrentPage);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_library_without_people_shows_no_people_on_Entdecken()
+    {
+        await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        window.ShowExplore();
+        var page = Assert.IsType<ExplorePage>(window.CurrentPage);
+        await TestData.UntilAsync(() => page.Shown is { IsEmpty: false }, "the automatic albums");
+        Assert.Empty(page.People);
+        Assert.Null(page.AllPeopleButton);
+        Assert.DoesNotContain(page.GetLogicalDescendants().OfType<TextBlock>(), text => text.Text == "Personen");
         window.IsExiting = true;
         window.Close();
     }

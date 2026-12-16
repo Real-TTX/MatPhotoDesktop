@@ -14,7 +14,8 @@ using MatPhoto.Core.Models;
 namespace MatPhoto.Pages;
 
 /// <summary>
-/// Entdecken (like MatPhoto's Explore): the albums MatPhoto makes by itself from the index – the people with the most photos in a row on top, then the towns,
+/// Entdecken (like MatPhoto's Explore): the albums MatPhoto makes by itself from the index – the people with the most photos in a row on top (Personen is a part of Entdecken: "Alle anzeigen" opens the page of all people on top of it;
+/// nothing without people – a library without faces or names), then the towns,
 /// the countries (when there are two or more), the types, the years and the cameras as cards with the newest photo as the cover, the name and the number. A card
 /// opens the grid of its photos (<see cref="PhotoScope.Explore"/>); back leads here.
 /// </summary>
@@ -25,7 +26,7 @@ public sealed class ExplorePage : UserControl
     /// <summary>The sprite of MatDesktop has no camera: the cameras wear the picture.</summary>
     private const string CameraIcon = "image";
 
-    private readonly PageFrame _frame = new(T("Entdecken", "Explore"), T("Alben, die MatPhoto selbst bildet: Orte, Arten, Jahre und Kameras", "Albums MatPhoto makes by itself: places, kinds, years and cameras"));
+    private readonly PageFrame _frame = new(T("Entdecken", "Explore"), T("Alben, die MatPhoto selbst bildet: Personen, Orte, Arten, Jahre und Kameras", "Albums MatPhoto makes by itself: people, places, kinds, years and cameras"));
     private readonly StackPanel _sections = new() { Spacing = 28, Margin = new Thickness(0, 0, 0, 16) };
     private readonly ContentControl _host = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly ScrollViewer _scroll;
@@ -63,6 +64,9 @@ public sealed class ExplorePage : UserControl
 
     /// <summary>The people of the row on top (tests).</summary>
     internal IReadOnlyList<PersonCard> People { get; private set; } = [];
+
+    /// <summary>"Alle anzeigen" of the people (tests), null while no people are shown.</summary>
+    internal Button? AllPeopleButton { get; private set; }
 
     /// <summary>The loading of the covers shown (tests wait for it).</summary>
     internal Task Covers { get; private set; } = Task.CompletedTask;
@@ -115,6 +119,7 @@ public sealed class ExplorePage : UserControl
         Shown = model;
         People = people;
         _sections.Children.Clear();
+        AllPeopleButton = null;
         if (LibraryService.Current is null)
         {
             _host.Content = new EmptyState("compass", T("Keine Bibliothek geöffnet", "No library open"), T("Öffne eine Bibliothek: Hier stehen dann ihre Orte, Arten, Jahre und Kameras.", "Open a library: its places, kinds, years and cameras then show up here."));
@@ -130,8 +135,10 @@ public sealed class ExplorePage : UserControl
         _host.Content = _scroll;
         if (people.Count > 0)
         {
-            var all = new Button { Content = T("Alle Personen", "All people"), VerticalAlignment = VerticalAlignment.Center }.Themed("MatButton.Link");
+            var all = new Button { Content = T("Alle anzeigen", "Show all"), VerticalAlignment = VerticalAlignment.Center }.Themed("MatButton.Link");
+            AutomationProperties.SetName(all, T("Alle Personen anzeigen", "Show all people"));
             all.Click += (_, _) => Ui.MainOf(this)?.ShowPeople();
+            AllPeopleButton = all;
             var row = new StackPanel { Orientation = Orientation.Horizontal };
             foreach (var person in people)
             {

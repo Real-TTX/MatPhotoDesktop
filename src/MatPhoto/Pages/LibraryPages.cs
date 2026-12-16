@@ -27,6 +27,7 @@ public sealed class LibrariesPage : UserControl
     private readonly Button _edit = Ui.Button("edit", T("Bearbeiten", "Edit"));
     private readonly Button _scan = Ui.Button("refresh", T("Neu einlesen", "Rescan"));
     private readonly Button _delete = Ui.Button("trash", T("Entfernen", "Remove"), "MatButton.Danger");
+    private readonly Dictionary<Guid, string> _shownAddresses = [];
 
     public LibrariesPage()
     {
@@ -37,7 +38,7 @@ public sealed class LibrariesPage : UserControl
             .OrderByDescending(summary => summary.IsCurrent).ThenBy(summary => summary.Library.Name, StringComparer.CurrentCultureIgnoreCase);
         _list.Table
             .AddColumn(T("Bibliothek", "Library"), "2*", Cell)
-            .AddColumn(T("Ort", "Location"), "3*", summary => DataTable<LibrarySummary>.TextCell(summary.Library.Address, "Mat.TextMuted"))
+            .AddColumn(T("Ort", "Location"), "3*", summary => DataTable<LibrarySummary>.TextCell(_shownAddresses.GetValueOrDefault(summary.Library.Id) ?? summary.Library.Address, "Mat.TextMuted"))
             .AddColumn(T("Fotos", "Photos"), "100", summary => DataTable<LibrarySummary>.TextCell(summary.PhotoCount >= 0 ? Formats.Count(summary.PhotoCount) : "–"), alignRight: true)
             .AddColumn(T("Zustand", "State"), "200", summary => State(summary));
         _list.Table.EmptyText = T("Noch keine Bibliothek – lege eine an.", "No library yet – create one.");
@@ -108,6 +109,13 @@ public sealed class LibrariesPage : UserControl
     }
 
     internal DataTable<LibrarySummary> Table => _list.Table;
+
+    /// <summary>The column Ort names the place of a library as <paramref name="address"/> (the snapshots: the same folder on every machine).</summary>
+    internal void ShowAddressAs(Guid id, string address)
+    {
+        _shownAddresses[id] = address;
+        Refresh();
+    }
 
     internal Button OpenInMatPhotoButton => _openInMatPhoto;
 

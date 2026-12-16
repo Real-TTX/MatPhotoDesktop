@@ -302,6 +302,8 @@ internal static class SelfTest
             await Settle();
             window.ShowTrash();
             await Settle();
+            window.ShowRejected();
+            await Settle();
             window.ShowSettings();
             await Settle();
             window.ShowAbout();

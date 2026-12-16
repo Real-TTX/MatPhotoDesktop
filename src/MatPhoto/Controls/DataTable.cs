@@ -20,7 +20,7 @@ public sealed class DataTable<T> : Border
     where T : class
 {
     private readonly List<Column> _columns = [];
-    private readonly Grid _header = new() { Margin = new Thickness(16, 10, 16, 10) };
+    private readonly ColumnsPanel _header = new() { Margin = new Thickness(16, 10, 16, 10) };
     private readonly ListBox _list = new();
     private readonly TextBlock _empty = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(20, 36), TextAlignment = TextAlignment.Center };
 
@@ -94,10 +94,10 @@ public sealed class DataTable<T> : Border
     {
         var column = new Column(header, GridLength.Parse(width), cell, alignRight);
         _columns.Add(column);
-        _header.ColumnDefinitions.Add(new ColumnDefinition(column.Width));
         var title = new TextBlock { Text = header, FontSize = MatTokens.Type.FsSm, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 12, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         title.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         title.HorizontalAlignment = alignRight ? HorizontalAlignment.Right : HorizontalAlignment.Left;
+        _header.Widths = _columns.Select(each => each.Width).ToList();
         _header.Children.Add(Ui.Cell(title, 0, _columns.Count - 1));
         return this;
     }
@@ -122,11 +122,10 @@ public sealed class DataTable<T> : Border
 
     private Control Row(T item)
     {
-        var grid = new Grid { MinHeight = 38 };
+        var grid = new ColumnsPanel { MinHeight = 38, Widths = _columns.Select(each => each.Width).ToList() };
         for (var index = 0; index < _columns.Count; index++)
         {
             var column = _columns[index];
-            grid.ColumnDefinitions.Add(new ColumnDefinition(column.Width));
             var cell = column.Cell(item);
             cell.Margin = new Thickness(0, 4, 12, 4);
             cell.VerticalAlignment = VerticalAlignment.Center;
@@ -162,4 +161,54 @@ public sealed class DataTable<T> : Border
     };
 
     private sealed record Column(string Header, GridLength Width, Func<T, Control> Cell, bool AlignRight);
+
+    /// <summary>
+    /// The columns of the header and of every row: fixed widths, the rest shared by the stars – never by what a cell holds, so a long text is trimmed in its
+    /// column and every row lines up with the header (a Grid gave a star column of a long text more room in a narrow table). A cell's column is its
+    /// <see cref="Grid.ColumnProperty"/>.
+    /// </summary>
+    private sealed class ColumnsPanel : Panel
+    {
+        public IReadOnlyList<GridLength> Widths { get; set; } = [];
+
+        protected override Size MeasureOverride(Size availableSize)
+        {
+            var widths = Resolve(double.IsInfinity(availableSize.Width) ? 0 : availableSize.Width);
+            var height = 0.0;
+            var used = 0.0;
+            foreach (var child in Children)
+            {
+                var width = WidthOf(widths, child);
+                child.Measure(new Size(double.IsInfinity(availableSize.Width) && width == 0 ? double.PositiveInfinity : width, availableSize.Height));
+                height = Math.Max(height, child.DesiredSize.Height);
+                used += double.IsInfinity(availableSize.Width) ? child.DesiredSize.Width : 0;
+            }
+
+            return new Size(double.IsInfinity(availableSize.Width) ? used : availableSize.Width, height);
+        }
+
+        protected override Size ArrangeOverride(Size finalSize)
+        {
+            var widths = Resolve(finalSize.Width);
+            foreach (var child in Children)
+            {
+                var column = Math.Clamp(Grid.GetColumn(child), 0, Math.Max(0, widths.Length - 1));
+                var left = widths.Take(column).Sum();
+                child.Arrange(new Rect(left, 0, widths.Length == 0 ? finalSize.Width : widths[column], finalSize.Height));
+            }
+
+            return finalSize;
+        }
+
+        private static double WidthOf(double[] widths, Control child) =>
+            widths.Length == 0 ? 0 : widths[Math.Clamp(Grid.GetColumn(child), 0, widths.Length - 1)];
+
+        private double[] Resolve(double total)
+        {
+            var fixedWidth = Widths.Where(width => width.IsAbsolute).Sum(width => width.Value);
+            var stars = Widths.Where(width => width.IsStar).Sum(width => width.Value);
+            var rest = Math.Max(0, total - fixedWidth);
+            return [.. Widths.Select(width => width.IsAbsolute ? width.Value : width.IsStar && stars > 0 ? rest * width.Value / stars : 0)];
+        }
+    }
 }

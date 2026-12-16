@@ -11,8 +11,8 @@ namespace MatPhoto.Controls;
 
 /// <summary>
 /// The menu of MatPhoto in MatDesktop's look (the items are MatNavItems), like the sidebar of Fotos and MatPhoto: the views of the library (Alle Fotos, Favoriten,
-/// Bearbeitet, Entdecken, Personen, Papierkorb, Abgelehnt), the albums as a tree of their folders (years, then the albums of a year), the collections; below the line Importieren, Bibliotheken,
-/// Vorgaben and Einstellungen; at the foot the state, the version (About) and the fold to a rail. Photos dragged from the grid onto an album move there, onto a
+/// Bearbeitet, Entdecken), the albums as a tree of their folders (years, then the albums of a year), the collections; below the line Bibliotheken and Einstellungen
+/// (Importieren, Papierkorb and Abgelehnt are reached from Alle Fotos, Personen from Entdecken, the presets in the settings); at the foot the state, the version (About) and the fold to a rail. Photos dragged from the grid onto an album move there, onto a
 /// collection they are added to it. An album dragged onto another album or folder moves into it, onto "Alben" to "Oberste Ebene" – only where it can go
 /// (<see cref="CanMoveAlbum"/>: not into itself, not inside itself, not where it lies, not in a library that is only read); a year folder is not dragged
 /// (<see cref="CanDragAlbum"/>).
@@ -22,15 +22,10 @@ public sealed class PhotoSidebar : Border
     public const string AllKey = "all";
     public const string FavoritesKey = "favorites";
     public const string EditedKey = "edited";
-    public const string TrashKey = "trash";
-    public const string RejectedKey = "rejected";
     public const string AlbumsKey = "albums";
     public const string ExploreKey = "explore";
-    public const string PeopleKey = "people";
     public const string CollectionsKey = "collections";
-    public const string ImportKey = "import";
     public const string LibrariesKey = "libraries";
-    public const string PresetsKey = "presets";
     public const string SettingsKey = "settings";
     public const string AlbumPrefix = "album:";
     public const string CollectionPrefix = "collection:";
@@ -84,18 +79,13 @@ public sealed class PhotoSidebar : Border
         _main.Children.Add(Item(FavoritesKey, "heart", T("Favoriten", "Favorites"), $"{command}+2"));
         _main.Children.Add(Item(EditedKey, "sliders", T("Bearbeitet", "Edited")));
         _main.Children.Add(Item(ExploreKey, "compass", T("Entdecken", "Explore")));
-        _main.Children.Add(Item(PeopleKey, "users", T("Personen", "People")));
-        _main.Children.Add(Item(TrashKey, "trash", T("Papierkorb", "Trash")));
-        _main.Children.Add(Item(RejectedKey, "x-circle", T("Abgelehnt", "Rejected")));
         var albumsItem = Item(AlbumsKey, "folder", T("Alben", "Albums"), $"{command}+3");
         AcceptDrop(albumsItem, null, "");
         _albumsHeader = Header(albumsItem, _addAlbum);
         _collectionsHeader = Header(Item(CollectionsKey, "layers", T("Sammlungen", "Collections"), $"{command}+4"), _addCollection);
         _addAlbum.Click += (_, _) => AddAlbumRequested?.Invoke(this, EventArgs.Empty);
         _addCollection.Click += (_, _) => AddCollectionRequested?.Invoke(this, EventArgs.Empty);
-        _bottom.Children.Add(Item(ImportKey, "download", T("Importieren", "Import"), $"{command}+I"));
         _bottom.Children.Add(Item(LibrariesKey, "database", T("Bibliotheken", "Libraries")));
-        _bottom.Children.Add(Item(PresetsKey, "template", T("Vorgaben", "Presets")));
         _bottom.Children.Add(Line());
         _bottom.Children.Add(Item(SettingsKey, "settings", T("Einstellungen", "Settings"), $"{command}+,"));
 
@@ -116,8 +106,8 @@ public sealed class PhotoSidebar : Border
         var versionRow = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Children = { _version, Ui.Cell(_fold, 0, 1) } };
         var foot = new StackPanel { Children = { _foot, _update, versionRow } };
 
-        // Importieren … Einstellungen follow right below the views, albums and collections: a short menu leaves its room below them, above the
-        // state and the version – never between Sammlungen and Importieren; a long one scrolls and they stay on screen
+        // Bibliotheken and Einstellungen follow right below the views, albums and collections: a short menu leaves its room below them, above the
+        // state and the version – never between Sammlungen and Bibliotheken; a long one scrolls and they stay on screen
         var dock = new DockPanel { Margin = new Thickness(12, 14, 12, 12) };
         dock.Children.Add(Ui.Docked(foot, Dock.Bottom));
         dock.Children.Add(new MenuPanel { Children = { scroll, new StackPanel { Children = { Line(), _bottom } } } });
