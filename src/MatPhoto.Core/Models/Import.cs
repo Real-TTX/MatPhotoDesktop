@@ -328,8 +328,11 @@ public sealed record ServerImport
 
     public ImportPlan Plan { get; init; } = new();
 
-    /// <summary>MatPhoto works on it: it is asked again every <c>ImportService.ServerPollInterval</c>.</summary>
-    public bool IsWorking => State is ServerImportState.Collecting or ServerImportState.Analyzing or ServerImportState.Importing;
+    /// <summary>
+    /// MatPhoto works on it: it is asked again every <c>ImportService.ServerPollInterval</c>. Not an upload still under way (<see cref="ServerImportState.Collecting"/>):
+    /// the browser that sends it starts its analysis, nothing here waits for it or cancels it.
+    /// </summary>
+    public bool IsWorking => State is ServerImportState.Analyzing or ServerImportState.Importing;
 }
 
 /// <summary>How far an import or an export is.</summary>

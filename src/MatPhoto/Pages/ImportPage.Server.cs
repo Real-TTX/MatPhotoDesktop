@@ -195,6 +195,11 @@ public sealed partial class ImportPage
                 }
 
                 break;
+            case ServerImportState.Collecting:
+                // a web upload into the import folder that is still under way: said, never waited for or cancelled from here (its browser goes on)
+                ShowSources();
+                _frame.Message.Show(T("Wird noch hochgeladen.", "Still uploading."), InfoSeverity.Info);
+                break;
             case ServerImportState.Failed:
                 ShowSources();
                 _frame.Message.Show(import.Message is { Length: > 0 } failed ? failed : T("MatPhoto konnte den Import nicht beenden.", "MatPhoto could not finish the import."), InfoSeverity.Error);

@@ -48,6 +48,15 @@ public sealed class MatPhotoImportTests : IDisposable
         var review = await ImportService.WaitForServerAsync(import.Token);
         Assert.Equal(ServerImportState.Review, review.State);
         Assert.Equal(import.Token, (await ImportService.SortOnServerAsync(row)).Token);
+
+        // a web upload still under way: its row opens it as it is – nothing waits for it, nothing cancels it
+        var upload = server.AddUpload("2026.12.16 Anna Web", [("IMG_W1.JPG", Trip, null), ("IMG_W2.JPG", Trip, null)]);
+        var uploading = (await ImportService.WaitingAsync()).Single(waiting => waiting.Name == "2026.12.16 Anna Web");
+        Assert.Equal((0, 2, upload), (uploading.Count, uploading.Held, uploading.Review));
+        var collecting = await ImportService.SortOnServerAsync(uploading);
+        Assert.Equal((ServerImportState.Collecting, false), (collecting.State, collecting.IsWorking));
+        Assert.Equal(ServerImportState.Collecting, (await ImportService.WaitForServerAsync(upload)).State);
+        Assert.Equal("collecting", server.Import(upload).State);
     }
 
     [Fact]

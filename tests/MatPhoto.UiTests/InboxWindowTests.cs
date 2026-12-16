@@ -563,6 +563,30 @@ public sealed class InboxWindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task An_upload_still_under_way_is_said_and_neither_waited_for_nor_cancelled()
+    {
+        var server = await OpenMatPhotoAsync();
+        var upload = server.AddUpload("2026.12.16 Anna Web", [("IMG_W1.JPG", new DateTime(2025, 5, 20, 10, 0, 0), null)]);
+        var window = await TestData.WindowAsync();
+        window.ShowImport();
+        var page = window.ImportPage;
+        await page.WaitingLoaded;
+        await TestData.SettleAsync();
+
+        await page.SortAsync(page.Waiting.Single(row => row.Name == "2026.12.16 Anna Web")); // "Weiter prüfen"
+        await TestData.SettleAsync();
+        Assert.True(Shows(page, "Wird noch hochgeladen."));
+        Assert.Null(page.Plan);
+        var asked = server.RequestsNow.Count(request => request == "GET import/" + upload);
+        await TestData.SettleAsync();
+        Assert.Equal(1, asked);
+        Assert.Equal(asked, server.RequestsNow.Count(request => request == "GET import/" + upload));
+        Assert.Equal("collecting", server.Import(upload).State);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task An_older_matphoto_is_said_once_and_a_review_is_cancelled_with_its_files_waiting()
     {
         var server = new FakeMatPhoto { KnowsImportEdits = false };
