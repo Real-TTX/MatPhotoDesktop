@@ -147,7 +147,7 @@ public sealed class InboxWindowTests : IDisposable
         page.Select(Key("IMG_20250503_120000.jpg"), KeyModifiers.Shift);
         Assert.Equal(3, page.Selection.Count);
         page.Select(Key("IMG-20250503-WA0001.jpg"), KeyModifiers.None);
-        page.Select(Key("IMG-20250503-WA0002.jpg"), KeyModifiers.Control);
+        page.Select(Key("IMG-20250503-WA0002.jpg"), ImportPage.CommandModifier);
         await TestData.SettleAsync();
         Assert.True(page.SelectionBar.IsVisible);
         Assert.True(Shows(page, "2 ausgewählt"));
@@ -324,7 +324,7 @@ public sealed class InboxWindowTests : IDisposable
 
         // a new album of two photos (Ctrl), right after the hike; merged back
         page.Select(Key("IMG_A1.JPG"), KeyModifiers.None);
-        page.Select(Key("IMG_A2.JPG"), KeyModifiers.Control);
+        page.Select(Key("IMG_A2.JPG"), ImportPage.CommandModifier);
         page.NewAlbumFrom([.. page.Selection]);
         await page.ServerDone;
         await TestData.SettleAsync();

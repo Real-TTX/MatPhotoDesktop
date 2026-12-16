@@ -210,7 +210,7 @@ public sealed partial class ImportPage
         SelectionChanged(before);
     }
 
-    private static KeyModifiers CommandModifier => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+    internal static KeyModifiers CommandModifier => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
 
     private void SelectionChanged(IEnumerable<string> before)
     {
