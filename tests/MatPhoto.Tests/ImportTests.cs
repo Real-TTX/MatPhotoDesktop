@@ -71,7 +71,7 @@ public sealed class ImportTests : IDisposable
         Assert.Equal(("Bussolengo", "Venetien", "Italien"), (GeoPlaces.TownName(bussolengo), GeoPlaces.RegionName(bussolengo), GeoPlaces.CountryName("IT")));
         Assert.Equal(("Vereinigte Staaten", "Portugal", "Vereinigtes Königreich"), (GeoPlaces.CountryName("US"), GeoPlaces.CountryName("PT"), GeoPlaces.CountryName("GB")));
         Assert.Equal(("Unbekannt", "Bussolengo"), (GeoPlaces.TownName("DE", "Unbekannt"), GeoPlaces.TownName("IT", "Bussolengo"))); // a town the data does not know: as it is
-        Assert.Equal(("Komárno", "Komorn"), (GeoPlaces.TownName("SK", "Komárno"), GeoPlaces.TownName(GeoPlaces.Nearest(47.7636, 18.1226)!))); // two towns of that name, one with a German name: the key does not tell which, the position does
+        Assert.Equal(("Pavlovsk", "Pawlowsk"), (GeoPlaces.TownName("RU", "Pavlovsk"), GeoPlaces.TownName(GeoPlaces.Nearest(59.6833, 30.4347)!))); // two towns of that name, one with a German name: the key does not tell which, the position does
         Assert.Equal("QQ", GeoPlaces.CountryName("QQ"));
 
         // an English program shows the names as they are
@@ -84,6 +84,26 @@ public sealed class ImportTests : IDisposable
         }
 
         Assert.Equal("München", GeoPlaces.TownName(munich));
+    }
+
+    [Fact]
+    public void The_data_keeps_its_towns_and_shows_the_german_name_of_today()
+    {
+        // the towns stay those of before (a newer dump of GeoNames dropped them): a photo in Zell am See is in Saalfelden, Austria – not in Bad Reichenhall, Germany
+        Assert.Equal(("Saalfelden am Steinernen Meer", "AT"), (GeoPlaces.Nearest(47.33, 12.79)!.City, GeoPlaces.Nearest(47.33, 12.79)!.CountryCode));
+        Assert.Equal("Bludenz", GeoPlaces.Nearest(47.1548, 9.8225)!.City);
+        var vitebsk = GeoPlaces.Nearest(55.19, 30.20)!;
+        Assert.Equal(("Vitebsk", "Wizebsk"), (vitebsk.City, GeoPlaces.TownName(vitebsk))); // kept as it was, though GeoNames spells it "Viciebsk" now
+
+        // of the German names GeoNames does not rank, the one of today: never an older exonym (Nordkastilien, Lakedaimon, Gran, Gdingen, Königgrätz, Reichenberg,
+        // Neudorf) or a word translated (Goleta: "Schoner", Jūrmala: "Riga-Strand")
+        string Shown(double latitude, double longitude) => GeoPlaces.PlaceName(GeoPlaces.Nearest(latitude, longitude)!);
+        Assert.Equal("Toledo, Kastilien-La Mancha, Spanien", Shown(39.8581, -4.0226));
+        Assert.Equal("Valladolid, Kastilien und León, Spanien", Shown(41.6554, -4.7235));
+        Assert.Equal(("Sparta", "Goleta", "Esztergom", "Gdynia"), (GeoPlaces.TownName(GeoPlaces.Nearest(37.0745, 22.4301)!), GeoPlaces.TownName(GeoPlaces.Nearest(34.4358, -119.8276)!),
+            GeoPlaces.TownName(GeoPlaces.Nearest(47.7928, 18.7415)!), GeoPlaces.TownName(GeoPlaces.Nearest(54.5189, 18.5319)!)));
+        Assert.Equal(("Hradec Králové", "Liberec", "Jūrmala", "Spišská Nová Ves"), (GeoPlaces.TownName(GeoPlaces.Nearest(50.2092, 15.8328)!), GeoPlaces.TownName(GeoPlaces.Nearest(50.7671, 15.0562)!),
+            GeoPlaces.TownName(GeoPlaces.Nearest(56.9680, 23.7704)!), GeoPlaces.TownName(GeoPlaces.Nearest(48.9446, 20.5615)!)));
     }
 
     [Fact]

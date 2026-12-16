@@ -235,7 +235,7 @@ public static class GeoPlaces
 
                     list.Add(place);
 
-                    // a name twice in a country whose towns have other German names (Komárno: one is Komorn, the other has none) keeps its name: the key does not tell which
+                    // a name twice in a country whose towns have other German names (Pavlovsk: one is Pawlowsk, the other has none) keeps its name: the key does not tell which
                     var town = (place.CountryCode, place.City);
                     var german = place.GermanCity ?? "";
                     if (!germanTowns.TryAdd(town, german) && germanTowns[town] != german)
