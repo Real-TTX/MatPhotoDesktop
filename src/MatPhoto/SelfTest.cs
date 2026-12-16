@@ -144,6 +144,7 @@ internal static class SelfTest
         {
             Ensure(Core.Infrastructure.GeoPlaces.TownCount > 30000, "the towns of GeoNames are missing");
             Ensure(Core.Infrastructure.GeoPlaces.Nearest(53.55, 10.0)?.City == "Hamburg", "Hamburg not found");
+            Ensure(Core.Infrastructure.GeoPlaces.Nearest(48.14, 11.58) is { City: "Munich", GermanCity: "München", GermanRegion: "Bayern" }, "the German names of GeoNames are missing");
             using var bytes = new MemoryStream("abc"u8.ToArray());
             Ensure(Core.Files.ContentHash.Of(bytes, MediaKind.Photo) == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad", "SHA-256 differs");
             return Task.FromResult($"{Core.Infrastructure.GeoPlaces.TownCount} towns");

@@ -36,6 +36,7 @@ public sealed class MatPhotoImportTests : IDisposable
         var import = await ImportService.SortOnServerAsync(row);
         Assert.Equal(ServerImportState.Analyzing, import.State);
         Assert.Contains("POST import", server.Requests);
+        Assert.Equal(["de"], server.Languages); // MatPhoto answers in the language of the program when the account has none (names of places and albums)
 
         // the folder is held by the open review: listed with nothing left, "Weiter prüfen" opens that review (no second import)
         var held = Assert.Single(await ImportService.WaitingAsync());
@@ -393,6 +394,22 @@ public sealed class MatPhotoImportTests : IDisposable
         await LibraryService.OpenAsync(library.Id);
         await LibraryService.ScanAsync();
         return server;
+    }
+
+    [Fact]
+    public async Task An_english_program_asks_matphoto_in_english_and_shows_its_names_of_places_as_they_come()
+    {
+        using (GermanTexts.English())
+        {
+            var server = await OpenAsync();
+            var row = Assert.Single(await ImportService.WaitingAsync());
+            var plan = (await ImportService.WaitForServerAsync((await ImportService.SortOnServerAsync(row)).Token)).Plan!;
+            Assert.Equal(["en"], server.Languages);
+
+            // MatPhoto names the places (in the language it was asked in): the review shows them as they come, never named again here
+            Assert.Contains(plan.Groups, group => group.Places.SequenceEqual(["Hamburg"]));
+            Assert.Contains(plan.Groups, group => group.Place == "Berlin");
+        }
     }
 
     /// <summary>Reports at once (a <see cref="Progress{T}"/> posts to the thread pool, after the call may have returned).</summary>

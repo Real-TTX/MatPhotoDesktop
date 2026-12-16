@@ -41,8 +41,17 @@ public sealed class ExploreWindowTests : IDisposable
         if (MagickSupport.IsAvailable)
         {
             // the positions of the EXIF (an Intel Mac writes the samples without)
-            Assert.Equal(["Hamburg", "Bad Harzburg", "Lisbon"], page.Shown.Places.Select(card => card.Title)); // the rejected photo of the Harz is no memory
+            Assert.Equal(["Hamburg", "Bad Harzburg", "Lissabon"], page.Shown.Places.Select(card => card.Title)); // the rejected photo of the Harz is no memory; the German name of Lisbon
             Assert.NotNull(page.CardOf(ExploreScope.ForPlace("DE", "Hamburg")));
+
+            // the card of the town the index keeps as Lisbon opens its grid, headed in German
+            Click(page.CardOf(ExploreScope.ForPlace("PT", "Lisbon"))!);
+            var lisbon = Assert.IsType<PhotosPage>(window.CurrentPage);
+            await TestData.UntilAsync(() => lisbon.Grid.Photos.Count == 3, "the photos of Lisbon");
+            Assert.Equal("Lissabon", lisbon.TitleText);
+            window.GoBack();
+            page = Assert.IsType<ExplorePage>(window.CurrentPage);
+            await TestData.UntilAsync(() => page.Shown is not null, "the automatic albums again");
         }
 
         // the covers: the newest photo of each album

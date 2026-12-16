@@ -77,6 +77,9 @@ internal sealed partial class FakeMatPhoto : HttpMessageHandler
     /// <summary>The requests MatPhoto made ("PUT .../media/1/marks").</summary>
     public List<string> Requests { get; } = [];
 
+    /// <summary>The languages the requests asked for (<c>Accept-Language</c>; empty: none).</summary>
+    public HashSet<string> Languages { get; } = [];
+
     /// <summary>The requests so far, read while others may still come in (a copy).</summary>
     public IReadOnlyList<string> RequestsNow
     {
@@ -370,6 +373,7 @@ internal sealed partial class FakeMatPhoto : HttpMessageHandler
         lock (_gate)
         {
             Requests.Add($"{request.Method} {path}");
+            Languages.Add(request.Headers.AcceptLanguage.ToString());
         }
 
         if (IsDown)

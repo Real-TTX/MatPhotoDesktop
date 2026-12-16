@@ -156,6 +156,13 @@ public sealed class WindowTests : IDisposable
         var sidecar = XmpSidecar.Read(Path.Combine(folder, photo.Path.Replace('/', Path.DirectorySeparatorChar)))!;
         Assert.Equal((3, PhotoFlag.Pick, ColorLabel.Blue), (sidecar.Marks.Rating, sidecar.Marks.Flag, sidecar.Marks.Label));
         Assert.Equal(3, window.PhotosPage.Panel.Rating.Rating);
+        if (Core.Imaging.MagickSupport.IsAvailable)
+        {
+            // the panel names the town of the position in German (the index keeps GeoNames' Lisbon)
+            grid.Select(grid.Photos.First(each => each.FileName == "PXL_20260308_101500.jpg").Id);
+            await TestData.UntilAsync(() => window.PhotosPage.Panel.FactsText.Contains("Städtetrip Lissabon", StringComparison.Ordinal), "the facts of the photo of Lisbon");
+            Assert.Contains("Ort Lissabon, Portugal (38,7100, -9,1400)", window.PhotosPage.Panel.FactsText, StringComparison.Ordinal);
+        }
 
         // the filter shows only the favourites, Ctrl+A chooses all of them
         window.ShowPhotos(PhotoScope.Favorites);

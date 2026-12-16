@@ -39,7 +39,7 @@ public sealed class ExploreTests : IDisposable
         var explore = ExploreService.Explore();
 
         // Hamburg of four photos, then two towns of three (by name) – the rejected photo of the Harz is no memory; the newest photo of each is its cover
-        Assert.Equal([("Hamburg", "Deutschland", 4), ("Bad Harzburg", "Deutschland", 3), ("Lisbon", "Portugal", 3)],
+        Assert.Equal([("Hamburg", "Deutschland", 4), ("Bad Harzburg", "Deutschland", 3), ("Lissabon", "Portugal", 3)],
             explore.Places.Select(card => (card.Title, card.Subtitle, card.Count)));
         Assert.Equal(TestData.Photo("IMG_2060.JPG").Id, explore.Places[0].CoverPhotoId);
         Assert.Equal(TestData.Photo("PXL_20260308_191200.jpg").Id, explore.Places[2].CoverPhotoId);
@@ -67,9 +67,20 @@ public sealed class ExploreTests : IDisposable
 
         Assert.All(Photos(ExploreScope.ForPlace("DE", "Hamburg")), photo => Assert.Equal(Summer, photo.AlbumPath));
         Assert.Equal(["IMG_5310.JPG", "IMG_5322.JPG", "IMG_5371.JPG"], Photos(ExploreScope.ForCamera("Canon EOS R5")).Select(photo => photo.FileName).Order());
-        Assert.Equal(("Lisbon", "Entdecken · Portugal"), (ExploreService.TitleOf(explore.Places[2].Scope), ExploreService.SubtitleOf(explore.Places[2].Scope)));
+        Assert.Equal(("Lissabon", "Entdecken · Portugal"), (ExploreService.TitleOf(explore.Places[2].Scope), ExploreService.SubtitleOf(explore.Places[2].Scope)));
         Assert.Equal(("Deutschland", "2025", "Ohne Ort"),
             (ExploreService.TitleOf(ExploreScope.ForPlace("DE")), ExploreService.TitleOf(ExploreScope.ForYear(2025)), ExploreService.TitleOf(new ExploreScope("noplace"))));
+
+        // an English program shows the names as GeoNames gives them; the scopes are the same
+        using (GermanTexts.English())
+        {
+            var english = ExploreService.Explore();
+            Assert.Equal([("Hamburg", "Germany"), ("Bad Harzburg", "Germany"), ("Lisbon", "Portugal")], english.Places.Select(card => (card.Title, card.Subtitle)));
+            Assert.Equal(explore.Places.Select(card => card.Scope), english.Places.Select(card => card.Scope));
+            Assert.Equal(["Germany", "Portugal"], english.Countries.Select(card => card.Title));
+            Assert.Equal(("Lisbon", "Explore · Portugal", "Germany"),
+                (ExploreService.TitleOf(english.Places[2].Scope), ExploreService.SubtitleOf(english.Places[2].Scope), ExploreService.TitleOf(ExploreScope.ForPlace("DE"))));
+        }
 
         // the filters of the toolbar narrow it further
         Assert.Equal(2, CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Explore, Explore = ExploreScope.ForPlace("DE", "Hamburg"), Filter = new PhotoFilter { MinRating = 5 } }).TotalCount);
@@ -139,12 +150,12 @@ public sealed class ExploreTests : IDisposable
             """);
 
         await LibraryService.OpenAsync(library.Id);
-        Assert.Equal(["Hamburg", "Bad Harzburg", "Lisbon"], ExploreService.Explore().Places.Select(card => card.Title));
+        Assert.Equal(["Hamburg", "Bad Harzburg", "Lissabon"], ExploreService.Explore().Places.Select(card => card.Title));
 
         // the opening reads the file without a camera again (the index wants a scan): the GIF moves again
         await WaitUntilAsync(() => ExploreService.Explore().Types.Any(card => card.Scope.Kind == "animated"));
         Assert.Equal(PhotoTraits.Animated, TestData.Photo("winken.gif").Traits); // the album names its day
-        Assert.Equal(["Hamburg", "Bad Harzburg", "Lisbon"], ExploreService.Explore().Places.Select(card => card.Title));
+        Assert.Equal(["Hamburg", "Bad Harzburg", "Lissabon"], ExploreService.Explore().Places.Select(card => card.Title));
     }
 
     [Fact]

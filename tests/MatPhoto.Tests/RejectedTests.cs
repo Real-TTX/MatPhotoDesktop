@@ -127,8 +127,8 @@ public sealed class RejectedTests : IDisposable
 
         // Entdecken: the cards, their numbers, their covers and their grids
         var explore = ExploreService.Explore();
-        Assert.Equal(("Lisbon", 2), explore.Places.Where(card => card.Title == "Lisbon").Select(card => (card.Title, card.Count)).Single());
-        Assert.Equal(TestData.Photo("PXL_20260308_143000.jpg").Id, explore.Places.Single(card => card.Title == "Lisbon").CoverPhotoId);
+        Assert.Equal(("Lissabon", 2), explore.Places.Where(card => card.Scope == ExploreScope.ForPlace("PT", "Lisbon")).Select(card => (card.Title, card.Count)).Single());
+        Assert.Equal(TestData.Photo("PXL_20260308_143000.jpg").Id, explore.Places.Single(card => card.Title == "Lissabon").CoverPhotoId);
         Assert.Equal(3, explore.Cameras.Single(card => card.Title == "FUJIFILM X-T5").Count);
         Assert.Equal([("2026", 2), ("2025", 6), ("2024", 7)], explore.Years.Select(card => (card.Title, card.Count)));
         foreach (var card in explore.Places.Concat(explore.Countries).Concat(explore.Types).Concat(explore.Cameras).Concat(explore.Years))

@@ -51,16 +51,57 @@ public sealed class ImportTests : IDisposable
     }
 
     [Fact]
-    public void Towns_are_found_offline_within_60_km_and_countries_are_named_in_german()
+    public void Towns_are_found_offline_within_60_km_and_named_in_the_language_of_the_program()
     {
         Assert.Equal("Hamburg", GeoPlaces.Nearest(Hamburg.Lat, Hamburg.Lon)!.City);
         Assert.Equal("Lisbon", GeoPlaces.Nearest(38.71, -9.14)!.City);
         Assert.Equal("Bad Harzburg", GeoPlaces.Nearest(51.8, 10.6)!.City);
         Assert.Null(GeoPlaces.Nearest(55.5, 4.0)); // the North Sea
         Assert.Null(GeoPlaces.Nearest(0, 0));
-        Assert.Equal("Deutschland", GeoPlaces.CountryName("DE"));
-        Assert.Equal("Portugal", GeoPlaces.CountryName("PT"));
         Assert.True(GeoPlaces.TownCount > 30000);
+
+        // what the index keeps is GeoNames' name; a German program shows the German one, a town without one keeps its name
+        var munich = GeoPlaces.Nearest(48.14, 11.58)!;
+        var bussolengo = GeoPlaces.Nearest(45.469, 10.854)!;
+        Assert.Equal(("Munich", "Bavaria", "DE", "Germany"), (munich.City, munich.Region, munich.CountryCode, munich.Country));
+        Assert.Equal(("München", "Bayern", "Deutschland"), (GeoPlaces.TownName(munich), GeoPlaces.RegionName(munich), GeoPlaces.CountryName("DE")));
+        Assert.Equal(("München", "Lissabon", "Hamburg"), (GeoPlaces.TownName("DE", "Munich"), GeoPlaces.TownName("PT", "Lisbon"), GeoPlaces.TownName("DE", "Hamburg")));
+        Assert.Equal(("München, Bayern, Deutschland", "Hamburg, Deutschland", "Lissabon, Portugal"),
+            (GeoPlaces.PlaceName(munich), GeoPlaces.PlaceName(GeoPlaces.Nearest(Hamburg.Lat, Hamburg.Lon)!), GeoPlaces.PlaceName(GeoPlaces.Nearest(38.71, -9.14)!)));
+        Assert.Equal(("Bussolengo", "Venetien", "Italien"), (GeoPlaces.TownName(bussolengo), GeoPlaces.RegionName(bussolengo), GeoPlaces.CountryName("IT")));
+        Assert.Equal(("Vereinigte Staaten", "Portugal", "Vereinigtes Königreich"), (GeoPlaces.CountryName("US"), GeoPlaces.CountryName("PT"), GeoPlaces.CountryName("GB")));
+        Assert.Equal(("Unbekannt", "Bussolengo"), (GeoPlaces.TownName("DE", "Unbekannt"), GeoPlaces.TownName("IT", "Bussolengo"))); // a town the data does not know: as it is
+        Assert.Equal(("Komárno", "Komorn"), (GeoPlaces.TownName("SK", "Komárno"), GeoPlaces.TownName(GeoPlaces.Nearest(47.7636, 18.1226)!))); // two towns of that name, one with a German name: the key does not tell which, the position does
+        Assert.Equal("QQ", GeoPlaces.CountryName("QQ"));
+
+        // an English program shows the names as they are
+        using (GermanTexts.English())
+        {
+            Assert.Equal(("Munich", "Bavaria", "Germany"), (GeoPlaces.TownName(munich), GeoPlaces.RegionName(munich), GeoPlaces.CountryName("DE")));
+            Assert.Equal(("Munich", "Lisbon"), (GeoPlaces.TownName("DE", "Munich"), GeoPlaces.TownName("PT", "Lisbon")));
+            Assert.Equal(("Munich, Bavaria, Germany", "Bussolengo, Veneto, Italy"), (GeoPlaces.PlaceName(munich), GeoPlaces.PlaceName(bussolengo)));
+            Assert.Equal(("United States", "United Kingdom"), (GeoPlaces.CountryName("US"), GeoPlaces.CountryName("GB")));
+        }
+
+        Assert.Equal("München", GeoPlaces.TownName(munich));
+    }
+
+    [Fact]
+    public void The_search_finds_a_town_and_a_country_by_both_names()
+    {
+        Assert.Contains("Munich", GeoPlaces.TownsNamed("München"));
+        Assert.Contains("Munich", GeoPlaces.TownsNamed("munchen")); // case and accents ignored
+        Assert.Contains("Munich", GeoPlaces.TownsNamed("Munich"));
+        Assert.Contains("Lisbon", GeoPlaces.TownsNamed("Lissab"));
+        Assert.Contains("Köln", GeoPlaces.TownsNamed("koln"));
+        Assert.Contains("Bussolengo", GeoPlaces.TownsNamed("Bussolengo"));
+        Assert.DoesNotContain("München", GeoPlaces.TownsNamed("München")); // the names the index keeps
+        Assert.Empty(GeoPlaces.TownsNamed(" "));
+        Assert.Equal(["DE"], GeoPlaces.CountriesNamed("Deutschland"));
+        Assert.Equal(["DE"], GeoPlaces.CountriesNamed("germany"));
+        Assert.Contains("AT", GeoPlaces.CountriesNamed("Österreich"));
+        Assert.Contains("AT", GeoPlaces.CountriesNamed("Austria"));
+        Assert.Empty(GeoPlaces.CountriesNamed(""));
     }
 
     [Fact]
@@ -209,7 +250,7 @@ public sealed class ImportTests : IDisposable
                 ("2024.12.24", "", ImportReason.Time),
                 ("2025.05.03", "Bad Harzburg", ImportReason.Place),
                 ("2025.09.20", "", ImportReason.Time),
-                ("2026.03.08", "Lisbon", ImportReason.Place),
+                ("2026.03.08", "Lissabon", ImportReason.Place), // named in the language of the program: Lissabon, not GeoNames' Lisbon
             ],
             plan.Groups.Select(group => (group.Date!.Value.ToString("yyyy.MM.dd"), group.Title, group.Reason)));
         Assert.All(plan.Groups[0].Items, item => Assert.Equal(("Hamburg", "Deutschland"), (item.Place, item.Country)));
@@ -228,7 +269,8 @@ public sealed class ImportTests : IDisposable
         var result = await ImportService.RunAsync(chosen, move: false);
 
         Assert.Equal((14, 3, 0), (result.Imported, result.Skipped, result.Failed));
-        Assert.Equal(["Reisen/2024.07.14 Hamburg", "Reisen", "Reisen/2025.05.03 Bad Harzburg", "Reisen/2026.03.08 Lisbon"], result.Albums);
+        Assert.Equal(["Reisen/2024.07.14 Hamburg", "Reisen", "Reisen/2025.05.03 Bad Harzburg", "Reisen/2026.03.08 Lissabon"], result.Albums);
+        Assert.Equal(3, CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Explore, Explore = ExploreScope.ForPlace("PT", "Lisbon") }).TotalCount); // the index keeps GeoNames' name
         var imported = Path.Combine(empty, "Reisen", "2024.07.14 Hamburg", "IMG_2041.JPG");
         Assert.True(File.Exists(Path.Combine(empty, "Reisen", "DSC_0815.JPG")));
         Assert.False(File.Exists(Path.Combine(empty, "Reisen", "IMG_5310.JPG")));
@@ -245,6 +287,29 @@ public sealed class ImportTests : IDisposable
         var second = await ImportService.AnalyzeAsync(card);
         Assert.Equal(14, second.Duplicates.Count);
         Assert.Equal("2025.09.20", Assert.Single(second.Groups).Date!.Value.ToString("yyyy.MM.dd"));
+    }
+
+    [MagickFact]
+    public async Task An_english_program_names_the_albums_and_places_of_the_review_in_english()
+    {
+        var empty = Path.Combine(_data.Folder, "Leer");
+        Directory.CreateDirectory(empty);
+        await TestData.OpenFolderAsync(empty, "Neu");
+        var card = Card("Karte");
+        using (GermanTexts.English())
+        {
+            var plan = await ImportService.AnalyzeAsync(card);
+            Assert.Equal(["Hamburg", "", "Bad Harzburg", "", "Lisbon"], plan.Groups.Select(group => group.Title));
+            Assert.All(plan.Groups[0].Items, item => Assert.Equal(("Hamburg", "Germany"), (item.Place, item.Country)));
+            Assert.Equal(["Lisbon"], plan.Groups[4].Places);
+            Assert.Equal("Lisbon", plan.Groups[4].Place);
+            var result = await ImportService.RunAsync(plan, move: false);
+            Assert.Contains("2026/2026.03.08 Lisbon", result.Albums);
+        }
+
+        // the index keeps the same name whatever the program speaks; Entdecken shows it in German now
+        var lisbon = Assert.Single(ExploreService.Explore().Places, card => card.Scope == ExploreScope.ForPlace("PT", "Lisbon"));
+        Assert.Equal(("Lissabon", "Portugal", 3), (lisbon.Title, lisbon.Subtitle, lisbon.Count));
     }
 
     [MagickFact]
@@ -277,7 +342,7 @@ public sealed class ImportTests : IDisposable
         File.WriteAllText(Path.Combine(card, "DCIM", "101CANON", "notizen.txt"), "bleibt");
 
         var plan = await ImportService.AnalyzeAsync(card);
-        var lisbon = plan.Groups.Single(group => group.Title == "Lisbon");
+        var lisbon = plan.Groups.Single(group => group.Title == "Lissabon");
         var result = await ImportService.RunAsync(plan with { Groups = [.. plan.Groups.Select(group => group == lisbon ? group with { Fate = ImportFate.Skip } : group)] }, move: true);
 
         Assert.Equal(14, result.Imported);

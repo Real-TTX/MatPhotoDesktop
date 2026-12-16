@@ -8,7 +8,8 @@ namespace MatPhoto.Core.Business;
 /// Entdecken: the automatic albums of the open library, like MatPhoto's Explore (its <c>LibraryService.ExploreAsync</c>, the same cards, numbers and order) –
 /// towns and countries (from the positions, offline: <see cref="GeoPlaces"/>), types (videos, screenshots, selfies …), cameras and years, each with its number of
 /// photos and the newest of them as its cover; above them the people with the most photos. Everything from the index of this computer, so it is the same for a
-/// folder, a share and MatPhoto – nothing is asked from a server. A card opens the grid with <see cref="PhotoScope.Explore"/>.
+/// folder, a share and MatPhoto – nothing is asked from a server. A card opens the grid with <see cref="PhotoScope.Explore"/>. A place's scope keeps the name of
+/// GeoNames the index has (<c>place:PT/Lisbon</c>, as MatPhoto's); its card and grid show it in the language of the program (Lissabon, Portugal: <see cref="GeoPlaces"/>).
 /// </summary>
 public static class ExploreService
 {
@@ -47,8 +48,8 @@ public static class ExploreService
 
         var groups = session.Store.ExploreGroups();
         return new ExploreModel(
-            [.. groups.Towns.Take(MaxTowns).Select(town => new ExploreCard(ExploreScope.ForPlace(town.Key, town.Second), town.Second!, GeoPlaces.CountryDisplayName(town.Key), town.Count, town.Cover))],
-            [.. groups.Countries.Take(MaxCountries).Select(country => new ExploreCard(ExploreScope.ForPlace(country.Key), GeoPlaces.CountryDisplayName(country.Key), null, country.Count, country.Cover))],
+            [.. groups.Towns.Take(MaxTowns).Select(town => new ExploreCard(ExploreScope.ForPlace(town.Key, town.Second), GeoPlaces.TownName(town.Key, town.Second!), GeoPlaces.CountryName(town.Key), town.Count, town.Cover))],
+            [.. groups.Countries.Take(MaxCountries).Select(country => new ExploreCard(ExploreScope.ForPlace(country.Key), GeoPlaces.CountryName(country.Key), null, country.Count, country.Cover))],
             [.. groups.Types.Where(type => type.Count > 0).Select(type => new ExploreCard(new ExploreScope(type.Kind), TypeTitles[type.Kind], null, type.Count, type.Cover))],
             [.. groups.Cameras.Take(MaxCameras).Select(camera => new ExploreCard(ExploreScope.ForCamera(camera.Key), camera.Key, camera.Second, camera.Count, camera.Cover))],
             [.. groups.Years.Select(year => new ExploreCard(new ExploreScope(ExploreScope.Year, year.Key), year.Key, null, year.Count, year.Cover))]);
@@ -61,7 +62,7 @@ public static class ExploreService
     /// <summary>The title of an automatic album (the head of its grid): the town or the country, the camera, the year, the type.</summary>
     public static string TitleOf(ExploreScope scope) => scope.Kind switch
     {
-        ExploreScope.Place => scope.PlaceParts.City ?? GeoPlaces.CountryDisplayName(scope.PlaceParts.Country),
+        ExploreScope.Place => scope.PlaceParts.City is { } city ? GeoPlaces.TownName(scope.PlaceParts.Country, city) : GeoPlaces.CountryName(scope.PlaceParts.Country),
         ExploreScope.Camera => scope.Value ?? "",
         ExploreScope.Year => scope.YearValue.ToString(CultureInfo.InvariantCulture),
         _ => TypeTitles.GetValueOrDefault(scope.Kind, T("Entdecken", "Explore")),
@@ -69,5 +70,5 @@ public static class ExploreService
 
     /// <summary>What the head of its grid says below the title: the country of a town, else "Entdecken".</summary>
     public static string SubtitleOf(ExploreScope scope) =>
-        scope.Kind == ExploreScope.Place && scope.PlaceParts.City is not null ? T("Entdecken", "Explore") + " · " + GeoPlaces.CountryDisplayName(scope.PlaceParts.Country) : T("Entdecken", "Explore");
+        scope.Kind == ExploreScope.Place && scope.PlaceParts.City is not null ? T("Entdecken", "Explore") + " · " + GeoPlaces.CountryName(scope.PlaceParts.Country) : T("Entdecken", "Explore");
 }

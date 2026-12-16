@@ -447,6 +447,9 @@ internal sealed class MatPhotoClient : IDisposable
         foreach (var client in new[] { _http, _streaming })
         {
             client.DefaultRequestHeaders.UserAgent.ParseAdd($"MatPhoto/{Infrastructure.AppInfo.BuildNumber}");
+
+            // the language of the program: MatPhoto answers in it when the account has none of its own (the names of places, of the import's albums, its errors)
+            client.DefaultRequestHeaders.AcceptLanguage.ParseAdd(Infrastructure.CoreLanguage.IsGerman ? "de" : "en");
             if (!string.IsNullOrEmpty(token))
             {
                 client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);

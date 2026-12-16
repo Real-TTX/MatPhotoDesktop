@@ -902,7 +902,7 @@ public static partial class ImportService
             ContentHash = hash,
             Latitude = metadata.Latitude,
             Longitude = metadata.Longitude,
-            Place = place?.City,
+            Place = place is null ? null : GeoPlaces.TownName(place),
             Country = place is null ? null : GeoPlaces.CountryName(place.CountryCode),
             CameraModel = metadata.CameraModel,
             IsScreenshot = MetadataReader.IsScreenshot(format.Kind, metadata, file.Name),

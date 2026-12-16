@@ -1561,6 +1561,9 @@ internal sealed partial class CatalogStore : IDisposable
         parameters["$rejected"].Value = marks is { Flag: PhotoFlag.Reject, RejectedAt: { } rejectedAt } ? rejectedAt.ToUnixTimeMilliseconds() : DBNull.Value;
     }
 
+    /// <summary>A word of the search shorter than this finds no place by its name (one letter would name half of the towns of the world).</summary>
+    private const int MinPlaceWord = 2;
+
     /// <summary>The filter of the toolbar or of a smart collection as SQL (parameters named with <paramref name="prefix"/>).</summary>
     private static void AddFilter(SqliteCommand command, List<string> where, PhotoFilter filter, string prefix)
     {
@@ -1568,8 +1571,27 @@ internal sealed partial class CatalogStore : IDisposable
         for (var index = 0; index < words.Length; index++)
         {
             var name = $"${prefix}w{index}";
-            where.Add($"SearchText LIKE {name} ESCAPE '\\'");
             command.Parameters.AddWithValue(name, "%" + EscapeLike(words[index].ToLowerInvariant()) + "%");
+
+            // a word also finds the place: the town the index keeps (Lisbon) by its own name and the German one (Lissabon), the country by both (Portugal) – GeoPlaces
+            // turns the words into the names the index keeps; City LIKE for a town the data does not know any more
+            var matches = new List<string> { $"SearchText LIKE {name} ESCAPE '\\'", $"City LIKE {name} ESCAPE '\\'" };
+            if (words[index].Length >= MinPlaceWord)
+            {
+                if (GeoPlaces.TownsNamed(words[index]) is { Count: > 0 } towns)
+                {
+                    matches.Add($"City IN (SELECT value FROM json_each({name}t))");
+                    command.Parameters.AddWithValue(name + "t", JsonSerializer.Serialize(towns));
+                }
+
+                if (GeoPlaces.CountriesNamed(words[index]) is { Count: > 0 } countries)
+                {
+                    matches.Add($"CountryCode IN (SELECT value FROM json_each({name}c))");
+                    command.Parameters.AddWithValue(name + "c", JsonSerializer.Serialize(countries));
+                }
+            }
+
+            where.Add("(" + string.Join(" OR ", matches) + ")");
         }
 
         if (filter.MinRating > 0)
@@ -1676,7 +1698,7 @@ internal sealed partial class CatalogStore : IDisposable
         return photos;
     }
 
-    /// <summary>The words the search looks in: name, album, title, caption, keywords, camera, lens (lower case).</summary>
+    /// <summary>The words the search looks in: name, album, title, caption, keywords, camera, lens (lower case). The place is matched apart (City, CountryCode: AddFilter).</summary>
     private static string SearchTextOf(PhotoRecord photo)
     {
         var text = new StringBuilder();

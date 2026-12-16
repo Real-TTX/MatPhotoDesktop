@@ -75,6 +75,15 @@ public sealed partial class LanguageTests : IDisposable
         await Look("All photos", 4);
         var grid = window.PhotosPage.Grid;
         await TestData.UntilAsync(() => grid.Photos.Count > 0, "the photos in the grid");
+        if (MatPhoto.Core.Imaging.MagickSupport.IsAvailable)
+        {
+            // the place of a photo by GeoNames' English name, never the German one (Lissabon is the album's name, data of the library)
+            grid.Select(grid.Photos.First(photo => photo.FileName == "PXL_20260308_101500.jpg").Id);
+            await TestData.UntilAsync(() => window.PhotosPage.Panel.FactsText.Contains("Place ", StringComparison.Ordinal), "the facts of the photo of Lisbon");
+            Assert.Contains("Place Lisbon, Portugal (", window.PhotosPage.Panel.FactsText, StringComparison.Ordinal);
+            await Look("All photos, a photo of Lisbon");
+        }
+
         window.ShowDevelop(grid.Photos[0].Id, grid.Photos);
         await window.DevelopPage.Showing;
         await window.DevelopPage.Rendering;
@@ -85,6 +94,14 @@ public sealed partial class LanguageTests : IDisposable
         await Look("Album form");
         window.ShowExplore();
         await Look("Explore", 4);
+        var explore = Assert.IsType<ExplorePage>(window.CurrentPage);
+        await TestData.UntilAsync(() => explore.Shown is not null, "the automatic albums");
+        if (MatPhoto.Core.Imaging.MagickSupport.IsAvailable)
+        {
+            // the towns and countries by their English names (München, Lissabon, Deutschland only in a German program)
+            Assert.Equal([("Hamburg", "Germany"), ("Bad Harzburg", "Germany"), ("Lisbon", "Portugal")], explore.Shown!.Places.Select(card => (card.Title, card.Subtitle)));
+            Assert.Equal(["Germany", "Portugal"], explore.Shown.Countries.Select(card => card.Title));
+        }
         window.ShowPeople();
         await Look("People");
         window.ShowCollections();
