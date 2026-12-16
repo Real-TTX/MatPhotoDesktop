@@ -107,6 +107,64 @@ public sealed class ImportTests : IDisposable
     }
 
     [Fact]
+    public void A_german_name_is_no_word_of_an_administration()
+    {
+        // the kept name with the word of its administration before or after it is the kept name (tools/geonames.js, germanOf)
+        Assert.Equal("Rødovre", Town(55.6806, 12.4537, "Rødovre")); // not "Rødovre Kommune"
+        Assert.Equal("Iloilo", Town(10.6969, 122.5644, "Iloilo")); // not "Iloilo City"
+        Assert.Equal("Macerata", Town(43.2979, 13.4529, "Macerata")); // not "Provinz Macerata"
+        Assert.Equal("Ibiza", Town(38.9088, 1.4330, "Ibiza")); // not "Ibiza-Stadt"
+        Assert.Equal("East Brunswick", Town(40.4279, -74.4160, "East Brunswick")); // not "East Brunswick Township"
+        Assert.Equal("Mexiko-Stadt", Town(19.4285, -99.1277, "Mexico City")); // a German name of its own
+
+        // a region by its plain name, none where that is the kept one; the word kept where another region of the country has that plain name
+        Assert.Equal("Wien", Region(48.2085, 16.3721, "Vienna")); // not "Bundesland Wien"
+        Assert.Equal("Lissabon", Region(38.71, -9.14, "Lisbon")); // not "Distrikt Lissabon"
+        Assert.Equal("Berlin", Region(52.5244, 13.4105, "State of Berlin")); // not "Land Berlin"
+        Assert.Equal("Aichi", Region(35.1667, 136.7167, "Aichi")); // not "Präfektur Aichi"
+        Assert.Equal("Antioquia", Region(7.4897, -74.8692, "Antioquia")); // not "Departamento de Antioquia"
+        Assert.Equal("Thimphu", Region(27.4661, 89.6419, "Thimphu District")); // not "Thimphu-Distrikt"
+        Assert.Equal("Machakos", Region(-1.3525, 37.4548, "Machakos County")); // not "Machakos District"
+        Assert.Equal("Nghệ An", Region(18.6667, 105.6667, "Nghệ An Province")); // not "Nghe An"
+        Assert.Equal("Karlsbader Region", Region(50.1813, 12.6401, "Carlsbad Region")); // a word that says which before it
+        Assert.Equal("Oblast Kiew", Region(50.2754, 31.7634, "Kyiv Oblast"));
+        Assert.Equal("Stadt Kiew", Region(50.4547, 30.5238, "Kyiv City"));
+        Assert.Equal("Oblast Moskau", Region(55.7340, 36.8592, "Moscow Oblast")); // beside the city Moscow, "Moskau"
+        using (GermanTexts.English())
+        {
+            Assert.Equal(("Vienna", "Kyiv Oblast"), (Region(48.2085, 16.3721, "Vienna"), Region(50.2754, 31.7634, "Kyiv Oblast")));
+        }
+    }
+
+    [Fact]
+    public void A_german_name_is_no_ancient_name_and_no_other_place()
+    {
+        // tools/geonames-de-fixes.tsv: what GeoNames lists as German but is the ancient city, the town a place is a part of or one beside it
+        Assert.Equal("Akhisar", Town(38.9185, 27.8401, "Akhisar")); // not "Thyatira"
+        Assert.Equal("Aydın", Town(37.8450, 27.8396, "Aydın")); // not "Tralleis"
+        Assert.Equal("Xincheng", Town(41.7150, 82.9325, "Xincheng")); // not "Kuqa"
+        Assert.Equal("Qingnian", Town(36.8409, 115.7109, "Qingnian")); // not "Linqing"
+        Assert.Equal("Gubin", Town(51.9496, 14.7284, "Gubin")); // not "Guben", the German town across the Neisse
+        Assert.Equal("Siwa", Town(29.2032, 25.5196, "Sīwah")); // not "Oase Siwa"
+    }
+
+    /// <summary>The town at a position as the program names it, once the name the index keeps of it is the one given.</summary>
+    private static string Town(double latitude, double longitude, string kept)
+    {
+        var place = GeoPlaces.Nearest(latitude, longitude)!;
+        Assert.Equal(kept, place.City);
+        return GeoPlaces.TownName(place);
+    }
+
+    /// <summary>The region of the town at a position as the program names it, once the name the index keeps of it is the one given.</summary>
+    private static string? Region(double latitude, double longitude, string kept)
+    {
+        var place = GeoPlaces.Nearest(latitude, longitude)!;
+        Assert.Equal(kept, place.Region);
+        return GeoPlaces.RegionName(place);
+    }
+
+    [Fact]
     public void The_search_finds_a_town_and_a_country_by_both_names()
     {
         Assert.Contains("DE/Munich", GeoPlaces.TownsNamed("München"));
