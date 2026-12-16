@@ -117,6 +117,7 @@ public sealed partial class LanguageTests : IDisposable
         var import = window.ImportPage;
         await import.AnalyzeAsync(MatPhoto.Tests.InboxCard.Write(Path.Combine(_data.Folder, "Phone")));
         await import.PicturesLoaded;
+        Assert.Equal("Screenshots", import.Cards[^1].Heading.Text); // the album of the screenshots named in English too, not "Bildschirmfotos"
         import.Cleanup!.IsExpanded = true;
         var files = import.Groups.SelectMany(group => group.Items).Select(item => item.SourcePath).ToList();
         import.SetFates([files[0]], ImportFate.Skip);

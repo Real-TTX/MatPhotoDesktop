@@ -293,6 +293,77 @@ public sealed class ImportTests : IDisposable
         Assert.Equal(("", "Lissabon"), (folder[0].ExistingAlbumPath, folder[0].Title));
     }
 
+    [Fact]
+    public void Screenshots_and_files_without_a_date_are_named_in_the_language_of_the_program_and_find_their_album_by_either_name()
+    {
+        ImportItem Screenshot(DateTime taken) => Item(taken) with { FileName = $"Screenshot_{taken:yyyyMMdd}.png", SourcePath = $"/card/Screenshot_{taken:yyyyMMdd}.png", IsScreenshot = true };
+        var undated = Item(new DateTime(2021, 1, 1, 9, 0, 0)) with { DateSource = ImportDateSource.FileTime };
+        var today = DateOnly.FromDateTime(AppClock.Today);
+
+        // as MatPhoto names them (Import.Screenshots, Import.Undated): German in a German program, English in an English one
+        Assert.Equal([("Bildschirmfotos", ""), ("Ohne Datum", "")], ImportService.Suggest([Screenshot(new DateTime(2026, 5, 3, 9, 0, 0)), undated], [])
+            .Select(group => (group.Title, group.ExistingAlbumPath)));
+        using (GermanTexts.English())
+        {
+            Assert.Equal(("Screenshots", "Undated"), (ImportService.ScreenshotsTitle, ImportService.UndatedTitle));
+            Assert.Equal([("Screenshots", ""), ("Undated", "")], ImportService.Suggest([Screenshot(new DateTime(2026, 5, 3, 9, 0, 0)), undated], [])
+                .Select(group => (group.Title, group.ExistingAlbumPath)));
+        }
+
+        // the album of the month (of the day) an import named in the other language – or in this one – takes them under its name, also beside another album of
+        // that day; another album of the day alone never does
+        AlbumRecord Album(string path) => new() { Path = path, Name = LibraryLayout.NameOf(path), Date = AlbumNames.Parse(LibraryLayout.NameOf(path)).Date, Title = AlbumNames.Parse(LibraryLayout.NameOf(path)).Title };
+        var albums = new[]
+        {
+            Album("2026/2026.05.01 Screenshots"), Album("2026/2026.05.01 Maifeiertag"), Album("2026/2026.06.01 Bildschirmfotos"), Album("2026/2026.07.01 Grillen"),
+            Album("Reisen/2026.08.01 bildschirmfotos"), Album($"{today.Year}/{AlbumNames.Compose(today, "Undated", "yyyy.MM.dd")}"),
+        };
+        var month = new[] { new DateTime(2026, 5, 3, 9, 0, 0), new DateTime(2026, 6, 3, 9, 0, 0), new DateTime(2026, 7, 3, 9, 0, 0), new DateTime(2026, 8, 3, 9, 0, 0) };
+        var german = ImportService.Suggest([.. month.Select(Screenshot), undated], albums);
+        Assert.Equal(
+            [
+                ("2026/2026.05.01 Screenshots", "Screenshots"),
+                ("2026/2026.06.01 Bildschirmfotos", "Bildschirmfotos"),
+                ("", "Bildschirmfotos"),
+                ("Reisen/2026.08.01 bildschirmfotos", "bildschirmfotos"),
+                ($"{today.Year}/{AlbumNames.Compose(today, "Undated", "yyyy.MM.dd")}", "Undated"),
+            ],
+            german.Select(group => (group.ExistingAlbumPath, group.Title)));
+        using (GermanTexts.English())
+        {
+            var english = ImportService.Suggest([.. month.Select(Screenshot), undated], albums);
+            Assert.Equal(["2026/2026.05.01 Screenshots", "2026/2026.06.01 Bildschirmfotos", "", "Reisen/2026.08.01 bildschirmfotos", $"{today.Year}/{AlbumNames.Compose(today, "Undated", "yyyy.MM.dd")}"],
+                english.Select(group => group.ExistingAlbumPath));
+            Assert.Equal("Screenshots", english[2].Title);
+        }
+    }
+
+    [Fact]
+    public async Task An_english_program_puts_the_screenshots_into_the_album_a_german_one_made()
+    {
+        var library = Path.Combine(_data.Folder, "Bibliothek");
+        Directory.CreateDirectory(library);
+        await TestData.OpenFolderAsync(library, "Familie");
+        var german = await ImportService.RunAsync(await ImportService.AnalyzeAsync(InboxCard.Write(Path.Combine(_data.Folder, "Handy"))), move: true);
+        Assert.Contains("2025/2025.05.01 Bildschirmfotos", german.Albums);
+
+        // the next screenshot of May in an English program: into "Bildschirmfotos", no second album "Screenshots" beside it
+        var card = Path.Combine(_data.Folder, "Handy 2");
+        Directory.CreateDirectory(card);
+        File.WriteAllBytes(Path.Combine(card, "Screenshot_20250520-101500.png"), [.. File.ReadAllBytes(Path.Combine(library, "2025", "2025.05.01 Bildschirmfotos", "Screenshot_20250504-091500.png")), 1]);
+        using (GermanTexts.English())
+        {
+            var plan = await ImportService.AnalyzeAsync(card);
+            var screenshots = Assert.Single(plan.Groups);
+            Assert.Equal(("2025/2025.05.01 Bildschirmfotos", "Bildschirmfotos"), (screenshots.ExistingAlbumPath, screenshots.Title));
+            var english = await ImportService.RunAsync(plan, move: true);
+            Assert.Equal(["2025/2025.05.01 Bildschirmfotos"], english.Albums);
+        }
+
+        Assert.True(File.Exists(Path.Combine(library, "2025", "2025.05.01 Bildschirmfotos", "Screenshot_20250520-101500.png")));
+        Assert.False(Directory.Exists(Path.Combine(library, "2025", "2025.05.01 Screenshots")));
+    }
+
     [MagickFact]
     public async Task A_photo_the_library_has_is_found_by_its_content_under_any_name_and_the_index_keeps_the_hash_until_the_file_changes()
     {
