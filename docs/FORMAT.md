@@ -228,16 +228,19 @@ stehen. Eine Bibliothek in MatPhoto hat die Einstellung in MatPhoto (dort räumt
 ## Der Importordner: `Imports/`
 
 Der Ordner `Imports` ganz oben (Groß/Klein egal) ist der **Importordner** – wie in MatPhoto (`Storage.ImportPath`): Was dort liegt,
-wartet aufs Einsortieren und gehört nicht zur Bibliothek. MatPhoto liest ihn nie (kein Foto, kein Album; ein älterer Index verliert
-seine Zeilen beim nächsten Durchlauf), bietet ihn nie als Ziel oder Album an und legt dort kein Album an; Journalzeilen für Pfade darin
+wartet aufs Einsortieren und gehört nicht zur Bibliothek. MatPhoto liest ihn nie (kein Foto, kein Album; ein älterer Index, der ihn noch
+als Alben kennt, wird beim Öffnen sofort neu gelesen und verliert seine Zeilen – „Wartet auf dich“ sagt dann, dass die Fotos aus
+„Imports“ jetzt dort warten), bietet ihn nie als Ziel oder Album an und legt dort kein Album an; Journalzeilen für Pfade darin
 ändern nichts. Je Quelle ein Ordner darunter: die NAS-Sicherung des iPhones schreibt `Imports/Backup <Gerät>/<JJJJ>/<JJJJ.MM>/`.
 
 **Wartet auf dich** (Importieren) zeigt jeden Ordner unter `Imports` mit Fotos oder Videos, mit Anzahl und Größe. **Einsortieren**
 analysiert ihn innerhalb der Bibliothek: Alben nach Zeit und Ort (die Ordnernamen darunter ergeben keine Alben), die Dateien werden
 immer **verschoben** (ein `File.Move` mit der XMP-Datei, nie kopiert und gelöscht) und das Journal bekommt je Datei eine Zeile `Moved`
-mit `f` im Importordner – die anderen Computer nehmen das Foto damit auf. **Übersprungene** Dateien bleiben liegen und warten weiter;
+mit `f` im Importordner – die anderen Computer nehmen das Foto damit auf (ist das Foto verschoben, gilt es als importiert; eine XMP-Datei,
+die nicht mitkommt, bleibt im Importordner). **Übersprungene** Dateien bleiben liegen und warten weiter;
 **verworfene** und solche, die die Bibliothek schon hat, kommen in den Papierkorb der Bibliothek (`trash/<Zeitpunkt>/Imports/…`,
-wiederhergestellt warten sie wieder im Importordner). Leer gewordene Monatsordner verschwinden, der Ordner des Geräts bleibt.
+wiederhergestellt warten sie wieder im Importordner). Leer gewordene Monatsordner verschwinden (auch mit dem `@eaDir` einer Synology darin),
+der Ordner des Geräts bleibt.
 
 ## Importregeln: `.thixphoto/inbox-rules.json`
 
