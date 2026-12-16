@@ -20,7 +20,7 @@ public static partial class ImportService
     private static readonly SemaphoreSlim ServerPictureGate = new(6);
 
     /// <summary>What the review of a MatPhoto older than moving files, merging albums and skipping single files says (once).</summary>
-    public const string ServerUpdateMessage = "Zum Verschieben und Zusammenführen braucht MatPhoto ein Update.";
+    public static string ServerUpdateMessage => T("Zum Verschieben und Zusammenführen braucht MatPhoto ein Update.", "MatPhoto needs an update to move and merge.");
 
     /// <summary>How often an import MatPhoto works on is asked again.</summary>
     public static TimeSpan ServerPollInterval { get; internal set; } = TimeSpan.FromSeconds(2);
@@ -91,7 +91,7 @@ public static partial class ImportService
         session.EnsureWritable();
         if (keys.Count == 0)
         {
-            throw new BusinessException("Wähle mindestens eine Datei.", "Items");
+            throw new BusinessException(NoFileChosen, "Items");
         }
 
         await server.DecideImportAsync(plan, start: false, cancellationToken);
@@ -106,7 +106,7 @@ public static partial class ImportService
         session.EnsureWritable();
         if (fromKey == intoKey)
         {
-            throw new BusinessException("Ein Album kann nicht mit sich selbst zusammengeführt werden.", "Group");
+            throw new BusinessException(MergedIntoItself, "Group");
         }
 
         await server.DecideImportAsync(plan, start: false, cancellationToken);
@@ -130,9 +130,9 @@ public static partial class ImportService
         switch (import.State)
         {
             case ServerImportState.Review:
-                throw new BusinessException("MatPhoto hat den Import nicht gestartet.");
+                throw new BusinessException(T("MatPhoto hat den Import nicht gestartet.", "MatPhoto did not start the import."));
             case ServerImportState.Cancelled:
-                throw new BusinessException("Der Import wurde abgebrochen.");
+                throw new BusinessException(T("Der Import wurde abgebrochen.", "The import was canceled."));
         }
 
         try
@@ -147,7 +147,7 @@ public static partial class ImportService
         var errors = import.Errors.ToList();
         if (import.State == ServerImportState.Failed)
         {
-            errors.Insert(0, import.Message is { Length: > 0 } message ? message : "MatPhoto konnte den Import nicht beenden.");
+            errors.Insert(0, import.Message is { Length: > 0 } message ? message : T("MatPhoto konnte den Import nicht beenden.", "MatPhoto could not finish the import."));
         }
 
         return new ImportResult(import.Imported, import.Skipped, Math.Max(import.Failed, import.State == ServerImportState.Failed ? 1 : 0), import.Albums, errors)
@@ -285,12 +285,12 @@ public static partial class ImportService
         LibraryService.BindTo(session);
         if (session.Source is not IServerImports server)
         {
-            throw new BusinessException("Diese Bibliothek sortiert MatPhoto Desktop selbst ein.");
+            throw new BusinessException(T("Diese Bibliothek sortiert MatPhoto Desktop selbst ein.", "MatPhoto Desktop sorts this library itself."));
         }
 
         if (plan is not null && (plan.Token is null || (plan.LibraryId != Guid.Empty && plan.LibraryId != session.Library.Id)))
         {
-            throw new BusinessException("Diese Prüfung gehört zu einer anderen Bibliothek.");
+            throw new BusinessException(T("Diese Prüfung gehört zu einer anderen Bibliothek.", "This review belongs to another library."));
         }
 
         return (session, server);

@@ -44,7 +44,7 @@ internal static class MatPhotoImports
             Into = PlaceOf(import.Target.Folder, library.UsesYearFolders),
             Groups = groups,
             Duplicates = [.. import.Duplicates.Select(item => ToItem(item, null) with { DuplicateOf = Duplicate })],
-            Unreadable = [.. import.Unreadable.Select(item => ToItem(item, null) is var read && read.Error.Length == 0 ? read with { Error = "nicht lesbar" } : read)],
+            Unreadable = [.. import.Unreadable.Select(item => ToItem(item, null) is var read && read.Error.Length == 0 ? read with { Error = T("nicht lesbar", "unreadable") } : read)],
             CanSkip = import.CanSkip ?? true,
             ServerEdits = editsKnown && import.CanSkip is not null,
             ServerAlbums = albums,
@@ -94,7 +94,8 @@ internal static class MatPhotoImports
             string? album = null;
             if (group.ExistingAlbumPath.Length > 0 && !ids.TryGetValue(group.ExistingAlbumPath, out album))
             {
-                throw new BusinessException($"Das Album „{LibraryLayout.NameOf(group.ExistingAlbumPath)}“ kann diese Fotos nicht aufnehmen. Wähle ein anderes.", "Album");
+                throw new BusinessException(F("Das Album „{0}“ kann diese Fotos nicht aufnehmen. Wähle ein anderes.", "The album “{0}” can’t take these photos. Choose another one.",
+                    LibraryLayout.NameOf(group.ExistingAlbumPath)), "Album");
             }
 
             groups.Add(new MatPhotoDecisionGroup(group.Key, group.TitleEdited ? AlbumNames.Compose(group.Date, group.Title, library.AlbumDateFormat) : null,

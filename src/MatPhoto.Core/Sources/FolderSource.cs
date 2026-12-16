@@ -1029,7 +1029,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         var root = RootOrThrow;
         if (LibraryLayout.IsImportsPath(albumPath))
         {
-            throw new BusinessException("In den Importordner kann nichts importiert werden.", "Album");
+            throw new BusinessException(T("In den Importordner kann nichts importiert werden.", "Nothing can be imported into the import folder."), "Album");
         }
 
         var folder = LibraryLayout.ToLocal(root, albumPath);

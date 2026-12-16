@@ -49,7 +49,7 @@ public sealed partial class ImportPage
         if (!quiet)
         {
             _frame.Message.Hide();
-            ShowProgress("Wird analysiert …");
+            ShowProgress(T("Wird analysiert …", "Analysing …"));
         }
 
         // the work ends before the page shows what came of it (the list of what waits is read only while nothing runs)
@@ -70,7 +70,7 @@ public sealed partial class ImportPage
             if (import.IsWorking)
             {
                 var importing = import.State == ServerImportState.Importing;
-                var verb = importing ? "Wird importiert" : "Wird analysiert";
+                var verb = importing ? T("Wird importiert", "Importing") : T("Wird analysiert", "Analysing");
                 ShowProgress($"{verb} …", cancellable: !importing);
                 ShowServerWork(new WorkProgress(import.Done, import.Total, ""), verb);
                 import = await ImportService.WaitForServerAsync(import.Token, new Progress<WorkProgress>(work => ShowServerWork(work, verb)), running.Token);
@@ -87,7 +87,7 @@ public sealed partial class ImportPage
             {
                 // "Abbrechen" while MatPhoto analyses: the import is cancelled there, its files wait again
                 await CancelQuietlyAsync(token);
-                _frame.Message.Show("Der Import wurde abgebrochen.", InfoSeverity.Info);
+                _frame.Message.Show(Cancelled, InfoSeverity.Info);
                 WaitingLoaded = LoadWaitingAsync();
             }
         }
@@ -134,16 +134,15 @@ public sealed partial class ImportPage
                 break;
             case ServerImportState.Failed:
                 ShowSources();
-                _frame.Message.Show(import.Message is { Length: > 0 } failed ? failed : "MatPhoto konnte den Import nicht beenden.", InfoSeverity.Error);
+                _frame.Message.Show(import.Message is { Length: > 0 } failed ? failed : T("MatPhoto konnte den Import nicht beenden.", "MatPhoto could not finish the import."), InfoSeverity.Error);
                 break;
             case ServerImportState.Cancelled:
                 ShowSources();
-                _frame.Message.Show("Der Import wurde abgebrochen.", InfoSeverity.Info);
+                _frame.Message.Show(Cancelled, InfoSeverity.Info);
                 break;
             case ServerImportState.Done:
                 ShowSources();
-                _frame.Message.Show($"{Formats.Count(import.Imported)} importiert" + (import.Waiting > 0 ? $" · {Formats.Count(import.Waiting)} {(import.Waiting == 1 ? "wartet" : "warten")} weiter" : ""),
-                    InfoSeverity.Success);
+                _frame.Message.Show(F("{0} importiert", "{0} imported", Formats.Count(import.Imported)) + (import.Waiting > 0 ? " · " + StillWaiting(import.Waiting) : ""), InfoSeverity.Success);
                 break;
             default:
                 ShowSources();
@@ -161,7 +160,7 @@ public sealed partial class ImportPage
         var running = _running = new CancellationTokenSource();
         _serverWork = true;
         _cancelAsked = false;
-        ShowProgress("Wird importiert …", cancellable: false);
+        ShowProgress(T("Wird importiert …", "Importing …"), cancellable: false);
         void Ended()
         {
             _serverWork = false;
@@ -174,7 +173,7 @@ public sealed partial class ImportPage
         string? reopen = null;
         try
         {
-            var result = await ImportService.RunOnServerAsync(plan, new Progress<WorkProgress>(work => ShowServerWork(work, "Wird importiert")), running.Token);
+            var result = await ImportService.RunOnServerAsync(plan, new Progress<WorkProgress>(work => ShowServerWork(work, T("Wird importiert", "Importing"))), running.Token);
             Ended();
             ShowResult(result, plan);
         }
@@ -236,7 +235,7 @@ public sealed partial class ImportPage
             await ImportService.SaveOnServerAsync(plan with { Groups = [.. _groups], Into = Into });
             _serverChanged = false;
             ShowSources();
-            _frame.Message.Show("Für später gespeichert.", InfoSeverity.Success);
+            _frame.Message.Show(T("Für später gespeichert.", "Saved for later."), InfoSeverity.Success);
         }
         catch (Exception exception) when (exception is BusinessException or Core.Platform.StorageException or HttpRequestException or IOException)
         {
@@ -254,8 +253,8 @@ public sealed partial class ImportPage
             return;
         }
 
-        var where = plan.InPlace ? "Die Dateien bleiben unter „Wartet auf dich“." : "Die Dateien bleiben, wo sie sind.";
-        if (!await ConfirmDialog.AskAsync(TopLevel.GetTopLevel(this) as Window, "Import abbrechen?", where, "Import abbrechen"))
+        var where = plan.InPlace ? T("Die Dateien bleiben unter „Wartet auf dich“.", "The files stay under “Waiting for you”.") : T("Die Dateien bleiben, wo sie sind.", "The files stay where they are.");
+        if (!await ConfirmDialog.AskAsync(TopLevel.GetTopLevel(this) as Window, T("Import abbrechen?", "Cancel the import?"), where, T("Import abbrechen", "Cancel import")))
         {
             return;
         }
@@ -265,13 +264,15 @@ public sealed partial class ImportPage
             await ImportService.CancelOnServerAsync(token);
             _serverChanged = false;
             ShowSources();
-            _frame.Message.Show("Der Import wurde abgebrochen.", InfoSeverity.Info);
+            _frame.Message.Show(Cancelled, InfoSeverity.Info);
         }
         catch (Exception exception) when (exception is BusinessException or Core.Platform.StorageException or HttpRequestException or IOException)
         {
             _frame.Message.Show(exception.Message, InfoSeverity.Error);
         }
     }
+
+    private static string Cancelled => T("Der Import wurde abgebrochen.", "The import was canceled.");
 
     /// <summary>The page went with edits MatPhoto was not sent: they are saved (what fails is only logged – the review reopens as MatPhoto has it).</summary>
     private static async Task SaveQuietlyAsync(ImportPlan plan)

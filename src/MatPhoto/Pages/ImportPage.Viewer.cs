@@ -23,9 +23,9 @@ public sealed partial class ImportPage
     private readonly TextBlock _viewerName = new() { FontWeight = FontWeight.SemiBold, FontSize = MatTokens.Type.FsMd, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly TextBlock _viewerDetails = new() { FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis };
     private readonly StatePill _viewerState = new() { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
-    private readonly Button _viewerPrevious = ViewerButton("chevron-left", "Vorheriges Foto (←)");
-    private readonly Button _viewerNext = ViewerButton("chevron-right", "Nächstes Foto (→)");
-    private readonly Button _viewerClose = ViewerButton("x", "Schließen (Esc)");
+    private readonly Button _viewerPrevious = ViewerButton("chevron-left", T("Vorheriges Foto (←)", "Previous photo (←)"));
+    private readonly Button _viewerNext = ViewerButton("chevron-right", T("Nächstes Foto (→)", "Next photo (→)"));
+    private readonly Button _viewerClose = ViewerButton("x", T("Schließen (Esc)", "Close (Esc)"));
     private readonly WrapPanel _viewerActions = new();
     private CancellationTokenSource? _viewerLoad;
     private string? _viewerKey;
@@ -158,9 +158,9 @@ public sealed partial class ImportPage
         _viewerName.Text = item.FileName;
         _viewerDetails.Text = string.Join(" · ", new[]
         {
-            $"{Formats.Count(index + 1)} von {Formats.Count(order.Count)}",
+            F("{0} von {1}", "{0} of {1}", Formats.Count(index + 1), Formats.Count(order.Count)),
             HeadingOf(group),
-            item.TakenDate == default ? null : item.TakenDate.ToString("g", Formats.German),
+            item.TakenDate == default ? null : item.TakenDate.ToString("g", Formats.Culture),
             item.Place ?? item.Country,
             item.RuleReason.Length > 0 ? item.RuleReason : null,
         }.Where(part => !string.IsNullOrEmpty(part)));
@@ -169,13 +169,13 @@ public sealed partial class ImportPage
         switch (fate)
         {
             case ImportFate.Reject:
-                _viewerState.Show("wird abgelehnt", "x-circle", Tone.Warning);
+                _viewerState.Show(T("wird abgelehnt", "will be rejected"), "x-circle", Tone.Warning);
                 break;
             case ImportFate.Discard:
-                _viewerState.Show("wird verworfen", "trash", Tone.Danger);
+                _viewerState.Show(T("wird verworfen", "will be discarded"), "trash", Tone.Danger);
                 break;
             case ImportFate.Skip:
-                _viewerState.Show(plan.CanSkip ? "wird übersprungen" : "wird nicht importiert", "minus", Tone.Muted);
+                _viewerState.Show(plan.CanSkip ? T("wird übersprungen", "will be skipped") : T("wird nicht importiert", "won’t be imported"), "minus", Tone.Muted);
                 break;
         }
 
@@ -198,17 +198,17 @@ public sealed partial class ImportPage
             _viewerActions.Children.Add(button);
         }
 
-        Add("check", "Importieren", () => SetFates([key], ImportFate.Import, dismissed: true));
-        Add("x-circle", "Ablehnen", () => SetFates([key], ImportFate.Reject));
-        Add("trash", "Verwerfen", () => SetFates([key], ImportFate.Discard));
+        Add("check", T("Importieren", "Import"), () => SetFates([key], ImportFate.Import, dismissed: true));
+        Add("x-circle", T("Ablehnen", "Reject"), () => SetFates([key], ImportFate.Reject));
+        Add("trash", T("Verwerfen", "Discard"), () => SetFates([key], ImportFate.Discard));
         if (plan.SkipsFiles)
         {
-            Add("minus", "Überspringen", () => SetFates([key], ImportFate.Skip));
+            Add("minus", T("Überspringen", "Skip"), () => SetFates([key], ImportFate.Skip));
         }
 
         if (plan.MovesFiles)
         {
-            var move = Ui.Button("arrow-right", "Verschieben nach …");
+            var move = Ui.Button("arrow-right", T("Verschieben nach …", "Move to …"));
             move.Margin = new Thickness(0, 0, 8, 0);
             move.IsEnabled = write;
             move.Click += (_, _) =>
@@ -224,7 +224,7 @@ public sealed partial class ImportPage
             _viewerActions.Children.Add(move);
         }
 
-        Add("undo", "Wie das Album", () => AsTheAlbum([key]));
+        Add("undo", T("Wie das Album", "As the album"), () => AsTheAlbum([key]));
     }
 
     /// <summary>The viewer's frame, once: its head (name, details, state, close), the picture between ← and →, the actions below.</summary>
@@ -272,7 +272,7 @@ public sealed partial class ImportPage
         _viewer.Child = body;
         _viewer.Padding = new Thickness(0, 4, 0, 0);
         _viewer.Use(Border.BackgroundProperty, "Mat.Surface");
-        AutomationProperties.SetName(_viewer, "Foto groß");
+        AutomationProperties.SetName(_viewer, T("Foto groß", "Large photo"));
         _viewer.KeyDown += (_, e) =>
         {
             switch (e.Key)

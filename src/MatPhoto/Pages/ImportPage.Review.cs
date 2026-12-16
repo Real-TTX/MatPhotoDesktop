@@ -29,10 +29,10 @@ public sealed partial class ImportPage
     internal static readonly DataFormat<string> ImportFilesFormat = DataFormat.CreateStringApplicationFormat("MatPhotoImportFiles");
 
     /// <summary>"Aktion" of an album, in the order of <see cref="ImportFate"/>.</summary>
-    private static readonly string[] ActionNames = ["Importieren", "Importieren und ablehnen", "Verwerfen", "Überspringen"];
+    private static string[] ActionNames => [T("Importieren", "Import"), T("Importieren und ablehnen", "Import and reject"), T("Verwerfen", "Discard"), T("Überspringen", "Skip")];
 
     /// <summary>"Aktion" of an album whose files not imported are gone afterwards (<see cref="ImportPlan.CanSkip"/> false).</summary>
-    private static readonly string[] ActionNamesWithoutSkip = ["Importieren", "Importieren und ablehnen", "Verwerfen", "Nicht importieren"];
+    private static string[] ActionNamesWithoutSkip => [T("Importieren", "Import"), T("Importieren und ablehnen", "Import and reject"), T("Verwerfen", "Discard"), T("Nicht importieren", "Don’t import")];
 
     private readonly StackPanel _cardsPanel = new() { Spacing = 12 };
     private readonly StackPanel _reviewPanel = new() { Spacing = 12 };
@@ -44,11 +44,11 @@ public sealed partial class ImportPage
     private readonly HashSet<string> _selected = new(StringComparer.Ordinal);
     private readonly Border _selectionBar = new() { IsVisible = false, Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(8) };
     private readonly TextBlock _selectionCount = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
-    private readonly Button _moveSelection = Ui.Button("arrow-right", "Verschieben nach …");
-    private readonly Button _newFromSelection = Ui.Button("plus", "Neues Album aus Auswahl");
-    private readonly Button _skipSelection = Ui.Button("minus", "Überspringen");
-    private readonly Button _rejectSelection = Ui.Button("x-circle", "Ablehnen");
-    private readonly Button _discardSelection = Ui.Button("trash", "Verwerfen");
+    private readonly Button _moveSelection = Ui.Button("arrow-right", T("Verschieben nach …", "Move to …"));
+    private readonly Button _newFromSelection = Ui.Button("plus", T("Neues Album aus Auswahl", "New album from selection"));
+    private readonly Button _skipSelection = Ui.Button("minus", T("Überspringen", "Skip"));
+    private readonly Button _rejectSelection = Ui.Button("x-circle", T("Ablehnen", "Reject"));
+    private readonly Button _discardSelection = Ui.Button("trash", T("Verwerfen", "Discard"));
     private readonly Button _clearSelection = new() { Content = new MatIcon { Icon = "x", Size = 16 }, Padding = new Thickness(8, 6), VerticalAlignment = VerticalAlignment.Center };
     private List<Task> _loads = [];
     private string? _anchor;
@@ -222,11 +222,11 @@ public sealed partial class ImportPage
             button.Margin = new Thickness(0, 2, 8, 2);
         }
 
-        ToolTip.SetTip(_clearSelection, "Auswahl aufheben");
-        AutomationProperties.SetName(_clearSelection, "Auswahl aufheben");
+        ToolTip.SetTip(_clearSelection, T("Auswahl aufheben", "Clear selection"));
+        AutomationProperties.SetName(_clearSelection, T("Auswahl aufheben", "Clear selection"));
         _selectionBar.Child = new DockPanel { Children = { Ui.Docked(_clearSelection, Dock.Right), buttons } };
         _selectionBar.Use(Border.BackgroundProperty, "Mat.AccentSoft");
-        AutomationProperties.SetName(_selectionBar, "Auswahl");
+        AutomationProperties.SetName(_selectionBar, T("Auswahl", "Selection"));
         _moveSelection.Click += (_, _) =>
         {
             var flyout = new MenuFlyout();
@@ -247,7 +247,7 @@ public sealed partial class ImportPage
     private void UpdateSelectionBar()
     {
         _selectionBar.IsVisible = _selected.Count > 0 && _plan is not null;
-        _selectionCount.Text = $"{Formats.Count(_selected.Count)} ausgewählt";
+        _selectionCount.Text = F("{0} ausgewählt", "{0} selected", Formats.Count(_selected.Count));
         _moveSelection.IsVisible = _newFromSelection.IsVisible = _plan?.MovesFiles != false;
         _skipSelection.IsVisible = _plan?.SkipsFiles != false;
     }
@@ -291,7 +291,7 @@ public sealed partial class ImportPage
         {
             var source = _plan.SourceFolder;
             ShowSources();
-            _frame.Message.Show($"In „{source}“ sind keine Fotos oder Videos.", InfoSeverity.Info);
+            _frame.Message.Show(F("In „{0}“ sind keine Fotos oder Videos.", "There are no photos or videos in “{0}”.", source), InfoSeverity.Info);
             return;
         }
 
@@ -313,15 +313,17 @@ public sealed partial class ImportPage
         _reviewPanel.Children.Add(Loose(_cleanupHost));
         if (_plan.Duplicates.Count > 0)
         {
-            var list = ItemList("copy", $"{Formats.Count(_plan.Duplicates.Count)} schon vorhanden", _plan.Duplicates,
-                item => _plan?.Token is not null ? "schon vorhanden" : item.IsDuplicate ? $"schon vorhanden: {item.DuplicateOf}" : $"doppelt: {Path.GetFileName(item.TwinOf)}",
-                _plan.InPlace ? "Kommen nach dem Import in den Papierkorb der Bibliothek." : null);
+            var list = ItemList("copy", F("{0} schon vorhanden", "{0} already in the library", Formats.Count(_plan.Duplicates.Count)), _plan.Duplicates,
+                item => _plan?.Token is not null ? T("schon vorhanden", "already in the library")
+                    : item.IsDuplicate ? F("schon vorhanden: {0}", "already in the library: {0}", item.DuplicateOf)
+                    : F("doppelt: {0}", "same as {0}", Path.GetFileName(item.TwinOf)),
+                _plan.InPlace ? T("Kommen nach dem Import in den Papierkorb der Bibliothek.", "Go into the library’s trash after the import.") : null);
             _reviewPanel.Children.Add(list);
         }
 
         if (_plan.Unreadable.Count > 0)
         {
-            _reviewPanel.Children.Add(ItemList("alert", $"{Formats.Count(_plan.Unreadable.Count)} nicht lesbar", _plan.Unreadable, item => item.Error, null));
+            _reviewPanel.Children.Add(ItemList("alert", F("{0} nicht lesbar", "{0} unreadable", Formats.Count(_plan.Unreadable.Count)), _plan.Unreadable, item => item.Error, null));
         }
 
         ShowSummary();
@@ -329,13 +331,13 @@ public sealed partial class ImportPage
         {
             Children =
             {
-                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 24, 8), Children = { Ui.Text("Neue Alben in", "MatText.Muted"), Loose(_into) } },
+                new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 24, 8), Children = { Ui.Text(T("Neue Alben in", "New albums in"), "MatText.Muted"), Loose(_into) } },
             },
         };
         if (!_plan.InPlace && _plan.Token is null)
         {
             // within the library the files are always moved (MatPhoto's import: as MatPhoto has it)
-            options.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 0, 8), Children = { Ui.Text("Dateien", "MatText.Muted"), Loose(_mode) } });
+            options.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 0, 8), Children = { Ui.Text(T("Dateien", "Files"), "MatText.Muted"), Loose(_mode) } });
         }
 
         var top = new StackPanel { Spacing = 8, Margin = new Thickness(0, 0, 0, 12), Children = { Loose(_summary), options, Loose(_selectionBar) } };
@@ -504,11 +506,13 @@ public sealed partial class ImportPage
         var discarded = _groups.Sum(group => group.Items.Count(group.Discards));
         var skipped = _groups.Sum(group => group.Items.Count(group.Skips));
         var source = _plan.InPlace ? Path.GetFileName(Path.TrimEndingDirectorySeparator(_plan.SourceFolder)) : _plan.SourceFolder;
-        var first = $"{Formats.Files(_plan.FileCount)} aus {source}" + (_plan.DuplicateCount > 0 ? $" · {Formats.Count(_plan.DuplicateCount)} schon vorhanden" : "");
-        var second = $"Zum Import: {Formats.Files(imports)}{size} in {Formats.Count(albums)} {(albums == 1 ? "Album" : "Alben")}"
-            + (rejected > 0 ? $" · {Formats.Count(rejected)} abgelehnt" : "")
-            + (discarded > 0 ? $" · {Formats.Count(discarded)} verworfen" : "")
-            + (skipped > 0 ? $" · {Formats.Count(skipped)} übersprungen" : "");
+        var first = F("{0} aus {1}", "{0} from {1}", Formats.Files(_plan.FileCount), source)
+            + (_plan.DuplicateCount > 0 ? F(" · {0} schon vorhanden", " · {0} already in the library", Formats.Count(_plan.DuplicateCount)) : "");
+        var second = F("Zum Import: {0}{1} in {2}", "To import: {0}{1} in {2}", Formats.Files(imports), size,
+                albums == 1 ? T("1 Album", "1 album") : F("{0} Alben", "{0} albums", Formats.Count(albums)))
+            + (rejected > 0 ? F(" · {0} abgelehnt", " · {0} rejected", Formats.Count(rejected)) : "")
+            + (discarded > 0 ? F(" · {0} verworfen", " · {0} discarded", Formats.Count(discarded)) : "")
+            + (skipped > 0 ? F(" · {0} übersprungen", " · {0} skipped", Formats.Count(skipped)) : "");
         _summary.Text = $"{first}\n{second}";
         var cleans = _plan.InPlace && _plan.Duplicates.Any(item => item.IsDuplicate);
         _import.IsEnabled = (imports > 0 || discarded > 0 || cleans) && LibraryService.CanWrite;
@@ -516,11 +520,14 @@ public sealed partial class ImportPage
 
     /// <summary>The name of an album of the review: its title, else its date, else "Neues Album".</summary>
     private static string HeadingOf(ImportGroup group) =>
-        group.Title.Length > 0 ? group.Title : group.Date is { } date ? date.ToString("d. MMMM yyyy", Formats.German) : NewAlbum;
+        group.Title.Length > 0 ? group.Title : group.Date is { } date ? date.ToString(LongDate, Formats.Culture) : NewAlbum;
 
     /// <summary>An album in a menu: its name with its date, so two of one town tell apart.</summary>
     private static string MenuLabelOf(ImportGroup group) =>
-        group.Title.Length > 0 && group.Date is { } date ? $"{group.Title} · {date.ToString("dd.MM.yyyy", Formats.German)}" : HeadingOf(group);
+        group.Title.Length > 0 && group.Date is { } date ? $"{group.Title} · {date.ToString("d", Formats.Culture)}" : HeadingOf(group);
+
+    /// <summary>"3. Mai 2025" ("May 3, 2025").</summary>
+    private static string LongDate => T("d. MMMM yyyy", "MMMM d, yyyy");
 
     private ImportGroup? GroupOf(string key) => _groups.FirstOrDefault(group => group.Key == key);
 
@@ -530,8 +537,8 @@ public sealed partial class ImportPage
         var tiles = new Dictionary<string, Action>(StringComparer.Ordinal);
         var name = HeadingOf(group);
         var heading = new TextBlock { FontWeight = FontWeight.SemiBold, FontSize = MatTokens.Type.FsMd, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-        var date = new CalendarDatePicker { Width = 160, SelectedDate = group.Date?.ToDateTime(TimeOnly.MinValue), Watermark = "Ohne Datum" };
-        var title = new TextBox { Text = group.Title, Watermark = "Titel", Width = 230 };
+        var date = new CalendarDatePicker { Width = 160, SelectedDate = group.Date?.ToDateTime(TimeOnly.MinValue), Watermark = T("Ohne Datum", "No date") };
+        var title = new TextBox { Text = group.Title, Watermark = T("Titel", "Title"), Width = 230 };
         var album = new ComboBox { Width = 260, MaxDropDownHeight = 360 };
         var action = new ComboBox { Width = 210, ItemsSource = _plan?.CanSkip == false ? ActionNamesWithoutSkip : ActionNames, SelectedIndex = (int)group.Fate };
         var menu = new Button { Content = new MatIcon { Icon = "more-horizontal", Size = 16 }, Padding = new Thickness(8, 6), VerticalAlignment = VerticalAlignment.Center };
@@ -545,16 +552,16 @@ public sealed partial class ImportPage
         };
         target.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
         place.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
-        AutomationProperties.SetName(date, $"Datum von {name}");
-        AutomationProperties.SetName(title, $"Titel von {name}");
-        AutomationProperties.SetName(album, $"Album von {name}");
-        AutomationProperties.SetName(action, $"Aktion für {name}");
-        AutomationProperties.SetName(menu, $"Weitere Aktionen für {name}");
-        ToolTip.SetTip(menu, "Weitere Aktionen");
-        ToolTip.SetTip(action, "Abgelehnte Fotos kommen ins Album, nicht in die Erinnerungen.");
+        AutomationProperties.SetName(date, F("Datum von {0}", "Date of {0}", name));
+        AutomationProperties.SetName(title, F("Titel von {0}", "Title of {0}", name));
+        AutomationProperties.SetName(album, F("Album von {0}", "Album of {0}", name));
+        AutomationProperties.SetName(action, F("Aktion für {0}", "Action for {0}", name));
+        AutomationProperties.SetName(menu, F("Weitere Aktionen für {0}", "More actions for {0}", name));
+        ToolTip.SetTip(menu, T("Weitere Aktionen", "More actions"));
+        ToolTip.SetTip(action, T("Abgelehnte Fotos kommen ins Album, nicht in die Erinnerungen.", "Rejected photos go into the album, not into the memories."));
 
         // "Album": a new album, or one of the library – the ones of the dates nearest first
-        var choices = new List<object> { NewAlbum };
+        var choices = new List<object> { NewAlbumChoice };
         var plan = _plan ?? new ImportPlan();
         choices.AddRange(ImportService.AlbumChoicePaths(plan, group.Date ?? (group.Items.Count > 0 && group.Items[0].TakenDate != default ? DateOnly.FromDateTime(group.Items[0].TakenDate) : null)));
         if (group.ExistingAlbumPath.Length > 0 && !choices.Contains(group.ExistingAlbumPath))
@@ -563,10 +570,10 @@ public sealed partial class ImportPage
         }
 
         album.ItemsSource = choices;
-        album.SelectedItem = group.ExistingAlbumPath.Length > 0 ? group.ExistingAlbumPath : NewAlbum;
+        album.SelectedItem = group.ExistingAlbumPath.Length > 0 ? group.ExistingAlbumPath : NewAlbumChoice;
         album.ItemTemplate = new FuncDataTemplate<object>((choice, _) => new TextBlock
         {
-            Text = choice is string path && path != NewAlbum ? LibraryLayout.NameOf(path) : NewAlbum,
+            Text = choice is string path ? LibraryLayout.NameOf(path) : NewAlbum,
             TextTrimming = TextTrimming.CharacterEllipsis,
             [ToolTip.TipProperty] = choice as string,
         }, supportsRecycling: false);
@@ -582,18 +589,18 @@ public sealed partial class ImportPage
 
             heading.Text = HeadingOf(current);
             var dated = current.Items.Where(item => item.TakenDate != default).Select(item => item.TakenDate).ToList();
-            var span = dated.Count == 0 ? "Ohne Datum"
-                : dated.Min().Date == dated.Max().Date ? dated.Min().ToString("d. MMMM yyyy", Formats.German)
-                : $"{dated.Min():dd.MM.yyyy} – {dated.Max():dd.MM.yyyy}";
+            var span = dated.Count == 0 ? T("Ohne Datum", "No date")
+                : dated.Min().Date == dated.Max().Date ? dated.Min().ToString(LongDate, Formats.Culture)
+                : $"{dated.Min().ToString("d", Formats.Culture)} – {dated.Max().ToString("d", Formats.Culture)}";
             var duplicates = current.Items.Count(item => item.IsDuplicate);
             string where;
             if (current.Fate == ImportFate.Skip)
             {
-                where = plan.CanSkip ? "wird übersprungen" : "wird nicht importiert";
+                where = plan.CanSkip ? T("wird übersprungen", "will be skipped") : T("wird nicht importiert", "won’t be imported");
             }
             else if (current.Fate == ImportFate.Discard)
             {
-                where = "wird verworfen";
+                where = T("wird verworfen", "will be discarded");
             }
             else if (current.ExistingAlbumPath.Length > 0)
             {
@@ -602,21 +609,21 @@ public sealed partial class ImportPage
             else if (LibraryService.Current is { } library && AlbumNames.Compose(current.Date, current.Title, library.AlbumDateFormat).Length > 0)
             {
                 var path = plan.Token is null ? AlbumService.PlannedPath(null, current.Date, current.Title, Into) : ImportService.ServerAlbumPath(current, Into);
-                where = AlbumService.Find(path) is null ? $"→ {path} (neu)" : $"→ {path} (vorhanden)";
+                where = AlbumService.Find(path) is null ? F("→ {0} (neu)", "→ {0} (new)", path) : F("→ {0} (vorhanden)", "→ {0} (exists)", path);
             }
             else
             {
-                where = "Name oder Datum fehlt";
+                where = T("Name oder Datum fehlt", "Name or date missing");
             }
 
-            target.Text = $"{Formats.Files(current.Items.Count)} · {span}{(duplicates > 0 ? $" · {Formats.Count(duplicates)} schon vorhanden" : "")} · {where}";
+            target.Text = $"{Formats.Files(current.Items.Count)} · {span}{(duplicates > 0 ? F(" · {0} schon vorhanden", " · {0} already in the library", Formats.Count(duplicates)) : "")} · {where}";
             var open = current.Fate is not (ImportFate.Skip or ImportFate.Discard);
             date.IsEnabled = title.IsEnabled = open && current.ExistingAlbumPath.Length == 0;
             album.IsEnabled = open;
             var places = current.Places;
-            placeText.Text = places.Count == 0 ? "Kein Ort"
-                : string.Join(", ", places.Take(3)) + (places.Count > 3 ? $" und {places.Count - 3} weitere" : "")
-                  + (current.LocatedCount < current.Items.Count ? $" · {current.LocatedCount} von {current.Items.Count} mit Ort" : "");
+            placeText.Text = places.Count == 0 ? T("Kein Ort", "No place")
+                : string.Join(", ", places.Take(3)) + (places.Count > 3 ? F(" und {0} weitere", " and {0} more", places.Count - 3) : "")
+                  + (current.LocatedCount < current.Items.Count ? F(" · {0} von {1} mit Ort", " · {0} of {1} with a place", current.LocatedCount, current.Items.Count) : "");
             foreach (var refresh in tiles.Values)
             {
                 refresh();
@@ -662,7 +669,7 @@ public sealed partial class ImportPage
         };
         album.SelectionChanged += (_, _) =>
         {
-            var chosen = album.SelectedItem as string is { } path && path != NewAlbum ? path : "";
+            var chosen = album.SelectedItem as string ?? "";
             if (GroupOf(key)?.ExistingAlbumPath == chosen)
             {
                 return;
@@ -682,11 +689,12 @@ public sealed partial class ImportPage
         // the head: the name, why these files are one album, the menu; the places; the thumbnails; the fields
         var (icon, reason) = group.Reason switch
         {
-            ImportReason.Folder => ("folder", group.Key.StartsWith("folder:", StringComparison.Ordinal) ? $"Ordner: {LibraryLayout.NameOf(group.Key["folder:".Length..])}" : "Ordner"),
-            ImportReason.Place => ("globe", "Zeit und Ort"),
+            ImportReason.Folder => ("folder", group.Key.StartsWith("folder:", StringComparison.Ordinal)
+                ? F("Ordner: {0}", "Folder: {0}", LibraryLayout.NameOf(group.Key["folder:".Length..])) : T("Ordner", "Folder")),
+            ImportReason.Place => ("globe", T("Zeit und Ort", "Time and place")),
             ImportReason.Screenshots => ("monitor", ""),
             ImportReason.NoDate => ("calendar", ""),
-            _ => ("clock", "Zeit"),
+            _ => ("clock", T("Zeit", "Time")),
         };
         var headline = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Children = { heading } };
         if (reason.Length > 0)
@@ -703,7 +711,7 @@ public sealed partial class ImportPage
                 head,
                 place,
                 strip,
-                new WrapPanel { Children = { Labeled("Datum", date), Labeled("Titel", title), Labeled("Album", album), Labeled("Aktion", action) } },
+                new WrapPanel { Children = { Labeled(T("Datum", "Date"), date), Labeled(T("Titel", "Title"), title), Labeled(T("Album", "Album"), album), Labeled(T("Aktion", "Action"), action) } },
                 target,
             },
         };
@@ -762,7 +770,7 @@ public sealed partial class ImportPage
         var flyout = new MenuFlyout();
         if (_plan?.MovesFiles != false)
         {
-            var merge = new MenuItem { Header = "Zusammenführen mit", Icon = new MatIcon { Icon = "merge-cells", Size = 16 } };
+            var merge = new MenuItem { Header = T("Zusammenführen mit", "Merge into"), Icon = new MatIcon { Icon = "merge-cells", Size = 16 } };
             foreach (var other in _groups.Where(other => other.Key != key))
             {
                 var into = other.Key;
@@ -774,8 +782,8 @@ public sealed partial class ImportPage
         }
 
         var skipped = group.Fate == ImportFate.Skip;
-        var skip = _plan?.CanSkip == false ? "Nicht importieren" : "Überspringen";
-        var toggle = Choice(skipped ? "Importieren" : skip, skipped ? "check" : "minus", () => SetGroupFate(key, skipped ? ImportFate.Import : ImportFate.Skip));
+        var skip = _plan?.CanSkip == false ? T("Nicht importieren", "Don’t import") : T("Überspringen", "Skip");
+        var toggle = Choice(skipped ? T("Importieren", "Import") : skip, skipped ? "check" : "minus", () => SetGroupFate(key, skipped ? ImportFate.Import : ImportFate.Skip));
         toggle.IsEnabled = LibraryService.CanWrite;
         flyout.Items.Add(toggle);
         flyout.ShowAt(anchor);
@@ -808,20 +816,20 @@ public sealed partial class ImportPage
         IReadOnlyList<string> keys = _selected.Contains(key) && _selected.Count > 1 ? OrderedSelection() : [key];
         List<Control> entries =
         [
-            Choice("Groß ansehen", "eye", () => OpenViewer(key)),
+            Choice(ViewLarge, "eye", () => OpenViewer(key)),
             new Separator(),
-            Choice("Importieren", "check", () => SetFates(keys, ImportFate.Import, dismissed: true)),
-            Choice("Ablehnen", "x-circle", () => SetFates(keys, ImportFate.Reject)),
-            Choice("Verwerfen", "trash", () => SetFates(keys, ImportFate.Discard)),
+            Choice(T("Importieren", "Import"), "check", () => SetFates(keys, ImportFate.Import, dismissed: true)),
+            Choice(T("Ablehnen", "Reject"), "x-circle", () => SetFates(keys, ImportFate.Reject)),
+            Choice(T("Verwerfen", "Discard"), "trash", () => SetFates(keys, ImportFate.Discard)),
         ];
         if (_plan?.SkipsFiles != false)
         {
-            entries.Add(Choice("Überspringen", "minus", () => SetFates(keys, ImportFate.Skip)));
+            entries.Add(Choice(T("Überspringen", "Skip"), "minus", () => SetFates(keys, ImportFate.Skip)));
         }
 
         if (_plan?.MovesFiles != false)
         {
-            var move = new MenuItem { Header = "Verschieben nach", Icon = new MatIcon { Icon = "arrow-right", Size = 16 } };
+            var move = new MenuItem { Header = T("Verschieben nach", "Move to"), Icon = new MatIcon { Icon = "arrow-right", Size = 16 } };
             foreach (var entry in MoveEntries(keys))
             {
                 move.Items.Add(entry);
@@ -832,9 +840,12 @@ public sealed partial class ImportPage
         }
 
         entries.Add(new Separator());
-        entries.Add(Choice("Wie das Album", "undo", () => AsTheAlbum(keys)));
+        entries.Add(Choice(T("Wie das Album", "As the album"), "undo", () => AsTheAlbum(keys)));
         return entries;
     }
+
+    /// <summary>"Groß ansehen" of a photo's menu (it stays on in a library only read).</summary>
+    private static string ViewLarge => T("Groß ansehen", "View large");
 
     private static MenuItem Choice(string header, string icon, Action act)
     {
@@ -857,8 +868,8 @@ public sealed partial class ImportPage
         if (items.Count > StripShown)
         {
             var more = new Button { Content = $"+{items.Count - StripShown}", Width = 72, Height = 72, Margin = new Thickness(0, 0, 6, 6), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(more, $"Alle {items.Count} Dateien zeigen");
-            ToolTip.SetTip(more, $"Alle {items.Count} Dateien zeigen");
+            AutomationProperties.SetName(more, F("Alle {0} Dateien zeigen", "Show all {0} files", items.Count));
+            ToolTip.SetTip(more, F("Alle {0} Dateien zeigen", "Show all {0} files", items.Count));
             more.Click += (_, _) =>
             {
                 strip.Children.Remove(more);
@@ -915,7 +926,7 @@ public sealed partial class ImportPage
             },
         };
         holder.Use(Border.BackgroundProperty, "Mat.Surface2");
-        var tip = string.Join(" · ", new[] { item.FileName, item.TakenDate.ToString("g", Formats.German), item.SourceFolder, item.CameraModel, item.Place ?? item.Country, item.RuleReason }
+        var tip = string.Join(" · ", new[] { item.FileName, item.TakenDate.ToString("g", Formats.Culture), item.SourceFolder, item.CameraModel, item.Place ?? item.Country, item.RuleReason }
             .Where(part => !string.IsNullOrEmpty(part)));
         ToolTip.SetTip(holder, tip);
         AutomationProperties.SetName(holder, item.FileName);
@@ -936,9 +947,9 @@ public sealed partial class ImportPage
                 ring.IsVisible = selectable && _selected.Contains(key);
                 AutomationProperties.SetHelpText(holder, shown switch
                 {
-                    ImportFate.Reject => "wird abgelehnt",
-                    ImportFate.Discard => "wird verworfen",
-                    ImportFate.Skip => "wird übersprungen",
+                    ImportFate.Reject => T("wird abgelehnt", "will be rejected"),
+                    ImportFate.Discard => T("wird verworfen", "will be discarded"),
+                    ImportFate.Skip => T("wird übersprungen", "will be skipped"),
                     _ => "",
                 });
             }
@@ -949,7 +960,7 @@ public sealed partial class ImportPage
                 menu.Items.Clear();
                 foreach (var entry in TileMenu(key))
                 {
-                    entry.IsEnabled = entry.IsEnabled && (LibraryService.CanWrite || entry is MenuItem { Header: "Groß ansehen" });
+                    entry.IsEnabled = entry.IsEnabled && (LibraryService.CanWrite || entry is MenuItem { Header: string header } && header == ViewLarge);
                     menu.Items.Add(entry);
                 }
             };
@@ -1061,9 +1072,9 @@ public sealed partial class ImportPage
         {
             var (then, icon) = reason.Key.RuleAction switch
             {
-                InboxRuleAction.Reject => ("Ablehnen", "x-circle"),
-                InboxRuleAction.Discard => ("Verwerfen", "trash"),
-                _ => ("Vorschlag", "filter"),
+                InboxRuleAction.Reject => (T("Ablehnen", "Reject"), "x-circle"),
+                InboxRuleAction.Discard => (T("Verwerfen", "Discard"), "trash"),
+                _ => (T("Vorschlag", "Suggestion"), "filter"),
             };
             body.Children.Add(new StackPanel
             {
@@ -1079,9 +1090,9 @@ public sealed partial class ImportPage
             body.Children.Add(Strip([.. reason], _loads, _cleanupTiles));
         }
 
-        var discardAll = Ui.Button("trash", "Alle verwerfen", "MatButton.Danger");
-        var rejectAll = Ui.Button("x-circle", "Alle ablehnen");
-        var keepAll = Ui.Button("check", "Alle behalten");
+        var discardAll = Ui.Button("trash", T("Alle verwerfen", "Discard all"), "MatButton.Danger");
+        var rejectAll = Ui.Button("x-circle", T("Alle ablehnen", "Reject all"));
+        var keepAll = Ui.Button("check", T("Alle behalten", "Keep all"));
         discardAll.Click += (_, _) => SetCleanupFates(ImportFate.Discard, keep: false);
         rejectAll.Click += (_, _) => SetCleanupFates(ImportFate.Reject, keep: false);
         keepAll.Click += (_, _) => SetCleanupFates(null, keep: true);
@@ -1093,7 +1104,7 @@ public sealed partial class ImportPage
 
         if (Ui.MainOf(this) is not null && LibraryService.Current is { } library)
         {
-            var rules = Ui.Button("sliders", "Importregeln …", "MatButton.Link");
+            var rules = Ui.Button("sliders", T("Importregeln …", "Import rules …"), "MatButton.Link");
             rules.Click += (_, _) => Ui.MainOf(this)?.ShowLibraryForm(library.Id);
             actions.Children.Add(rules);
         }
@@ -1103,10 +1114,10 @@ public sealed partial class ImportPage
         {
             HorizontalAlignment = HorizontalAlignment.Stretch,
             IsExpanded = wasOpen,
-            Header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "filter", Size = 16 }, new TextBlock { Text = $"Aussortieren · {Formats.Files(files.Count)}", FontWeight = FontWeight.SemiBold } } },
+            Header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "filter", Size = 16 }, new TextBlock { Text = F("Aussortieren · {0}", "Clean up · {0}", Formats.Files(files.Count)), FontWeight = FontWeight.SemiBold } } },
             Content = body,
         };
-        AutomationProperties.SetName(expander, "Aussortieren");
+        AutomationProperties.SetName(expander, T("Aussortieren", "Clean up"));
         _cleanupHost.Content = expander;
         _cleanupHost.IsVisible = true;
     }
@@ -1122,7 +1133,7 @@ public sealed partial class ImportPage
 
         if (items.Count > 200)
         {
-            rows.Children.Add(new TextBlock { Text = $"… und {items.Count - 200} weitere", FontSize = MatTokens.Type.FsSm }.Themed("MatText.Faint"));
+            rows.Children.Add(new TextBlock { Text = F("… und {0} weitere", "… and {0} more", items.Count - 200), FontSize = MatTokens.Type.FsSm }.Themed("MatText.Faint"));
         }
 
         var body = new StackPanel { Spacing = 10 };

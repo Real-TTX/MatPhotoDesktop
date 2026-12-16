@@ -316,7 +316,7 @@ public static partial class ImportService
         session.EnsureWritable();
         if (plan.LibraryId != Guid.Empty && plan.LibraryId != session.Library.Id)
         {
-            throw new BusinessException("Diese Prüfung gehört zu einer anderen Bibliothek. Lies die Quelle noch einmal ein.");
+            throw new BusinessException(T("Diese Prüfung gehört zu einer anderen Bibliothek. Lies die Quelle noch einmal ein.", "This review belongs to another library. Read the source again."));
         }
 
         move |= plan.InPlace;
@@ -666,7 +666,7 @@ public static partial class ImportService
     /// </summary>
     public static IReadOnlyList<ImportGroup> MoveItems(IReadOnlyList<ImportGroup> groups, IReadOnlyCollection<string> keys, string targetKey)
     {
-        var target = groups.FirstOrDefault(group => group.Key == targetKey) ?? throw new BusinessException("Dieses Album gibt es in der Prüfung nicht mehr.", "Group");
+        var target = groups.FirstOrDefault(group => group.Key == targetKey) ?? throw new BusinessException(AlbumGone, "Group");
         var there = target.Items.Select(item => item.SourcePath).ToHashSet(StringComparer.Ordinal);
         var moving = Pick(groups, keys).Where(item => !there.Contains(item.SourcePath)).ToList();
         if (moving.Count == 0)
@@ -691,7 +691,7 @@ public static partial class ImportService
         var moving = Pick(groups, keys);
         if (moving.Count == 0)
         {
-            throw new BusinessException("Wähle mindestens eine Datei.", "Items");
+            throw new BusinessException(NoFileChosen, "Items");
         }
 
         var number = groups.Select(group => group.Key.StartsWith(ManualKey, StringComparison.Ordinal) && int.TryParse(group.Key[ManualKey.Length..], out var n) ? n : 0)
@@ -727,12 +727,18 @@ public static partial class ImportService
     {
         if (fromKey == intoKey)
         {
-            throw new BusinessException("Ein Album kann nicht mit sich selbst zusammengeführt werden.", "Group");
+            throw new BusinessException(MergedIntoItself, "Group");
         }
 
-        var from = groups.FirstOrDefault(group => group.Key == fromKey) ?? throw new BusinessException("Dieses Album gibt es in der Prüfung nicht mehr.", "Group");
+        var from = groups.FirstOrDefault(group => group.Key == fromKey) ?? throw new BusinessException(AlbumGone, "Group");
         return MoveItems(groups, [.. from.Items.Select(item => item.SourcePath)], intoKey);
     }
+
+    private static string AlbumGone => T("Dieses Album gibt es in der Prüfung nicht mehr.", "This album is no longer in the review.");
+
+    private static string NoFileChosen => T("Wähle mindestens eine Datei.", "Choose at least one file.");
+
+    private static string MergedIntoItself => T("Ein Album kann nicht mit sich selbst zusammengeführt werden.", "An album can’t be merged into itself.");
 
     /// <summary>The key of a group the person made (<see cref="NewGroup"/>): <c>manual:1</c>, <c>manual:2</c> …</summary>
     private const string ManualKey = "manual:";

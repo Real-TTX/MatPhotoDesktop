@@ -532,7 +532,8 @@ public static class AlbumService
         // the import folder is no album and holds none (LibraryLayout.ImportsFolder)
         if (LibraryLayout.IsImportsPath(path))
         {
-            throw new BusinessException($"„{LibraryLayout.ImportsFolder}“ ist der Importordner der Bibliothek – gib dem Album einen anderen Namen.", field);
+            throw new BusinessException(F("„{0}“ ist der Importordner der Bibliothek – gib dem Album einen anderen Namen.", "“{0}” is the library’s import folder – give the album another name.",
+                LibraryLayout.ImportsFolder), field);
         }
     }
 }

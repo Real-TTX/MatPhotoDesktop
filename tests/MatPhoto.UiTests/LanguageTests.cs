@@ -51,7 +51,10 @@ public sealed partial class LanguageTests : IDisposable
     public async Task Every_page_and_the_photo_view_speak_english()
     {
         Assert.False(MatLanguage.IsGerman);
-        await _data.OpenSamplesAsync();
+        var library = await _data.OpenSamplesAsync();
+        var waiting = Path.Combine(library, "Imports", "Backup Anna iPhone", "2026", "2026.11");
+        Directory.CreateDirectory(waiting);
+        MatPhoto.Tests.InboxCard.Write(waiting);
         var data = DataTexts();
         var found = new SortedSet<string>(StringComparer.Ordinal);
         var window = await TestData.WindowAsync();
@@ -89,7 +92,25 @@ public sealed partial class LanguageTests : IDisposable
         window.ShowCollectionForm(null);
         await Look("Collection form");
         window.ShowImport();
+        await window.ImportPage.WaitingLoaded;
+        Assert.Single(window.ImportPage.Waiting);
         await Look("Import");
+
+        // the review of a phone's folder: its albums, "Aussortieren" open, two photos chosen (the bar), one skipped; then a photo large
+        var import = window.ImportPage;
+        await import.AnalyzeAsync(MatPhoto.Tests.InboxCard.Write(Path.Combine(_data.Folder, "Phone")));
+        await import.PicturesLoaded;
+        import.Cleanup!.IsExpanded = true;
+        var files = import.Groups.SelectMany(group => group.Items).Select(item => item.SourcePath).ToList();
+        import.SetFates([files[0]], ImportFate.Skip);
+        import.Select(files[0], Avalonia.Input.KeyModifiers.None);
+        import.Select(files[1], Avalonia.Input.KeyModifiers.Control);
+        await Look("Import review");
+        import.OpenViewer(files[0]);
+        await import.ViewerLoaded;
+        await Look("Import viewer");
+        import.CloseViewer();
+        import.ShowSources();
         window.ShowLibraries();
         await Look("Libraries");
         window.ShowLibraryForm(null);

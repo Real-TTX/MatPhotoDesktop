@@ -30,19 +30,22 @@ public sealed partial class ImportPage : UserControl
     /// <summary>How many thumbnails of an album the review shows before "+n".</summary>
     internal const int StripShown = 14;
 
-    private const string NewAlbum = "Neues Album";
+    /// <summary>The choice "Neues Album" of a card's field Album (its label: <see cref="NewAlbum"/>).</summary>
+    private static readonly object NewAlbumChoice = new();
 
-    private readonly PageFrame _frame = new("Importieren", "Von Speicherkarte oder Ordner importieren.");
+    private static string NewAlbum => T("Neues Album", "New album");
+
+    private readonly PageFrame _frame = new(T("Importieren", "Import"), T("Von Speicherkarte oder Ordner importieren.", "Import from a memory card or a folder."));
     private readonly ContentControl _step = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Stretch };
     private readonly ProgressBar _progress = new() { Maximum = 1, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _progressText = new();
     private readonly ComboBox _mode = new() { MinWidth = 160, ItemsSource = new[] { T("Kopieren", "Copy"), T("Verschieben", "Move") } };
     private readonly ComboBox _into = new() { MinWidth = 300, MaxDropDownHeight = 360 };
-    private readonly Button _import = Ui.Button("download", "Importieren", "MatButton.Primary");
-    private readonly Button _other = Ui.Button("back", "Andere Quelle");
-    private readonly Button _cancel = Ui.Button("x", "Abbrechen");
-    private readonly Button _later = Ui.Button("clock", "Für später speichern");
-    private readonly Button _abort = Ui.Button("x", "Import abbrechen");
+    private readonly Button _import = Ui.Button("download", T("Importieren", "Import"), "MatButton.Primary");
+    private readonly Button _other = Ui.Button("back", T("Andere Quelle", "Other source"));
+    private readonly Button _cancel = Ui.Button("x", T("Abbrechen", "Cancel"));
+    private readonly Button _later = Ui.Button("clock", T("Für später speichern", "Save for later"));
+    private readonly Button _abort = Ui.Button("x", T("Import abbrechen", "Cancel import"));
     private readonly ContentControl _waitingHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch, IsVisible = false };
     private readonly ContentControl _historyHost = new() { HorizontalContentAlignment = HorizontalAlignment.Stretch };
     private readonly HashSet<string> _updateSaid = new(StringComparer.Ordinal);
@@ -68,8 +71,8 @@ public sealed partial class ImportPage : UserControl
     {
         _progress.Themed("MatProgress");
         _progressText.Themed("MatText.Muted");
-        AutomationProperties.SetName(_mode, "Dateien");
-        AutomationProperties.SetName(_into, "Neue Alben in");
+        AutomationProperties.SetName(_mode, T("Dateien", "Files"));
+        AutomationProperties.SetName(_into, T("Neue Alben in", "New albums in"));
         _into.ItemTemplate = new FuncDataTemplate<AlbumPlace>((place, _) => place is null ? new Panel() : PlaceRow(place, indent: true), supportsRecycling: false);
         _into.SelectionBoxItemTemplate = new FuncDataTemplate<AlbumPlace>((place, _) => place is null ? new Panel() : PlaceRow(place, indent: false), supportsRecycling: false);
         _into.SelectionChanged += (_, _) =>
@@ -203,16 +206,17 @@ public sealed partial class ImportPage : UserControl
             cards.Children.Add(SourceCard("hard-drive", drive.Label, drive.Path, () => _ = AnalyzeFolderAsync(drive.Path)));
         }
 
-        cards.Children.Add(SourceCard("folder-open", "Ordner wählen …", "Auf diesem Computer oder im Netzwerk", async () =>
+        cards.Children.Add(SourceCard("folder-open", T("Ordner wählen …", "Choose a folder …"), T("Auf diesem Computer oder im Netzwerk", "On this computer or in the network"), async () =>
         {
-            if (await FolderPicker.PickAsync(this, "Ordner zum Importieren wählen") is { } folder)
+            if (await FolderPicker.PickAsync(this, T("Ordner zum Importieren wählen", "Choose a folder to import")) is { } folder)
             {
                 await AnalyzeFolderAsync(folder);
             }
         }));
         var note = LibraryService.Current is null
-            ? "Lege zuerst eine Bibliothek an."
-            : LibraryService.CanWrite ? $"Ziel: {LibraryService.Current.Name}" : $"In „{LibraryService.Current.Name}“ darfst du nichts hinzufügen.";
+            ? T("Lege zuerst eine Bibliothek an.", "Create a library first.")
+            : LibraryService.CanWrite ? F("Ziel: {0}", "Destination: {0}", LibraryService.Current.Name)
+            : F("In „{0}“ darfst du nichts hinzufügen.", "You can’t add anything to “{0}”.", LibraryService.Current.Name);
         _historyHost.Content = HistoryCard(ImportService.History(8));
         var content = new StackPanel { Spacing = 14, Children = { Ui.Text(note, "MatText.Muted"), Loose(_waitingHost), cards, Loose(_historyHost) } };
 
@@ -262,18 +266,18 @@ public sealed partial class ImportPage : UserControl
         var list = new StackPanel { Spacing = 10 };
         foreach (var row in rows)
         {
-            var sort = Ui.Button(row.Review is null ? "download" : "eye", row.Review is null ? "Einsortieren" : "Weiter prüfen");
+            var sort = Ui.Button(row.Review is null ? "download" : "eye", row.Review is null ? T("Einsortieren", "Sort into albums") : T("Weiter prüfen", "Continue review"));
             sort.IsEnabled = LibraryService.CanWrite;
             sort.VerticalAlignment = VerticalAlignment.Center;
             sort.Margin = new Thickness(12, 0, 0, 0);
-            AutomationProperties.SetName(sort, $"{row.Name} {(row.Review is null ? "einsortieren" : "weiter prüfen")}");
+            AutomationProperties.SetName(sort, row.Review is null ? F("{0} einsortieren", "Sort {0} into albums", row.Name) : F("{0} weiter prüfen", "Continue the review of {0}", row.Name));
             sort.Click += async (_, _) => await SortAsync(row);
             var tile = Ui.IconTile(row.Name.StartsWith("Backup", StringComparison.OrdinalIgnoreCase) ? "smartphone" : "folder", 36, 18);
             tile.Margin = new Thickness(0, 0, 12, 0);
             var counts = row.Count > 0 ? $"{Formats.Files(row.Count)} · {Formats.Bytes(row.Bytes)}" : "";
             if (row.Held > 0)
             {
-                counts += (counts.Length > 0 ? " · " : "") + $"{Formats.Count(row.Held)} in Prüfung";
+                counts += (counts.Length > 0 ? " · " : "") + F("{0} in Prüfung", "{0} in review", Formats.Count(row.Held));
             }
 
             list.Children.Add(new DockPanel
@@ -298,9 +302,9 @@ public sealed partial class ImportPage : UserControl
         var card = Ui.Card(new StackPanel
         {
             Spacing = 12,
-            Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "download", Size = 16 }, Ui.Text("Wartet auf dich", weight: FontWeight.SemiBold) } }, list },
+            Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "download", Size = 16 }, Ui.Text(T("Wartet auf dich", "Waiting for you"), weight: FontWeight.SemiBold) } }, list },
         }, new Thickness(18, 14));
-        AutomationProperties.SetName(card, "Wartet auf dich");
+        AutomationProperties.SetName(card, T("Wartet auf dich", "Waiting for you"));
         return card;
     }
 
@@ -315,10 +319,11 @@ public sealed partial class ImportPage : UserControl
         var list = new StackPanel { Spacing = 10 };
         foreach (var run in runs)
         {
-            var counts = (run.Token is null ? $"{Formats.Files(run.Imported)} {(run.Moved ? "verschoben" : "kopiert")}" : $"{Formats.Count(run.Imported)} importiert")
-                + (run.Skipped > 0 ? $" · {Formats.Count(run.Skipped)} nicht importiert" : "")
-                + (run.Failed > 0 ? $" · {Formats.Count(run.Failed)} fehlgeschlagen" : "")
-                + (run.Cancelled ? " · abgebrochen" : "");
+            var counts = (run.Token is not null ? F("{0} importiert", "{0} imported", Formats.Count(run.Imported))
+                    : run.Moved ? F("{0} verschoben", "{0} moved", Formats.Files(run.Imported)) : F("{0} kopiert", "{0} copied", Formats.Files(run.Imported)))
+                + (run.Skipped > 0 ? F(" · {0} nicht importiert", " · {0} not imported", Formats.Count(run.Skipped)) : "")
+                + (run.Failed > 0 ? F(" · {0} fehlgeschlagen", " · {0} failed", Formats.Count(run.Failed)) : "")
+                + (run.Cancelled ? T(" · abgebrochen", " · canceled") : "");
             var albums = new WrapPanel();
             foreach (var album in run.Albums.Take(6))
             {
@@ -363,7 +368,7 @@ public sealed partial class ImportPage : UserControl
         _frame.Message.Hide();
         _waiting?.Cancel();
         _running = new CancellationTokenSource();
-        ShowProgress("Wird analysiert …");
+        ShowProgress(T("Wird analysiert …", "Analysing …"));
         try
         {
             var progress = new Progress<WorkProgress>(work => ShowWork(work, null));
@@ -410,25 +415,29 @@ public sealed partial class ImportPage : UserControl
         _frame.SetFooter(cancellable ? new ActionBar { Children = { Loose(_cancel) } } : new Panel());
     }
 
-    /// <summary>The progress line of MatPhoto's work: "Wird analysiert: 12 von 30 Dateien".</summary>
+    /// <summary>The progress line of MatPhoto's work: "Wird analysiert: 12 von 30 Dateien" ("Analysing: 12 of 30 files").</summary>
     private void ShowServerWork(WorkProgress work, string verb)
     {
         _progress.Value = work.Fraction;
-        _progressText.Text = work.Total > 0 ? $"{verb}: {Formats.Count(work.Done)} von {Formats.Files(work.Total)}" : $"{verb} …";
+        _progressText.Text = work.Total > 0 ? F("{0}: {1} von {2}", "{0}: {1} of {2}", verb, Formats.Count(work.Done), Formats.Files(work.Total)) : $"{verb} …";
     }
 
-    /// <summary>The progress line: the reading ("12 von 30 Dateien gelesen: IMG.jpg"), the search for duplicates, the image model, the run (<paramref name="verb"/>).</summary>
+    /// <summary>
+    /// The progress line: the reading ("12 von 30 Dateien gelesen: IMG.jpg", "1 von 1 Datei gelesen: …"), the search for duplicates, the image model, the run
+    /// (<paramref name="verb"/>).
+    /// </summary>
     private void ShowWork(WorkProgress work, string? verb)
     {
         _progress.Value = work.Fraction;
-        var step = $"{Formats.Count(Math.Min(work.Done + 1, work.Total))} von {Formats.Count(work.Total)}";
+        var step = F("{0} von {1}", "{0} of {1}", Formats.Count(Math.Min(work.Done + 1, work.Total)), Formats.Count(work.Total));
         var model = ImportService.ImageModelProgress + ": ";
         _progressText.Text = work.Current switch
         {
             "" => Formats.Files(work.Total),
             var current when current.StartsWith(ImportService.DuplicatesProgress + ": ", StringComparison.Ordinal) => current,
             var current when current.StartsWith(model, StringComparison.Ordinal) => $"{ImportService.ImageModelProgress} · {step}: {current[model.Length..]}",
-            var current => verb is null ? $"{step} Dateien gelesen: {current}" : $"{verb}: {step} · {current}",
+            var current when verb is not null => $"{verb}: {step} · {current}",
+            var current => work.Total == 1 ? F("{0} Datei gelesen: {1}", "{0} file read: {1}", step, current) : F("{0} Dateien gelesen: {1}", "{0} files read: {1}", step, current),
         };
     }
 
@@ -449,7 +458,7 @@ public sealed partial class ImportPage : UserControl
         var plan = _plan with { Groups = [.. _groups], Into = Into };
         var move = plan.InPlace || _mode.SelectedIndex == (int)ImportMode.Move;
         var handled = new HashSet<string>(StringComparer.Ordinal);
-        var verb = move ? "Wird verschoben" : "Wird kopiert";
+        var verb = move ? T("Wird verschoben", "Moving") : T("Wird kopiert", "Copying");
         _running = new CancellationTokenSource();
         ShowProgress($"{verb} …");
         try
@@ -460,7 +469,7 @@ public sealed partial class ImportPage : UserControl
         }
         catch (OperationCanceledException)
         {
-            BackToReview(plan, handled, "Import abgebrochen. Bereits importierte Dateien bleiben in der Bibliothek.", InfoSeverity.Info);
+            BackToReview(plan, handled, T("Import abgebrochen. Bereits importierte Dateien bleiben in der Bibliothek.", "Import canceled. Files already imported stay in the library."), InfoSeverity.Info);
         }
         catch (LibraryClosedException)
         {
@@ -505,31 +514,31 @@ public sealed partial class ImportPage : UserControl
         _groups = [];
         _pictures?.Cancel();
         ClearReview();
-        var parts = new List<string> { $"{Formats.Count(result.Imported)} importiert" };
+        var parts = new List<string> { F("{0} importiert", "{0} imported", Formats.Count(result.Imported)) };
         if (result.Rejected > 0)
         {
-            parts.Add($"{Formats.Count(result.Rejected)} abgelehnt");
+            parts.Add(F("{0} abgelehnt", "{0} rejected", Formats.Count(result.Rejected)));
         }
 
         if (result.Discarded > 0)
         {
-            parts.Add($"{Formats.Count(result.Discarded)} verworfen");
+            parts.Add(F("{0} verworfen", "{0} discarded", Formats.Count(result.Discarded)));
         }
 
         if (result.Waiting > 0)
         {
-            parts.Add(plan.InPlace || plan.Token is not null ? $"{Formats.Count(result.Waiting)} {(result.Waiting == 1 ? "wartet" : "warten")} weiter" : $"{Formats.Count(result.Waiting)} übersprungen");
+            parts.Add(plan.InPlace || plan.Token is not null ? StillWaiting(result.Waiting) : F("{0} übersprungen", "{0} skipped", Formats.Count(result.Waiting)));
         }
 
         if (result.AlreadyThere + result.Cleaned > 0)
         {
-            parts.Add($"{Formats.Count(result.AlreadyThere + result.Cleaned)} schon vorhanden");
+            parts.Add(F("{0} schon vorhanden", "{0} already in the library", Formats.Count(result.AlreadyThere + result.Cleaned)));
         }
 
         var text = string.Join(" · ", parts);
         if (result.Failed > 0)
         {
-            _frame.Message.Show($"{text} · {Formats.Count(result.Failed)} fehlgeschlagen: {string.Join(" · ", result.Errors.Take(3))}", InfoSeverity.Warning);
+            _frame.Message.Show(F("{0} · {1} fehlgeschlagen: {2}", "{0} · {1} failed: {2}", text, Formats.Count(result.Failed), string.Join(" · ", result.Errors.Take(3))), InfoSeverity.Warning);
         }
         else
         {
@@ -544,13 +553,17 @@ public sealed partial class ImportPage : UserControl
             list.Children.Add(open);
         }
 
-        _step.Content = result.Albums.Count == 0 ? new Panel() : new StackPanel { Spacing = 10, Children = { Ui.Text("Alben", "MatText.Muted"), list } };
-        var all = Ui.Button("image", "Alle Fotos", "MatButton.Primary");
+        _step.Content = result.Albums.Count == 0 ? new Panel() : new StackPanel { Spacing = 10, Children = { Ui.Text(T("Alben", "Albums"), "MatText.Muted"), list } };
+        var all = Ui.Button("image", T("Alle Fotos", "All photos"), "MatButton.Primary");
         all.Click += (_, _) => Ui.MainOf(this)?.ShowPhotos(PhotoScope.All);
-        var again = Ui.Button("download", "Weitere importieren");
+        var again = Ui.Button("download", T("Weitere importieren", "Import more"));
         again.Click += (_, _) => ShowSources();
         _frame.SetFooter(new ActionBar { Children = { all, again } });
     }
+
+    /// <summary>"3 warten weiter", "1 wartet weiter" ("3 still waiting"): the files a run left in the import folder.</summary>
+    private static string StillWaiting(int count) =>
+        count == 1 ? F("{0} wartet weiter", "{0} still waiting", Formats.Count(count)) : F("{0} warten weiter", "{0} still waiting", Formats.Count(count));
 
     /// <summary>Another library was opened: a review of the one before is dropped (a run of it stops), never imported into this one.</summary>
     private void OnLibraryChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
