@@ -70,6 +70,9 @@ public sealed partial class ImportPage : UserControl
     /// <summary>MatPhoto answers a move, a new album or a merge (<see cref="SetServerBusy"/>).</summary>
     private bool _serverBusy;
 
+    /// <summary>Why the save when the page went failed (its edits are kept, <see cref="_serverChanged"/>), or null.</summary>
+    private string? _serverSaveError;
+
     public ImportPage()
     {
         _progress.Themed("MatProgress");
@@ -111,7 +114,7 @@ public sealed partial class ImportPage : UserControl
             }
             else if (_plan.Token is { } token)
             {
-                _ = ReopenServerAsync(token);
+                _ = ReturnToServerReviewAsync(token);
             }
             else if (_pictures?.IsCancellationRequested != false)
             {
@@ -128,10 +131,9 @@ public sealed partial class ImportPage : UserControl
                 // MatPhoto goes on without this page asking
                 _running?.Cancel();
             }
-            else if (_plan is { Token: not null } plan && _serverChanged && _running is null)
+            else if (_plan is { Token: not null } plan && _serverChanged && _running is null && !_serverBusy)
             {
-                _serverChanged = false;
-                _serverSave = SaveQuietlyAsync(plan with { Groups = [.. _groups], Into = Into });
+                _serverSave = SaveWhenLeftAsync(plan with { Groups = [.. _groups], Into = Into });
             }
         };
         KeyDown += (_, e) =>
@@ -199,6 +201,7 @@ public sealed partial class ImportPage : UserControl
         _plan = null;
         _groups = [];
         _serverChanged = false;
+        _serverSaveError = null;
         _pictures?.Cancel();
         ClearReview();
         _frame.Message.Hide();
@@ -579,12 +582,15 @@ public sealed partial class ImportPage : UserControl
     private static string StillWaiting(int count) =>
         count == 1 ? F("{0} wartet weiter", "{0} still waiting", Formats.Count(count)) : F("{0} warten weiter", "{0} still waiting", Formats.Count(count));
 
-    /// <summary>Another library was opened: a review of the one before is dropped (a run of it stops), never imported into this one.</summary>
+    /// <summary>
+    /// Another library was opened: a review of the one before is dropped (a run of it stops), never imported into this one; MatPhoto is no longer asked about
+    /// an import of the library closed (its connection went with it).
+    /// </summary>
     private void OnLibraryChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
     {
         if (_running is not null)
         {
-            if (_plan is { } plan && plan.LibraryId != LibraryService.Current?.Id)
+            if (_serverWork || (_plan is { } plan && plan.LibraryId != LibraryService.Current?.Id))
             {
                 _running.Cancel();
             }

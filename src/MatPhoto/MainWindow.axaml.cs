@@ -252,6 +252,12 @@ public partial class MainWindow : MatWindow
             await _video.Value.LeaveAsync();
         }
 
+        // MatPhoto's review with edits it was not sent yet: saved while its library is still open
+        if (changes && _import.IsValueCreated)
+        {
+            await _import.Value.LeaveAsync();
+        }
+
         await LibraryService.OpenAsync(id);
         if (changes && _develop.IsValueCreated)
         {

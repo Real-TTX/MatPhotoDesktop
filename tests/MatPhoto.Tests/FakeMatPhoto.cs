@@ -77,6 +77,18 @@ internal sealed partial class FakeMatPhoto : HttpMessageHandler
     /// <summary>The requests MatPhoto made ("PUT .../media/1/marks").</summary>
     public List<string> Requests { get; } = [];
 
+    /// <summary>The requests so far, read while others may still come in (a copy).</summary>
+    public IReadOnlyList<string> RequestsNow
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return [.. Requests];
+            }
+        }
+    }
+
     /// <summary>The albums renamed or moved with <c>albums/rename</c> (path, new path), as asked.</summary>
     public List<(string Path, string NewPath)> Renames { get; } = [];
 

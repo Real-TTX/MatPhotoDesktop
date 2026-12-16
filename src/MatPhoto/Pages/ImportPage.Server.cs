@@ -21,6 +21,68 @@ public sealed partial class ImportPage
     /// </summary>
     private Task OpenServerAsync(Func<CancellationToken, Task<ServerImport>> open, string? message = null, bool quiet = false) => Track(OpenAsync(open, message, quiet));
 
+    /// <summary>
+    /// Another library is about to open (<c>MainWindow.OpenLibraryAsync</c>, while this one is still open): MatPhoto is no longer asked about its import, and
+    /// edits of its review MatPhoto was not sent are saved first – on the connection of the library they belong to (what fails is logged: the review is of the
+    /// library that closes).
+    /// </summary>
+    public async Task LeaveAsync()
+    {
+        if (_serverWork)
+        {
+            _running?.Cancel();
+        }
+
+        if (_serverBusy)
+        {
+            await ServerDone; // a move or a merge MatPhoto answers now ends on the connection it started on (its errors end there too)
+        }
+
+        if (_plan is { Token: not null } plan && _serverChanged && _running is null && !_serverBusy)
+        {
+            _serverSave = SaveWhenLeftAsync(plan with { Groups = [.. _groups], Into = Into });
+        }
+
+        await _serverSave;
+    }
+
+    /// <summary>Back on the page with MatPhoto's review: as MatPhoto has it now – or, when the save as the page went failed, the edits still here with why.</summary>
+    private Task ReturnToServerReviewAsync(string token) => Track(ReturnAsync(token));
+
+    private async Task ReturnAsync(string token)
+    {
+        await _serverSave;
+        if (_serverSaveError is not { } error || _plan is not { } plan || plan.Token != token || !_serverChanged)
+        {
+            _serverSaveError = null;
+            await ReopenServerAsync(token);
+            return;
+        }
+
+        // nothing of the edits is lost: the review as the person left it, said why it is not saved, and saved again now (the connection may be back)
+        _serverSaveError = null;
+        ShowPlan();
+        try
+        {
+            await ImportService.SaveOnServerAsync(plan with { Groups = [.. _groups], Into = Into });
+            _serverChanged = false;
+        }
+        catch (Exception exception) when (exception is BusinessException or Core.Platform.StorageException or HttpRequestException or IOException)
+        {
+            _frame.Message.Show(NotSaved(exception.Message), InfoSeverity.Error);
+        }
+        catch (Exception exception) when (IsClosed(exception))
+        {
+            ShowSources();
+        }
+    }
+
+    /// <summary>"Nicht in MatPhoto gespeichert: …" – the edits of the review stay here.</summary>
+    private static string NotSaved(string why) => F("Nicht in MatPhoto gespeichert: {0}", "Not saved in MatPhoto: {0}", why);
+
+    /// <summary>Work on a library that was closed meanwhile (its index, its connection to MatPhoto gone with it).</summary>
+    private static bool IsClosed(Exception exception) => exception is LibraryClosedException or ObjectDisposedException;
+
     /// <summary>MatPhoto's review shown again as MatPhoto has it now (back on the page – after its save –, after a refusal, an older MatPhoto).</summary>
     private Task ReopenServerAsync(string token, string? message = null) =>
         OpenServerAsync(async cancellation =>
@@ -91,8 +153,9 @@ public sealed partial class ImportPage
                 WaitingLoaded = LoadWaitingAsync();
             }
         }
-        catch (LibraryClosedException)
+        catch (Exception exception) when (IsClosed(exception))
         {
+            // another library opened while MatPhoto was asked: this one's import is not asked about any more
             Ended();
             ShowSources();
         }
@@ -184,7 +247,7 @@ public sealed partial class ImportPage
             _plan = null;
             ShowSources();
         }
-        catch (LibraryClosedException)
+        catch (Exception exception) when (IsClosed(exception))
         {
             Ended();
             ShowSources();
@@ -274,16 +337,23 @@ public sealed partial class ImportPage
 
     private static string Cancelled => T("Der Import wurde abgebrochen.", "The import was canceled.");
 
-    /// <summary>The page went with edits MatPhoto was not sent: they are saved (what fails is only logged – the review reopens as MatPhoto has it).</summary>
-    private static async Task SaveQuietlyAsync(ImportPlan plan)
+    /// <summary>
+    /// The page went with edits MatPhoto was not sent: they are saved. Refused (an album without a name) or MatPhoto not reached, the edits stay here
+    /// (<see cref="_serverChanged"/>) with why (<see cref="_serverSaveError"/>): back on the page they are shown again, never MatPhoto's older state.
+    /// </summary>
+    private async Task SaveWhenLeftAsync(ImportPlan plan)
     {
+        _serverChanged = false;
+        _serverSaveError = null;
         try
         {
             await ImportService.SaveOnServerAsync(plan);
         }
-        catch (Exception exception) when (exception is BusinessException or LibraryClosedException or Core.Platform.StorageException or HttpRequestException or IOException)
+        catch (Exception exception) when (exception is BusinessException or LibraryClosedException or ObjectDisposedException or Core.Platform.StorageException or HttpRequestException or IOException)
         {
             Log.Info($"Import: the review of MatPhoto could not be saved when the page went ({exception.Message})");
+            _serverChanged = true;
+            _serverSaveError = exception.Message;
         }
     }
 
@@ -337,7 +407,7 @@ public sealed partial class ImportPage
             SetServerBusy(false);
             await OpenAsync(cancellation => ImportService.ServerImportAsync(token, cancellation), exception.Message, quiet: true);
         }
-        catch (LibraryClosedException)
+        catch (Exception exception) when (IsClosed(exception))
         {
             ShowSources();
         }
