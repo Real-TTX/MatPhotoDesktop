@@ -32,14 +32,15 @@ the value reads it as off, an autostart already set up stays).
   elsewhere `net10.0` (`DesktopTargetFramework` in `Directory.Build.props`).
 - `dotnet test MatPhoto.slnx`:
   - `tests/MatPhoto.Tests` (no UI): the format (`FormatTests`: album names, XMP round trip incl. foreign properties and Adobe-named
-    sidecars, journals, media types), folder libraries (`LibraryTests`: read, search – a place by the name the index keeps, its German name and its country –, marks into XMP + journal, **two computers on one
+    sidecars, journals, media types), folder libraries (`LibraryTests`: read, search – a place by the name the index keeps, its German name and its country; a German name only the towns that have it: "Neapel" is not Naples, Florida –, marks into XMP + journal, **two computers on one
     share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, export, policies), another library opened
     while work runs (`LibrarySwitchTests`: two libraries of the same samples – the same ids –, the AI's answer and the background description
     after an import never landing in the library opened meanwhile, `LibraryService.RunInAsync` ending with it), the import (`ImportTests`:
     MatPhoto's content hash (a photo whole, a large video by its size and ends), towns offline (60 km; named in the language of the program – München,
-    Bayern, Deutschland, Bussolengo without a German name; Munich, Bavaria, Germany in English – and found by both names), albums by time
+    Bayern, Deutschland, Bussolengo without a German name; Munich, Bavaria, Germany in English – and found by both names; the towns of before kept – Saalfelden,
+    Bludenz, Vitebsk – and the German name of today – "Kastilien-La Mancha", Sparta, Goleta, Liberec as they are), albums by time
     (8 h on another day) and distance (50 km after an hour) named after the town, a named folder as one album (a year: its first photo of that
-    year, none: the name as it is), screenshots per month, files without a date apart, the album of the day the library has, a photo the
+    year, none: the name as it is), screenshots per month, files without a date apart, the album of the day the library has (also by the other name of its town: "Lisbon" of an import of before for "Lissabon"), a photo the
     library has found under another name and twice on a card once – only the library's photos of a card's sizes hashed, the hash kept in the
     index and forgotten by the scan when the file changed –, new albums inside an album, a group into an album, a place gone told at "Into",
     sidecar and file time carried, moving emptying the card (sidecars, Adobe's too, folders left with system leftovers) and keeping what
@@ -257,18 +258,30 @@ the value reads it as off, an autostart already set up stays).
   are the data of MatPhoto's `src/MatPhoto/Resources/Geo` (made by its `scripts/geonames-de.js` + `scripts/geonames.js`), so both apps name albums after
   the same towns: never edit them by hand; copy both files again when MatPhoto renews them, or write them with `node tools/geonames.js <folder with the
   dumps>` – byte for byte what MatPhoto's scripts write from the same dumps (`cities15000.txt`, `admin1CodesASCII.txt`, `countryInfo.txt`,
-  `alternateNamesV2.txt` of download.geonames.org, the last read line by line; change the tool with MatPhoto's scripts). `cities.tsv.gz`: name, latitude,
-  longitude, country code, region, German name, German region; `countries.tsv`: code, name, German name – a German column is empty where it is the name
-  itself, the name with a word in brackets ("Naples (Florida)") or GeoNames knows none (the German names: language `de`, never colloquial, historic or
-  ended; the preferred one, a preferred short one first – Deutschland –, a short one that is not preferred last – USA); the parts of a town (PPLX) and a
-  record GeoNames marked as a twin ("… DUPLICATE OF https://…") are left out. `GeoPlaces` is a port of MatPhoto's. **Kept vs shown:** what is kept stays GeoNames' name (the index's
+  `alternateNamesV2.txt` of download.geonames.org, the last read line by line; `tools/geonames-de-fixes.tsv` is a copy of MatPhoto's
+  `scripts/geonames-de-fixes.tsv`; change the tool and the fixes with MatPhoto's scripts and compare the two files after). `cities.tsv.gz`: name, latitude,
+  longitude, country code, region, German name, German region; `countries.tsv`: code, name, German name. **What is kept does not change with a dump:** the
+  tool keeps the towns (name, position, country code, region) and the names of the countries that are in `Resources/Geo` – those of 4.12.2026, 31,822
+  towns: a town that fell under 15,000 people stays (Bludenz, Saalfelden), one GeoNames spells anew keeps its name (Vitebsk, now "Viciebsk") – and only
+  writes the German columns (a town found in the dumps by country and name, else at its position); `--renew` takes the towns of the dumps instead (without
+  the parts of a town, PPLX, and the records GeoNames marks as twins) – do it only with MatPhoto: it moves photos to other towns, and every index finds
+  its towns again once (`GeoPlaces.DataStamp`, below). The German names: language `de`, never colloquial, historic or ended, of the best rank (a preferred
+  one, a preferred short one above it – Deutschland –, a short one not preferred below – USA); of several of that rank none where the kept name is one of
+  them ("Liberec", not "Reichenberg"), the kept name with the letters it lacks ("Meißen" for "Meissen"), none where one is the kept name in plain letters
+  or with a word in brackets ("Naples (Florida)"), else the latest that is not another one with a word in front ("Niedersachsen", not "Land
+  Niedersachsen"); the fixes correct the rest. `GeoPlaces` is a port of MatPhoto's. **Kept vs shown:** what is kept stays GeoNames' name (the index's
   `City`, the scopes `place:DE/Munich` of Entdecken and MatPhoto, the search's matching); what is shown follows the language of the program when it is
   shown – `GeoPlaces.TownName` (München in a German program, Munich else; a town without a German name keeps its name; a name twice in a country with
   other German names keeps its name), `RegionName`, `CountryName` (GeoNames' German or English name, never RegionInfo), `PlaceName` ("München, Bayern,
   Deutschland": the info panel of the grid). The import names its albums in the language of the program (`ImportItem.Place/Country`: "2026.05.03 München"
-  in a German program), a MatPhoto library's review as MatPhoto names them (asked with `Accept-Language`). The search finds a town by both names and a
-  country by its English or German name (`GeoPlaces.TownsNamed/CountriesNamed` → `City IN …`/`CountryCode IN …` in `CatalogStore.AddFilter`, words
-  of two letters or more; case and accents ignored).
+  in a German program), a MatPhoto library's review as MatPhoto names them (asked with `Accept-Language`); the album of the day the library has is found by
+  either name of its town (`ImportItem.City/CountryCode`, `GeoPlaces.TownNames`: "Lisbon" of an import of before or of an English program for
+  "Lissabon"). The search finds a town by both names and a country by its English or German name (`GeoPlaces.TownsNamed` → the towns with their country,
+  `CountryCode || '/' || City IN …` – "Neapel" finds Naples in Italy, not Naples in Florida –, `CountriesNamed` → `CountryCode IN …` in
+  `CatalogStore.AddFilter`, words of two letters or more; case and accents ignored). **The index follows the data:** it keeps the
+  `GeoPlaces.DataStamp` (the name, position and country of every town – not the German names) in State `geo-data` and, when the data's differs, finds the
+  City and CountryCode of every photo with a position again at the opening (`CatalogStore.FindPlacesAgain`; an index without a stamp was made with the
+  towns of 4.12.2026, `GeoDataBefore`).
 - **Entdecken** follows MatPhoto's Explore (`LibraryService.ExploreAsync`, `MediaScope`, texts `Explore.*`): the same scopes (`place:DE/Hamburg`,
   `camera:…`, `year:2024`, the nine type kinds), rules (a selfie: "front" in the lens; a panorama: 2.5 : 1; a Live Photo: a video of at most 5 s of the
   same name; no date: neither metadata, name nor album; no place: a photo without a position that is no screenshot), limits (48 towns, 48 countries,
@@ -297,7 +310,7 @@ the value reads it as off, an autostart already set up stays).
 - **Face models:** not in the repository and not in the installer – `FaceModels` downloads YuNet and SFace (SHA-256 checked) into
   `<data>/models` when the recognition is switched on. For the real-model test take MatPhoto's (`node ../MatPhoto/scripts/models.js`) and set
   `MATPHOTO_FACE_MODELS`.
-- **Texts: German and English.** Every text a person reads is a pair, German first: `T("Speichern", "Save")` / `F("{0} Fotos", "{0} photos", n)` in `src/MatPhoto` (global static using of `MatDesktop.MatLanguage`; `MatLanguage.T` in a generic class with a type parameter `T`), the same in `src/MatPhoto.Core` (`CoreLanguage`), `{mat:T Speichern, Save}` in AXAML. `App.ApplyLanguage` (in `App.Initialize`, from `AppSettings.Language`; `App.LanguageForTests` first) sets the cultures of the process; `Program.Main` starts with `MatRestart.WaitForPrevious`. Data stays as it is: album and year folders, journal lines, XMP values, the import's album names `ImportService.ScreenshotsTitle` and `UndatedTitle`, the names of places the index keeps (GeoNames' – shown in the language of the program, and the import names its albums after a town in it: "The towns" above), the presets a person has (new installations name the defaults in the program's language), the AI prompts (their language is `AiSettings.Language`). Never change the German text of a pair without the tests (they read German: `GermanTexts` pins it in both test projects; `MATPHOTO_TEST_SYSTEM_CULTURE=en-US` plays an English CI runner – run the tests once with it before a push); `LanguageTests` opens every page and the photo view in English and fails for a German word (and shows the places by their English names: Lisbon, Germany); `GermanTexts.English()` of the core tests switches to English until its end. Snapshots: `--language en` draws them in English (German without it); the self test runs in German.
+- **Texts: German and English.** Every text a person reads is a pair, German first: `T("Speichern", "Save")` / `F("{0} Fotos", "{0} photos", n)` in `src/MatPhoto` (global static using of `MatDesktop.MatLanguage`; `MatLanguage.T` in a generic class with a type parameter `T`), the same in `src/MatPhoto.Core` (`CoreLanguage`), `{mat:T Speichern, Save}` in AXAML. `App.ApplyLanguage` (in `App.Initialize`, from `AppSettings.Language`; `App.LanguageForTests` first) sets the cultures of the process; `Program.Main` starts with `MatRestart.WaitForPrevious`. Data stays as it is: album and year folders, journal lines, XMP values, the import's album names `ImportService.ScreenshotsTitle` and `UndatedTitle` (German whatever the program speaks: only a town or a country in an album's name follows the program's language), the names of places the index keeps (GeoNames' – shown in the language of the program, and the import names its albums after a town in it: "The towns" above), the presets a person has (new installations name the defaults in the program's language), the AI prompts (their language is `AiSettings.Language`). Never change the German text of a pair without the tests (they read German: `GermanTexts` pins it in both test projects; `MATPHOTO_TEST_SYSTEM_CULTURE=en-US` plays an English CI runner – run the tests once with it before a push); `LanguageTests` opens every page and the photo view in English and fails for a German word (and shows the places by their English names: Lisbon, Germany); `GermanTexts.English()` of the core tests switches to English until its end. Snapshots: `--language en` draws them in English (German without it); the self test runs in German.
 - **The MatCloud contract** (`src/MatPhoto.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again
   with `node ../MatCloud/tools/contract-copy.js src/MatPhoto.Core`. Sync collection names must match `^[a-z0-9][a-z0-9._-]*$`
   (`libraries`, `develop-presets`, `export-presets`).
@@ -462,8 +475,8 @@ src/MatPhoto.Core     (no UI) models, business layer (static classes), library f
                        to 5 opens again; schema 8: City + CountryCode – GeoPlaces.Nearest of the position, made by every write of a photo – and
                        Traits, filled by the upgrade from the positions and the names, the files of a folder library without a camera (and GIFs, WebPs)
                        marked to be read again (TraitsUnread → FileState.TraitsUnread, the scan wanted: the opening scans then at once);
-                       ExploreGroups and the conditions of the scopes of Entdecken – a Live Photo through the SQL function `stem`; schema 9: RejectedAt (Unix ms), only the sidecars of the rejected photos of a folder library read again; NotRejected leaves rejected photos out of Alle Fotos, Favoriten, Entdecken (groups, covers, grids), the search, the people (numbers, cover faces), the covers of albums, and of an album or collection with HideRejected – PhotoQuery.LeavesOutRejected; RejectedBefore for the timer),
-                       GeoPlaces (towns offline; the names shown in the language of the program, TownsNamed/CountriesNamed for the search), AppPaths, AppInfo, SettingsStore,
+                       ExploreGroups and the conditions of the scopes of Entdecken – a Live Photo through the SQL function `stem`; schema 9: RejectedAt (Unix ms), only the sidecars of the rejected photos of a folder library read again; State `geo-data`: the towns' GeoPlaces.DataStamp – City and CountryCode found again when the towns change (FindPlacesAgain); NotRejected leaves rejected photos out of Alle Fotos, Favoriten, Entdecken (groups, covers, grids), the search, the people (numbers, cover faces), the covers of albums, and of an album or collection with HideRejected – PhotoQuery.LeavesOutRejected; RejectedBefore for the timer),
+                       GeoPlaces (towns offline; the names shown in the language of the program, TownsNamed – CC/City – and CountriesNamed for the search, TownNames for the import's album of the day, DataStamp), AppPaths, AppInfo, SettingsStore,
                        TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
   Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
   Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min and
