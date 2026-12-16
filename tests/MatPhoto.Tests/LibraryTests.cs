@@ -1,6 +1,9 @@
+using ImageMagick;
 using MatPhoto.Core.Business;
 using MatPhoto.Core.Files;
+using MatPhoto.Core.Imaging;
 using MatPhoto.Core.Models;
+using SkiaSharp;
 
 namespace MatPhoto.Tests;
 
@@ -50,6 +53,49 @@ public sealed class LibraryTests : IDisposable
         var album = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Album, AlbumPath = "2024/2024.07.14 Sommer am See", Sort = PhotoSort.OldestFirst }).Items;
         Assert.Equal(["IMG_2041.JPG", "IMG_2047.JPG", "IMG_2052.JPG", "IMG_2060.JPG"], album.Select(photo => photo.FileName));
         Assert.Equal(7, CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Album, AlbumPath = "2024", IncludeSubAlbums = true }).TotalCount);
+    }
+
+    [MagickFact]
+    public async Task The_search_finds_a_place_by_the_name_the_index_keeps_and_by_its_german_name()
+    {
+        // a photo taken in Munich, in an album that does not name the town; one in Naples (Italy, German Neapel) and one in Naples, Florida (no German name)
+        var root = _data.Samples();
+        var trip = Path.Combine(root, "2026", "2026.05.03 Ausflug");
+        Directory.CreateDirectory(trip);
+        void Taken(string fileName, double latitude, double longitude)
+        {
+            static Rational[] Degrees(double value) => [new Rational((uint)Math.Floor(value), 1), new Rational((uint)Math.Floor(value % 1 * 60), 1), new Rational((uint)Math.Round(value * 3600 % 60 * 100), 100)];
+            using var image = new MagickImage(ImageEncoder.Jpeg(new SKBitmap(300, 200), 88));
+            var exif = new ExifProfile();
+            exif.SetValue(ExifTag.DateTimeOriginal, "2026:05:03 12:00:00");
+            exif.SetValue(ExifTag.GPSLatitudeRef, latitude < 0 ? "S" : "N");
+            exif.SetValue(ExifTag.GPSLatitude, Degrees(Math.Abs(latitude)));
+            exif.SetValue(ExifTag.GPSLongitudeRef, longitude < 0 ? "W" : "E");
+            exif.SetValue(ExifTag.GPSLongitude, Degrees(Math.Abs(longitude)));
+            image.SetProfile(exif);
+            image.Write(Path.Combine(trip, fileName), MagickFormat.Jpeg);
+        }
+
+        Taken("IMG_9100.JPG", 48.1407, 11.5750);
+        Taken("IMG_9101.JPG", 40.8518, 14.2681);
+        Taken("IMG_9102.JPG", 26.1420, -81.7948);
+
+        await TestData.OpenFolderAsync(root);
+        int Found(string search) => CatalogService.Query(new PhotoQuery { Filter = new PhotoFilter { Search = search } }).TotalCount;
+
+        // the index keeps GeoNames' name (Munich); the search finds the town by it and by the German name, case and accents ignored
+        Assert.Equal((1, 1, 1, 1), (Found("Munich"), Found("München"), Found("münchen"), Found("Munchen")));
+        Assert.Equal((3, 4, 3), (Found("Lisbon"), Found("Hamburg"), Found("Harzburg"))); // the rejected photo of the Harz is no memory
+        Assert.Equal((8, 8, 3), (Found("Deutschland"), Found("germany"), Found("Portugal")));
+        Assert.Equal((1, 0), (Found("München Deutschland"), Found("München Portugal"))); // every word
+        Assert.Equal(0, Found("Mailand"));
+
+        // a German name finds only the towns that have it: Neapel is Naples in Italy, not Naples in Florida – GeoNames' name finds both, as the index keeps them
+        Assert.Equal((1, 2), (Found("Neapel"), Found("Naples")));
+        using (GermanTexts.English())
+        {
+            Assert.Equal((1, 1, 1), (Found("München"), Found("Munich"), Found("Neapel"))); // whatever the program speaks
+        }
     }
 
     [Fact]

@@ -28,7 +28,7 @@ public sealed class PhotosPage : UserControl
     private readonly PageFrame _frame = new(T("Alle Fotos", "All photos"));
     private readonly PhotoGrid _grid = new();
     private readonly ListToolbar _toolbar = new(SearchWatermark);
-    private static string SearchWatermark => T("Fotos suchen (Name, Album, Stichwort, Kamera)", "Search photos (name, album, keyword, camera)");
+    private static string SearchWatermark => T("Fotos suchen (Name, Album, Ort, Stichwort, Kamera)", "Search photos (name, album, place, keyword, camera)");
     private static string MeaningWatermark => T("Nach Bedeutung suchen (z. B. baden, Abendlicht)", "Search by meaning (e.g. swimming, evening light)");
 
     private readonly ToggleButton _aiSearch = new() { Content = new MatIcon { Icon = "sparkles", Size = 18 }, Padding = new Thickness(8, 4) };
@@ -1051,6 +1051,9 @@ internal sealed class InfoPanel : StackPanel
 
     internal RatingStars Rating => _rating;
 
+    /// <summary>The facts below the marks (date, camera, size, place, album) as shown.</summary>
+    internal string FactsText => _facts.Text ?? "";
+
     /// <summary>The faces on the photo (one chosen): each with its name – a name typed here goes to that face ("Das ist …"), a person opens with the arrow.</summary>
     private void ShowPeople(PhotoRecord? photo)
     {
@@ -1253,7 +1256,10 @@ internal sealed class InfoPanel : StackPanel
         lines.Add(photo.IsRaw ? $"RAW · {size}" : size);
         if (photo.Latitude is { } latitude && photo.Longitude is { } longitude)
         {
-            lines.Add(F("Ort {0:0.0000}, {1:0.0000}", "Place {0:0.0000}, {1:0.0000}", latitude, longitude));
+            // the town of the position in the language of the program (München, Bayern, Deutschland – the index keeps GeoNames' name)
+            lines.Add(Core.Infrastructure.GeoPlaces.Nearest(latitude, longitude) is { } place
+                ? F("Ort {0} ({1:0.0000}, {2:0.0000})", "Place {0} ({1:0.0000}, {2:0.0000})", Core.Infrastructure.GeoPlaces.PlaceName(place), latitude, longitude)
+                : F("Ort {0:0.0000}, {1:0.0000}", "Place {0:0.0000}, {1:0.0000}", latitude, longitude));
         }
 
         lines.Add(photo.AlbumPath.Length > 0 ? F("Album {0}", "Album {0}", photo.AlbumPath) : T("Ohne Album (Wurzel der Bibliothek)", "No album (root of the library)"));

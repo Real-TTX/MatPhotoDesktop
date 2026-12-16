@@ -16,4 +16,18 @@ internal static class GermanTexts
         CultureInfo.DefaultThreadCurrentCulture = german;
         CultureInfo.CurrentCulture = german;
     }
+
+    /// <summary>The program in English until the end of the using (the core tests run one after the other): what an English program shows.</summary>
+    internal static IDisposable English()
+    {
+        var english = CultureInfo.GetCultureInfo("en-US");
+        CultureInfo.DefaultThreadCurrentUICulture = english;
+        CultureInfo.CurrentUICulture = english;
+        return new Restore();
+    }
+
+    private sealed class Restore : IDisposable
+    {
+        public void Dispose() => Pin();
+    }
 }

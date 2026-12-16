@@ -31,11 +31,20 @@ public static partial class ImportService
     /// <summary>A distance counts only with this much time between the photos: a drive with the camera in the hand is one album.</summary>
     public const int DistanceGapHours = 1;
 
-    /// <summary>The title of the album of the screenshots of a month.</summary>
-    public const string ScreenshotsTitle = "Bildschirmfotos";
+    /// <summary>
+    /// The title of the album of the screenshots of a month, in the language of the program as MatPhoto names it (<c>Import.Screenshots</c>): "Bildschirmfotos",
+    /// "Screenshots". An album of either name of that month is found (<see cref="TitlesOf"/>).
+    /// </summary>
+    public static string ScreenshotsTitle => T(ScreenshotsTitles.German, ScreenshotsTitles.English);
 
-    /// <summary>The title of the album of the files without a date of their own.</summary>
-    public const string UndatedTitle = "Ohne Datum";
+    /// <summary>
+    /// The title of the album of the files without a date of their own, in the language of the program as MatPhoto names it (<c>Import.Undated</c>): "Ohne
+    /// Datum", "Undated". An album of either name of that day is found (<see cref="TitlesOf"/>).
+    /// </summary>
+    public static string UndatedTitle => T(UndatedTitles.German, UndatedTitles.English);
+
+    private static readonly (string German, string English) ScreenshotsTitles = ("Bildschirmfotos", "Screenshots");
+    private static readonly (string German, string English) UndatedTitles = ("Ohne Datum", "Undated");
 
     /// <summary>The long edge of a thumbnail of the review.</summary>
     public const int ThumbnailEdge = 240;
@@ -902,8 +911,10 @@ public static partial class ImportService
             ContentHash = hash,
             Latitude = metadata.Latitude,
             Longitude = metadata.Longitude,
-            Place = place?.City,
+            Place = place is null ? null : GeoPlaces.TownName(place),
             Country = place is null ? null : GeoPlaces.CountryName(place.CountryCode),
+            City = place?.City,
+            CountryCode = place?.CountryCode,
             CameraModel = metadata.CameraModel,
             IsScreenshot = MetadataReader.IsScreenshot(format.Kind, metadata, file.Name),
         };
@@ -1035,19 +1046,49 @@ public static partial class ImportService
     /// <summary>
     /// The album the library has already for a suggestion (as MatPhoto's import finds it): for a folder the album of the same date and name; for photos close in
     /// time the album of that day with the same title, else the one album of that day (the photos of the phone join the album the photos of the camera of that
-    /// day are in). Screenshots and files without a date go into the album of their name, which the run finds itself.
+    /// day are in). A title that is a town matches by each of its names (<see cref="TitlesOf"/>): an import of before or of the program in the other language
+    /// named the album otherwise. Screenshots and files without a date go into the one album of that day of their name in either language ("2026.05.01
+    /// Bildschirmfotos" of a German program for an English one's "Screenshots", and back), never into another album of the day; without one the run makes the
+    /// album of their name.
     /// </summary>
     private static ImportGroup WithExisting(ImportGroup group, IReadOnlyList<AlbumRecord> albums)
     {
-        if (group.Reason is ImportReason.Screenshots or ImportReason.NoDate || group.Date is null)
+        if (group.Date is null)
         {
             return group;
         }
 
+        var titles = TitlesOf(group);
         var sameDay = albums.Where(album => album.Date == group.Date && !LibraryLayout.IsYearFolder(album.Path)).ToList();
-        var named = sameDay.Where(album => album.Title.Equals(group.Title, StringComparison.CurrentCultureIgnoreCase)).ToList();
-        var existing = named.Count == 1 ? named[0] : group.Reason != ImportReason.Folder && named.Count == 0 && sameDay.Count == 1 ? sameDay[0] : null;
+        var named = sameDay.Where(album => titles.Contains(album.Title)).ToList();
+        var anyOfTheDay = group.Reason is not (ImportReason.Folder or ImportReason.Screenshots or ImportReason.NoDate);
+        var existing = named.Count == 1 ? named[0] : anyOfTheDay && named.Count == 0 && sameDay.Count == 1 ? sameDay[0] : null;
         return existing is null ? group : group with { ExistingAlbumPath = existing.Path, Title = existing.Title };
+    }
+
+    /// <summary>
+    /// The titles an album of the library may carry for a group, case ignored: its own; where the import named it after a town (not a folder a person named) each
+    /// name of that town – GeoNames' (Munich: what an import of before 16.12.2026 and an English program call it) and the German one (München: a German
+    /// program) –; the screenshots of a month and the files without a date by the title of either language (<see cref="ScreenshotsTitle"/>,
+    /// <see cref="UndatedTitle"/>).
+    /// </summary>
+    private static HashSet<string> TitlesOf(ImportGroup group)
+    {
+        var titles = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase) { group.Title };
+        if (group.Reason is ImportReason.Screenshots or ImportReason.NoDate)
+        {
+            var (german, english) = group.Reason == ImportReason.Screenshots ? ScreenshotsTitles : UndatedTitles;
+            titles.UnionWith([german, english]);
+        }
+        else if (group.Reason == ImportReason.Place && group.Place is { } place && place == group.Title)
+        {
+            foreach (var item in group.Items.Where(item => item.Place == place && item.City is not null && item.CountryCode is not null).DistinctBy(item => (item.CountryCode, item.City)))
+            {
+                titles.UnionWith(GeoPlaces.TownNames(item.CountryCode!, item.City!));
+            }
+        }
+
+        return titles;
     }
 
     /// <summary>

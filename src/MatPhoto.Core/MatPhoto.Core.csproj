@@ -29,8 +29,8 @@
     <!-- What the setup offers (SETUP-08): read by InstallerOptions, published in the update manifest by CI -->
     <EmbeddedResource Include="installer.json" LogicalName="installer.json" />
     <!--
-      The towns of GeoNames (CC BY 4.0) for the import's album names: a COPY of MatPhoto's Resources/Geo (made by its scripts/geonames.js), so both
-      apps name albums after the same towns (see CLAUDE.md).
+      The towns of GeoNames (CC BY 4.0) with their German names, for the import's album names, Entdecken, the photo's place and the search: the format of
+      MatPhoto's Resources/Geo (made by its scripts/geonames.js; tools/geonames.js writes the same here), so both apps name albums after the same towns (see CLAUDE.md).
     -->
     <EmbeddedResource Include="Resources/Geo/cities.tsv.gz" LogicalName="MatPhoto.Core.Resources.Geo.cities.tsv.gz" />
     <EmbeddedResource Include="Resources/Geo/countries.tsv" LogicalName="MatPhoto.Core.Resources.Geo.countries.tsv" />

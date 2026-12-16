@@ -16,7 +16,7 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   Liste der Bibliotheken, im Formular neben „Im Browser anmelden“ und in der Fotoansicht für das Foto (MatPhotos Betrachter).
 - **Seitenleiste** wie in Fotos und MatPhoto: Alle Fotos, Favoriten, Bearbeitet, Entdecken, Personen, Papierkorb, Abgelehnt, die **Alben als Baum** ihrer Ordner
   (Jahre, darin die Alben), die **Sammlungen** – Fotos aus dem Raster auf ein Album oder eine Sammlung ziehen verschiebt bzw. fügt hinzu.
-- **Raster** mit Suche (Name, Album, Stichwort, Kamera), Filtern (Sterne, Favorit/abgelehnt, Farbe, Person), Sortierung und frei
+- **Raster** mit Suche (Name, Album, Ort – München wie Munich –, Stichwort, Kamera), Filtern (Sterne, Favorit/abgelehnt, Farbe, Person), Sortierung und frei
   wählbarer Größe; virtualisiert, auch für 100.000 Fotos.
 - **Markieren wie in Lightroom**: 0–5 Sterne, Favorit (P), abgelehnt (X), Farben (6–9), Stichwörter mit Hierarchie
   (`Familie|Julius`), Titel und Beschreibung – für ein Foto oder alle gewählten.
@@ -49,7 +49,7 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - **RAW** (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 …), HEIC, AVIF, TIFF, JPEG XL, Videos. Auf Macs mit Intel-Prozessor liest MatPhoto
   JPEG, PNG, WebP, GIF und BMP; RAW, HEIC und TIFF brauchen dort ImageMagick, das es für Intel-Macs nicht mehr gibt.
 - **Importieren** von Speicherkarte oder Ordner wie in MatPhoto: MatPhoto schlägt die Alben vor – Fotos, die zeitlich und
-  örtlich nah sind, zusammen, benannt nach dem Ort (offline, Orte von GeoNames), ein benannter Ordner als ein Album, Bildschirmfotos
+  örtlich nah sind, zusammen, benannt nach dem Ort in der Sprache des Programms (München, nicht Munich; offline, Orte von GeoNames), ein benannter Ordner als ein Album, Bildschirmfotos
   je Monat – mit Vorschaubildern; jede Gruppe in ein neues oder ein vorhandenes Album, neue Alben auch in einem anderen Album. Alben
   und Fotos überspringen, Fotos verschieben (Menü, Ziehen, mehrere auf einmal), Alben zusammenführen, ein neues Album aus der Auswahl,
   ein Foto groß ansehen (Doppelklick, ← →).
@@ -66,7 +66,7 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   (lesbar für Lightroom, IMatch und jedes andere Programm); was du selbst geschrieben hast, bleibt. Auf Wunsch gleich beim Import,
   im Hintergrund. Die **Suche nach Bedeutung** findet Fotos auch mit anderen Wörtern: „baden“ findet den Badesee und das Meer.
   Mit Ollama oder LM Studio verlassen die Fotos den Computer nicht.
-- **Entdecken** (wie in MatPhoto): Alben, die MatPhoto selbst bildet – **Orte** (Städte und Länder aus den GPS-Positionen, offline),
+- **Entdecken** (wie in MatPhoto): Alben, die MatPhoto selbst bildet – **Orte** (Städte und Länder aus den GPS-Positionen, offline, auf Deutsch in einem deutschen Programm),
   **Arten** (Videos, Bildschirmfotos, Selfies, Panoramen, Live Photos, Animationen, RAW-Fotos, ohne Datum, ohne Ort), **Jahre** und
   **Kameras**, jedes als Karte mit dem neuesten Foto und der Anzahl; oben die Personen mit den meisten Fotos. Eine Karte öffnet ihre
   Fotos im Raster. Für jede Bibliothek – Ordner, NAS und MatPhoto – aus dem Index auf diesem Computer. In einer MatPhoto-Bibliothek
