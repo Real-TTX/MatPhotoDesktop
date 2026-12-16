@@ -87,6 +87,53 @@ public sealed class UpgradeTests : IDisposable
     }
 
     [Fact]
+    public void The_towns_of_the_photos_are_found_again_when_the_data_of_the_towns_changed()
+    {
+        var path = Path.Combine(_data.Folder, "index.db");
+        using (var store = new CatalogStore(path))
+        {
+            store.Upsert(
+            [
+                (Record("IMG_1.JPG") with { Latitude = 47.4268, Longitude = 12.8480 }, DevelopSettings.Default, 0),
+                (Record("IMG_2.JPG") with { Latitude = 38.71, Longitude = -9.14 }, DevelopSettings.Default, 0),
+                (Record("IMG_3.JPG"), DevelopSettings.Default, 0),
+            ]);
+        }
+
+        (string?, string?)[] found = [("AT", "Saalfelden am Steinernen Meer"), ("PT", "Lisbon"), (null, null)];
+        Assert.Equal(found, Places(path));
+        Assert.Equal(GeoPlaces.DataStamp, State(path, "geo-data"));
+
+        // the index as other data left it – a town these data do not have (Saalfelden's photo under Bad Reichenhall, as GeoNames' dump of 16.12.2026 had it), a
+        // town of a name they do not know: the towns are found again once, with these data
+        Execute(path, "UPDATE Photo SET City = 'Bad Reichenhall', CountryCode = 'DE' WHERE FileName = 'IMG_1.JPG'; UPDATE Photo SET City = 'Lisboa' WHERE FileName = 'IMG_2.JPG'; UPDATE State SET Value = 'other' WHERE Key = 'geo-data';");
+        using (new CatalogStore(path))
+        {
+        }
+
+        Assert.Equal(found, Places(path));
+        Assert.Equal(GeoPlaces.DataStamp, State(path, "geo-data"));
+
+        // the same data: nothing is found again
+        Execute(path, "UPDATE Photo SET City = 'Lisboa' WHERE FileName = 'IMG_2.JPG'");
+        using (new CatalogStore(path))
+        {
+        }
+
+        Assert.Equal("Lisboa", Places(path)[1].City);
+
+        // an index of before the stamp was made with the towns of 4.12.2026 – the towns of these data: tools/geonames.js keeps them (with --renew this stamp changes,
+        // and every index finds its towns again)
+        Assert.Equal("220805f4f81aa7bc", GeoPlaces.DataStamp);
+        Execute(path, "DELETE FROM State WHERE Key = 'geo-data'");
+        using (new CatalogStore(path))
+        {
+        }
+
+        Assert.Equal(("Lisboa", GeoPlaces.DataStamp), (Places(path)[1].City, State(path, "geo-data")));
+    }
+
+    [Fact]
     public async Task A_star_keeps_the_development_of_the_sidecar_that_the_index_does_not_know()
     {
         var root = LightroomLibrary();
@@ -376,6 +423,33 @@ public sealed class UpgradeTests : IDisposable
         FileName = fileName,
         TakenDate = new DateTime(2024, 7, 14, 10, 0, 0),
     };
+
+    /// <summary>The country and town the index keeps of each photo, by its name.</summary>
+    private static (string? Country, string? City)[] Places(string database)
+    {
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT CountryCode, City FROM Photo ORDER BY FileName";
+        using var reader = command.ExecuteReader();
+        var places = new List<(string?, string?)>();
+        while (reader.Read())
+        {
+            places.Add((reader.IsDBNull(0) ? null : reader.GetString(0), reader.IsDBNull(1) ? null : reader.GetString(1)));
+        }
+
+        return [.. places];
+    }
+
+    private static string? State(string database, string key)
+    {
+        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = database, Pooling = false }.ToString());
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = "SELECT Value FROM State WHERE Key = $key";
+        command.Parameters.AddWithValue("$key", key);
+        return command.ExecuteScalar() as string;
+    }
 
     private static void Execute(string database, string sql)
     {

@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.IO.Compression;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace MatPhoto.Core.Infrastructure;
@@ -29,6 +30,14 @@ public static class GeoPlaces
 
     private static readonly Lazy<Index> Data = new(Load);
     private static readonly Lazy<SearchIndex> Search = new(MakeSearch);
+    private static readonly Lazy<string> Stamp = new(MakeStamp);
+
+    /// <summary>
+    /// A fingerprint of what the index takes from the data: the name, position and country of every town (not the regions, not the German names, which are only
+    /// shown). The index keeps the one its towns were found with and finds them again when it changed (<c>CatalogStore</c>): data with other towns – a newer dump
+    /// of GeoNames – would otherwise leave the photos of before under the old towns and give the new ones the new.
+    /// </summary>
+    public static string DataStamp => Stamp.Value;
 
     /// <summary>How many towns the data has (the self test checks the resource survived the trimming).</summary>
     public static int TownCount => Data.Value.Cells.Values.Sum(list => list.Count);
@@ -186,6 +195,30 @@ public static class GeoPlaces
             .Select(town => new SearchTown(town.CountryCode, town.City, Fold(town.City), town.GermanCity is null ? null : Fold(town.GermanCity))).ToList();
         var countries = index.Countries.Select(country => new SearchCountry(country.Key, country.Value.German is { } german ? [Fold(country.Value.Name), Fold(german)] : [Fold(country.Value.Name)])).ToList();
         return new SearchIndex(towns, countries);
+    }
+
+    /// <summary>SHA-256 of the first four columns of <c>cities.tsv.gz</c> (name, latitude, longitude, country code), one town per line; its first 16 hex digits.</summary>
+    private static string MakeStamp()
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        using (var stream = typeof(GeoPlaces).Assembly.GetManifestResourceStream("MatPhoto.Core.Resources.Geo.cities.tsv.gz"))
+        {
+            if (stream is not null)
+            {
+                using var gzip = new GZipStream(stream, CompressionMode.Decompress);
+                using var reader = new StreamReader(gzip);
+                while (reader.ReadLine() is { } line)
+                {
+                    var parts = line.Split('\t');
+                    if (parts.Length >= 4)
+                    {
+                        hash.AppendData(Encoding.UTF8.GetBytes(string.Join('\t', parts, 0, 4) + "\n"));
+                    }
+                }
+            }
+        }
+
+        return Convert.ToHexStringLower(hash.GetHashAndReset())[..16];
     }
 
     /// <summary>

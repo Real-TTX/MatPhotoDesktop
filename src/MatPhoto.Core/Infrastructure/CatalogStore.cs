@@ -57,6 +57,15 @@ internal sealed partial class CatalogStore : IDisposable
 
     private const string ScanWantedKey = "scan-wanted";
 
+    /// <summary>The <see cref="GeoPlaces.DataStamp"/> of the towns the index found its photos' City and CountryCode with (State).</summary>
+    private const string GeoDataKey = "geo-data";
+
+    /// <summary>
+    /// The stamp of the towns every index of schema 8 and 9 was made with before it kept one: <c>Resources/Geo</c> from 4.12.2026 (the towns of GeoNames' dump of
+    /// then; the German columns of 16.12.2026 changed none of them).
+    /// </summary>
+    private const string GeoDataBefore = "220805f4f81aa7bc";
+
     private const string PhotoColumns = """
         Id, Path, AlbumPath, FileName, Kind, IsRaw, Size, Modified, TakenDate, Width, Height, CameraMake, CameraModel, LensModel, FNumber, ExposureTime, Iso,
         FocalLength, Latitude, Longitude, Rating, Flag, Label, Keywords, Title, Caption, Creator, Copyright, Develop, EditStamp, RemoteId, SidecarModified, ContentHash,
@@ -1399,6 +1408,8 @@ internal sealed partial class CatalogStore : IDisposable
             Upgrade(version);
         }
 
+        FindPlacesAgain(version);
+
         command.CommandText = $"PRAGMA user_version = {SchemaVersion}";
         command.ExecuteNonQuery();
     }
@@ -1525,6 +1536,64 @@ internal sealed partial class CatalogStore : IDisposable
             update.Parameters.AddWithValue("$value", Guid.NewGuid().ToString("N"));
             update.ExecuteNonQuery();
         }
+    }
+
+    /// <summary>
+    /// The towns of the photos found again when the data of the towns changed since the index found them (<see cref="GeoPlaces.DataStamp"/>, kept in State): the
+    /// City and CountryCode of every photo with a position, so Entdecken, its scopes and the search never split a town into the names of two data. A new index and
+    /// one of before schema 8 (<see cref="FillExplore"/> found them just now) only keep the stamp; one without a stamp was made with <see cref="GeoDataBefore"/>.
+    /// </summary>
+    private void FindPlacesAgain(int version)
+    {
+        var stamp = GeoPlaces.DataStamp;
+        var saved = GetState(GeoDataKey);
+        var foundWith = version >= 8 ? saved ?? GeoDataBefore : stamp;
+        if (foundWith == stamp)
+        {
+            if (saved != stamp)
+            {
+                SetState(GeoDataKey, stamp);
+            }
+
+            return;
+        }
+
+        var rows = new List<(long Id, string? City, string? Country, double Latitude, double Longitude)>();
+        using (var select = Connection.CreateCommand())
+        {
+            select.CommandText = "SELECT Id, City, CountryCode, Latitude, Longitude FROM Photo WHERE Latitude IS NOT NULL AND Longitude IS NOT NULL";
+            using var reader = select.ExecuteReader();
+            while (reader.Read())
+            {
+                rows.Add((reader.GetInt64(0), reader.IsDBNull(1) ? null : reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetDouble(3), reader.GetDouble(4)));
+            }
+        }
+
+        using var transaction = Connection.BeginTransaction();
+        using var update = Connection.CreateCommand();
+        update.Transaction = transaction;
+        update.CommandText = "UPDATE Photo SET City = $city, CountryCode = $country WHERE Id = $id";
+        var id = update.Parameters.Add("$id", SqliteType.Integer);
+        var city = update.Parameters.Add("$city", SqliteType.Text);
+        var country = update.Parameters.Add("$country", SqliteType.Text);
+        foreach (var row in rows)
+        {
+            var place = GeoPlaces.Nearest(row.Latitude, row.Longitude);
+            if (place?.City != row.City || place?.CountryCode != row.Country)
+            {
+                id.Value = row.Id;
+                city.Value = (object?)place?.City ?? DBNull.Value;
+                country.Value = (object?)place?.CountryCode ?? DBNull.Value;
+                update.ExecuteNonQuery();
+            }
+        }
+
+        update.CommandText = "INSERT INTO State (Key, Value) VALUES ($key, $value) ON CONFLICT (Key) DO UPDATE SET Value = $value";
+        update.Parameters.Clear();
+        update.Parameters.AddWithValue("$key", GeoDataKey);
+        update.Parameters.AddWithValue("$value", stamp);
+        update.ExecuteNonQuery();
+        transaction.Commit();
     }
 
     /// <summary>The town of a position (null: none, or none within <see cref="GeoPlaces.MaxDistanceKm"/>).</summary>
