@@ -302,8 +302,9 @@ this API, an older MatPhoto or one offline: the default – and applies them its
 | `GET import/history` | "Zuletzt importiert" adds MatPhoto's ended imports (done, failed, cancelled) to this computer's |
 
 A group's key is MatPhoto's group id, a file's key its item id; a group's `name` is split into the date and the title of the card (an album the group goes
-into names it). Every field of 15.12.2026 may be missing: without `canSkip` (an older MatPhoto), or after a bare 404 of `move`, `merge` or `preview`, the
-review offers no move, merge, new album, skip of a single file or preview and says once "Zum Verschieben und Zusammenführen braucht MatPhoto ein Update.";
+into names it). Every field of 15.12.2026 may be missing: without `canSkip` (an older MatPhoto – the only sign of it: a route MatPhoto does not have
+answers **401** without JSON, from the sign-in of its pages, like an expired sign-in, never a bare 404), the review offers no move, merge, new album, skip of
+a single file or preview and says once "Zum Verschieben und Zusammenführen braucht MatPhoto ein Update.";
 `canSkip: false` (an upload into MatPhoto's volume) names a group's skip "Nicht importieren" and offers no skip of a file. A 400 of `decide` saves nothing:
 the review stays as it is with the message; a 409 (no longer in review) shows the import as MatPhoto has it now.
 

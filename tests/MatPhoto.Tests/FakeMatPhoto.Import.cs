@@ -9,39 +9,50 @@ using MatPhoto.Core.Sources;
 namespace MatPhoto.Tests;
 
 /// <summary>
-/// MatPhoto's import of its import folders (docs/MATPHOTO-API.md "The import of a MatPhoto library", MatPhoto's CONTRACT of 15.12.2026) in memory: what waits
-/// (<see cref="AddWaiting"/>; <c>review</c>/<c>held</c> of an open import), <c>POST import</c> (the open review of a folder answered with <c>reopened</c>), an
-/// analysis that takes <see cref="AnalyzeRounds"/> answers (albums by day, named after the date and the town, the album of the library of that day as
-/// <c>existingAlbum</c>, a screenshot in "Aussortieren", a file the library has as a duplicate), the review (thumbnails, previews, <c>decide</c> with MatPhoto's
-/// refusals – nothing saved –, <c>move</c> and <c>merge</c> with their rules: groups left empty gone, positions 1..n, a new group after the group of the first
-/// file), the run (<see cref="ImportRounds"/> answers <c>importing</c>; the files go into their albums and the change feed, skipped ones wait), <c>cancel</c>
-/// and the history. <see cref="KnowsImportEdits"/> false: a MatPhoto older than 15.12.2026; <see cref="KnowsImports"/> false: one without the import API.
+/// MatPhoto's import of its import folders (docs/MATPHOTO-API.md "The import of a MatPhoto library", MatPhoto's CONTRACT of 15.12.2026) in memory, as MatPhoto's
+/// <c>AppLibrary.Import</c> and <c>ImportService</c> answer: what waits (<see cref="AddWaiting"/>; <c>review</c>/<c>held</c> of an open import – also an upload
+/// still <c>collecting</c>, <see cref="AddUpload"/>), <c>POST import</c> (the open review of a folder answered with <c>reopened</c>), an analysis that takes
+/// <see cref="AnalyzeRounds"/> answers (albums by day, named after the date and the town, the album of the library of that day as <c>existingAlbum</c>, the
+/// <see cref="Rules"/> – a rule that rejects or discards gives the file that fate –, a file the library has as a duplicate), the review (thumbnails, previews,
+/// <c>decide</c> with MatPhoto's refusals – nothing saved, an album without a name refused on every decide, a group id it does not have passed over –,
+/// <c>move</c> and <c>merge</c> with their rules: groups left empty gone, positions 1..n, a new group after the group of the first file), the run
+/// (<see cref="ImportRounds"/> answers <c>importing</c>; in an album switched off only a fate the person gave a file imports it, any discard holds), <c>cancel</c>
+/// (refused only while it imports or when it is done) and the history (named after the storage). An import of an import folder is <c>inbox</c>, never
+/// <c>inPlace</c>. A route MatPhoto does not have answers 401 without JSON (its sign-in of the pages), as the real one does: <see cref="KnowsImportEdits"/>
+/// false is a MatPhoto older than 15.12.2026, <see cref="KnowsImports"/> false one without the import API.
 /// </summary>
 internal sealed partial class FakeMatPhoto
 {
+    /// <summary>An album of another library of the account (the web offers every library a person may change).</summary>
+    public const string OtherLibraryAlbumId = "2001";
+
+    public const string OtherLibraryId = "8";
+
+    public const string OtherLibraryAlbumPath = "2024/2024.07.14 Bei Oma";
+
     private readonly List<FakeWaiting> _waiting = [];
     private readonly Dictionary<string, FakeImport> _imports = new(StringComparer.Ordinal);
     private readonly Dictionary<string, string> _albumIds = new(StringComparer.OrdinalIgnoreCase);
     private int _importItemId = 100;
     private int _importGroupId = 10;
 
-    /// <summary>False: a MatPhoto without the import API for apps (every <c>import/…</c> a bare 404).</summary>
+    /// <summary>False: a MatPhoto without the import API for apps (every <c>import/…</c> is no route: 401 without JSON).</summary>
     public bool KnowsImports { get; set; } = true;
 
     /// <summary>
     /// False: a MatPhoto older than 15.12.2026 – no <c>inbox</c>, <c>canSkip</c>, <c>waiting</c>, <c>hasThumb</c>, <c>review</c>, <c>held</c>; <c>move</c>, <c>merge</c>
-    /// and <c>preview</c> a bare 404; a file's fate <c>skip</c> refused.
+    /// and <c>preview</c> no routes (401 without JSON); a file's fate <c>skip</c> refused.
     /// </summary>
     public bool KnowsImportEdits { get; set; } = true;
-
-    /// <summary>False: a MatPhoto between the two – its answers have the fields of 15.12.2026, but <c>move</c> and <c>merge</c> are a bare 404.</summary>
-    public bool KnowsMoveAndMerge { get; set; } = true;
 
     /// <summary>How many answers of a new import say <c>analyzing</c> before it waits for the review.</summary>
     public int AnalyzeRounds { get; set; } = 1;
 
     /// <summary>How many answers after <c>start</c> say <c>importing</c> before it is done.</summary>
     public int ImportRounds { get; set; } = 1;
+
+    /// <summary>The rules of the inbox of the library: a file whose name starts with <c>Prefix</c> fits (<c>then</c>: suggest, reject or discard).</summary>
+    public List<(string Prefix, string Reason, string Then)> Rules { get; } = [("Screenshot", "Bildschirmfotos", "suggest")];
 
     /// <summary>The bodies of <c>decide</c>, as sent.</summary>
     public List<JsonObject> Decisions { get; } = [];
@@ -59,6 +70,19 @@ internal sealed partial class FakeMatPhoto
         }
     }
 
+    /// <summary>A web upload into the import folder that is still under way (<c>collecting</c>): its folder waits with every file held by it.</summary>
+    public string AddUpload(string name, IReadOnlyList<(string FileName, DateTime Taken, string? City)> files)
+    {
+        lock (_gate)
+        {
+            var folder = new FakeWaiting(LibraryId, "Imports/" + name, name, [.. files.Select(file => new FakeFile(file.FileName, file.Taken, file.City, true))]);
+            _waiting.Add(folder);
+            var import = new FakeImport(Guid.NewGuid().ToString("n"), folder) { State = "collecting", Total = files.Count };
+            _imports[import.Token] = import;
+            return import.Token;
+        }
+    }
+
     /// <summary>The files that still wait in a folder of the import folder.</summary>
     public IReadOnlyList<string> WaitingFiles(string name)
     {
@@ -68,7 +92,7 @@ internal sealed partial class FakeMatPhoto
         }
     }
 
-    /// <summary>An import as MatPhoto keeps it: its state and its albums (name, switched on, fate, files with their own fates).</summary>
+    /// <summary>An import as MatPhoto keeps it: its state and its albums (name, switched on, fate, album, files with their own fates).</summary>
     public (string State, IReadOnlyList<(string Id, string Name, bool Include, string Fate, string? Album, IReadOnlyList<(string File, string? Fate)> Items)> Groups) Import(string token)
     {
         lock (_gate)
@@ -76,6 +100,15 @@ internal sealed partial class FakeMatPhoto
             var import = _imports[token];
             return (import.State, [.. import.Groups.Select(group => (group.Id, group.Name, group.Include, group.Fate, group.ExistingAlbum,
                 (IReadOnlyList<(string, string?)>)[.. group.Items.Select(item => (item.FileName, item.Fate))]))]);
+        }
+    }
+
+    /// <summary>The web put a group of the review into an album (<see cref="OtherLibraryAlbumId"/>: one of another library).</summary>
+    public void PutIntoAlbum(string token, int group, string albumId)
+    {
+        lock (_gate)
+        {
+            _imports[token].Groups[group].ExistingAlbum = albumId;
         }
     }
 
@@ -88,11 +121,14 @@ internal sealed partial class FakeMatPhoto
         }
     }
 
+    /// <summary>What MatPhoto answers for a route it does not have: its sign-in of the pages, 401 without JSON (the fallback policy of every endpoint).</summary>
+    private static HttpResponseMessage NoRoute() => new(HttpStatusCode.Unauthorized);
+
     private HttpResponseMessage ImportRequest(HttpMethod method, string[] parts, string? body)
     {
         if (!KnowsImports)
         {
-            return new HttpResponseMessage(HttpStatusCode.NotFound);
+            return NoRoute();
         }
 
         lock (_gate)
@@ -104,10 +140,11 @@ internal sealed partial class FakeMatPhoto
                 case [] when method == HttpMethod.Post:
                     return StartImport(JsonNode.Parse(body!)!.AsObject());
                 case ["history"]:
+                    // as MatPhoto: the import is named after its storage, never its folder, and the row tells no library
                     return JsonAnswer(new JsonArray([.. _imports.Values.Where(import => import.State is "done" or "cancelled" or "failed").Reverse().Select(import => (JsonNode)new JsonObject
                     {
                         ["token"] = import.Token,
-                        ["source"] = import.Folder.Name,
+                        ["source"] = "Familie",
                         ["state"] = import.State,
                         ["total"] = import.Total,
                         ["imported"] = import.Imported,
@@ -119,9 +156,14 @@ internal sealed partial class FakeMatPhoto
                     })]));
             }
 
-            if (parts.Length == 0 || !_imports.TryGetValue(parts[0], out var found))
+            if (parts.Length == 0)
             {
-                return Refused(HttpStatusCode.NotFound, "Nicht gefunden (oder du darfst es nicht sehen).", null);
+                return NoRoute();
+            }
+
+            if (!_imports.TryGetValue(parts[0], out var found))
+            {
+                return parts.Length <= 2 || parts[1] == "items" ? Refused(HttpStatusCode.NotFound, "Nicht gefunden (oder du darfst es nicht sehen).", null) : NoRoute();
             }
 
             switch (parts[1..])
@@ -129,13 +171,10 @@ internal sealed partial class FakeMatPhoto
                 case [] when method == HttpMethod.Get:
                     Advance(found);
                     return JsonAnswer(Answer(found));
+                case ["items", _, "preview"] when !KnowsImportEdits:
+                    return NoRoute();
                 case ["items", var id, var kind] when kind is "thumb" or "preview":
                 {
-                    if (kind == "preview" && !KnowsImportEdits)
-                    {
-                        return new HttpResponseMessage(HttpStatusCode.NotFound);
-                    }
-
                     var item = found.AllItems.FirstOrDefault(item => item.Id == id);
                     return item is null || !item.File.HasThumb
                         ? Refused(HttpStatusCode.NotFound, "Dazu gibt es (noch) kein Bild.", null)
@@ -144,14 +183,15 @@ internal sealed partial class FakeMatPhoto
 
                 case ["decide"]:
                     return Decide(found, JsonNode.Parse(body!)!.AsObject());
-                case ["move" or "merge"] when !KnowsImportEdits || !KnowsMoveAndMerge:
-                    return new HttpResponseMessage(HttpStatusCode.NotFound);
+                case ["move" or "merge"] when !KnowsImportEdits:
+                    return NoRoute();
                 case ["move"]:
                     return Move(found, JsonNode.Parse(body!)!.AsObject());
                 case ["merge"]:
                     return Merge(found, JsonNode.Parse(body!)!.AsObject());
                 case ["cancel"]:
-                    if (found.State is "importing" or "done" or "cancelled" or "failed")
+                    // MatPhoto cancels any import of the person that neither runs nor is done – also one cancelled or failed before
+                    if (found.State is "importing" or "done")
                     {
                         return Refused(HttpStatusCode.Conflict, "Der Import läuft oder ist fertig.", null);
                     }
@@ -160,14 +200,14 @@ internal sealed partial class FakeMatPhoto
                     return JsonAnswer(new JsonObject { ["ok"] = true });
             }
 
-            return new HttpResponseMessage(HttpStatusCode.NotFound);
+            return NoRoute();
         }
     }
 
     private JsonObject WaitingRow(FakeWaiting folder)
     {
         var open = OpenImportOf(folder);
-        var held = open is null ? 0 : open.State == "analyzing" ? folder.Files.Count : open.AllItems.Count;
+        var held = open is null ? 0 : open.State is "analyzing" or "collecting" ? folder.Files.Count : open.AllItems.Count;
         var row = new JsonObject
         {
             ["library"] = folder.Library,
@@ -191,7 +231,7 @@ internal sealed partial class FakeMatPhoto
     }
 
     /// <summary>The import of the account that is not done with the files of a folder (gathering, analysing, in review).</summary>
-    private FakeImport? OpenImportOf(FakeWaiting folder) => _imports.Values.FirstOrDefault(import => import.Folder == folder && import.State is "analyzing" or "review");
+    private FakeImport? OpenImportOf(FakeWaiting folder) => _imports.Values.FirstOrDefault(import => import.Folder == folder && import.State is "collecting" or "analyzing" or "review");
 
     private HttpResponseMessage StartImport(JsonObject input)
     {
@@ -242,16 +282,26 @@ internal sealed partial class FakeMatPhoto
         }
     }
 
-    /// <summary>The analysis: a file the library has (by its name) is a duplicate, the others albums by day – named after the date and the town most were taken in.</summary>
+    /// <summary>
+    /// The analysis: a file the library has (by its name) is a duplicate, the others albums by day – named after the date and the town most were taken in; the
+    /// first rule that fits a file gives it its reason and – rejecting or discarding – its fate.
+    /// </summary>
     private void Analyze(FakeImport import)
     {
-        var items = import.Folder.Files.Select(file => new FakeItem((++_importItemId).ToString(CultureInfo.InvariantCulture), file)
-        {
-            Rule = file.FileName.StartsWith("Screenshot", StringComparison.OrdinalIgnoreCase) ? "Bildschirmfotos" : null,
-        }).ToList();
+        var items = import.Folder.Files.Select(file => new FakeItem((++_importItemId).ToString(CultureInfo.InvariantCulture), file)).ToList();
         foreach (var item in items.Where(item => _media.Values.Any(media => media.FileName.Equals(item.FileName, StringComparison.OrdinalIgnoreCase))))
         {
             import.Duplicates.Add(item);
+        }
+
+        foreach (var item in items.Except(import.Duplicates))
+        {
+            if (Rules.FirstOrDefault(rule => item.FileName.StartsWith(rule.Prefix, StringComparison.OrdinalIgnoreCase)) is { Reason: not null } rule)
+            {
+                item.Rule = rule.Reason;
+                item.RuleThen = rule.Then;
+                item.Fate = rule.Then is "reject" or "discard" ? rule.Then : null;
+            }
         }
 
         foreach (var day in items.Except(import.Duplicates).GroupBy(item => item.File.Taken.Date).OrderBy(day => day.Key))
@@ -274,21 +324,24 @@ internal sealed partial class FakeMatPhoto
         return first.ToString("yyyy.MM.dd", CultureInfo.InvariantCulture) + (town is null ? "" : " " + town);
     }
 
+    /// <summary>The id of an album of this library (a number, as MatPhoto's).</summary>
     private string AlbumId(string path)
     {
         if (!_albumIds.TryGetValue(path, out var id))
         {
-            _albumIds[path] = id = "a" + (_albumIds.Count + 1).ToString(CultureInfo.InvariantCulture);
+            _albumIds[path] = id = (1000 + _albumIds.Count + 1).ToString(CultureInfo.InvariantCulture);
         }
 
         return id;
     }
 
-    private string? AlbumPathOf(string id) => _albumIds.FirstOrDefault(entry => entry.Value == id).Key;
+    private string? AlbumPathOf(string id) => id == OtherLibraryAlbumId ? OtherLibraryAlbumPath : _albumIds.FirstOrDefault(entry => entry.Value == id).Key;
 
     /// <summary>
-    /// <c>decide</c> as MatPhoto's: in review only; every refusal before anything is saved – a group or file not of this import, a fate not known (<c>skip</c> of a
-    /// group, of a file by an older MatPhoto), an album not known; with <c>start</c> a group switched on without a name, nothing to import.
+    /// <c>decide</c> as MatPhoto's: in review only; a group id that is no number is refused, one this import does not have passed over; what is sent is applied,
+    /// checked and – refused – nothing of it saved: a file not of a group of this import, a fate not known (<c>skip</c> of a group, of a file by an older
+    /// MatPhoto), an album not known or no number, and on EVERY decide an album that puts a file into a new folder without a name. With <c>start</c> an import
+    /// that is not of an import folder must import or discard something.
     /// </summary>
     private HttpResponseMessage Decide(FakeImport import, JsonObject input)
     {
@@ -298,17 +351,17 @@ internal sealed partial class FakeMatPhoto
             return Refused(HttpStatusCode.Conflict, "Der Import wartet auf keine Entscheidung (mehr).", null);
         }
 
-        var groups = new List<(FakeGroup Group, string? Name, bool? Include, string? Album, string? Fate)>();
+        var sent = new Dictionary<FakeGroup, (string? Name, bool? Include, string? Album, string? Fate)>();
         foreach (var node in input["groups"]?.AsArray() ?? [])
         {
             var id = node!["id"]?.GetValue<string>();
-            if (import.Groups.FirstOrDefault(group => group.Id == id) is not { } group)
+            if (!long.TryParse(id, NumberStyles.None, CultureInfo.InvariantCulture, out _))
             {
                 return Refused(HttpStatusCode.BadRequest, "Diese Gruppe gibt es nicht.", "groups");
             }
 
             var album = node["existingAlbum"]?.GetValue<string>();
-            if (album is not null && AlbumPathOf(album) is null)
+            if (album is not null && !long.TryParse(album, NumberStyles.None, CultureInfo.InvariantCulture, out _))
             {
                 return Refused(HttpStatusCode.BadRequest, "Dieses Album kann keine Fotos aufnehmen.", "group:" + id);
             }
@@ -319,10 +372,13 @@ internal sealed partial class FakeMatPhoto
                 return Refused(HttpStatusCode.BadRequest, "Diese Aktion gibt es nicht.", "group:" + id);
             }
 
-            groups.Add((group, node["name"]?.GetValue<string>(), node["include"]?.GetValue<bool>(), album, fate));
+            if (import.Groups.FirstOrDefault(group => group.Id == id) is { } group)
+            {
+                sent[group] = (node["name"]?.GetValue<string>(), node["include"]?.GetValue<bool>(), album, fate);
+            }
         }
 
-        var items = new List<(FakeItem Item, string? Fate, bool? Dismissed)>();
+        var items = new Dictionary<FakeItem, (string? Fate, bool? Dismissed)>();
         foreach (var node in input["items"]?.AsArray() ?? [])
         {
             var id = node!["id"]?.GetValue<string>();
@@ -337,47 +393,53 @@ internal sealed partial class FakeMatPhoto
                 return Refused(HttpStatusCode.BadRequest, "Diese Aktion gibt es nicht.", "item:" + id);
             }
 
-            items.Add((item, fate, node["dismissed"]?.GetValue<bool>()));
+            items[item] = (fate, node["dismissed"]?.GetValue<bool>());
+        }
+
+        // what every group and file would be with this request (a group left out stays as it is; a group sent without an album goes into a new folder)
+        (string? Fate, bool Dismissed) FileOf(FakeItem item) => items.TryGetValue(item, out var file) ? (file.Fate, file.Dismissed ?? item.Dismissed) : (item.Fate, item.Dismissed);
+        (string Name, bool Include, string? Album, string Fate) GroupOf(FakeGroup group) => sent.TryGetValue(group, out var decided)
+            ? (decided.Name ?? group.Name, decided.Include ?? group.Include, decided.Album, decided.Fate ?? group.Fate)
+            : (group.Name, group.Include, group.ExistingAlbum, group.Fate);
+
+        foreach (var group in import.Groups)
+        {
+            var (name, include, album, fate) = GroupOf(group);
+            if (album is not null && AlbumPathOf(album) is null)
+            {
+                return Refused(HttpStatusCode.BadRequest, "Dieses Album kann keine Fotos aufnehmen.", "group:" + group.Id);
+            }
+
+            if (album is null && AlbumNames.Clean(name).Length == 0 && group.Items.Any(item => Imports(item, FileOf(item), include, fate)))
+            {
+                return Refused(HttpStatusCode.BadRequest, "Bitte das Album benennen.", "group:" + group.Id);
+            }
         }
 
         var start = input["start"]?.GetValue<bool>() == true;
-        if (start)
+        if (start && !import.Inbox && import.Groups.Count > 0 && !import.Groups.Any(group =>
+            {
+                var (_, include, _, fate) = GroupOf(group);
+                return group.Items.Any(item => Imports(item, FileOf(item), include, fate) || Discards(FileOf(item), include, fate));
+            }))
         {
-            foreach (var (group, name, include, album, _) in groups)
-            {
-                if ((include ?? group.Include) && album is null && (name ?? group.Name).Trim().Length == 0)
-                {
-                    return Refused(HttpStatusCode.BadRequest, "Bitte das Album benennen.", "group:" + group.Id);
-                }
-            }
-
-            // what each file would become with what was sent
-            bool Comes(FakeGroup group, FakeItem item)
-            {
-                var sent = groups.FirstOrDefault(entry => entry.Group == group);
-                var own = items.FirstOrDefault(entry => entry.Item == item) is { Item: not null } file ? file.Fate : item.Fate;
-                return (own ?? ((sent.Include ?? group.Include) ? sent.Fate ?? group.Fate : "skip")) is "import" or "reject" or "discard";
-            }
-
-            if (!import.Groups.Any(group => group.Items.Any(item => Comes(group, item))) && import.Duplicates.Count == 0)
-            {
-                return Refused(HttpStatusCode.BadRequest, "Wähle mindestens ein Album oder Foto zum Importieren.", "groups");
-            }
+            return Refused(HttpStatusCode.BadRequest, "Wähle mindestens ein Album oder Foto zum Importieren.", "groups");
         }
 
-        // nothing refused: saved
-        foreach (var (group, name, include, album, fate) in groups)
-        {
-            group.Name = name ?? group.Name;
-            group.Include = include ?? group.Include;
-            group.ExistingAlbum = album;
-            group.Fate = fate ?? group.Fate;
-        }
-
-        foreach (var (item, fate, dismissed) in items)
+        // nothing refused: saved (an empty name keeps the one the group has)
+        foreach (var (item, (fate, dismissed)) in items)
         {
             item.Fate = fate;
-            item.Dismissed = dismissed ?? item.Dismissed;
+            item.Dismissed = item.Rule is not null && dismissed is { } taken ? taken : item.Dismissed;
+        }
+
+        foreach (var group in sent.Keys)
+        {
+            var (name, include, album, fate) = GroupOf(group);
+            group.Name = AlbumNames.Clean(name).Length == 0 ? group.Name : AlbumNames.Clean(name);
+            group.Include = include;
+            group.ExistingAlbum = album;
+            group.Fate = fate;
         }
 
         import.Folder.TargetFolder = input["target"]?["folder"]?.GetValue<string>() ?? import.Folder.TargetFolder;
@@ -458,41 +520,50 @@ internal sealed partial class FakeMatPhoto
         return JsonAnswer(Answer(import));
     }
 
-    /// <summary>The run: each file as its fate says – imported (rejected: with the flag) into its album, discarded, skipped (it waits on); the duplicates go.</summary>
+    /// <summary>
+    /// The run: each file as MatPhoto's <c>Imports</c>/<c>Discards</c> say – imported (rejected: with the flag) into its album (one of another library takes it
+    /// out of this one), discarded, or it waits on; the duplicates go.
+    /// </summary>
     private void Run(FakeImport import)
     {
         foreach (var group in import.Groups)
         {
+            var other = group.ExistingAlbum == OtherLibraryAlbumId;
             var album = group.ExistingAlbum is { } id ? AlbumPathOf(id)! : LibraryLayout.Join(import.Folder.TargetFolder, AlbumNames.Clean(group.Name));
             foreach (var item in group.Items)
             {
-                switch (FateOf(group, item))
+                if (Imports(item, (item.Fate, item.Dismissed), group.Include, group.Fate))
                 {
-                    case var fate when fate is "import" or "reject":
+                    var rejected = (item.Fate ?? group.Fate) == "reject";
+                    if (!other)
+                    {
                         var mediaId = (_media.Keys.Select(key => int.TryParse(key, out var number) ? number : 0).DefaultIfEmpty(0).Max() + 1).ToString(CultureInfo.InvariantCulture);
                         Add(mediaId, album, item.FileName, item.File.Taken, 0);
-                        if (fate == "reject")
+                        if (rejected)
                         {
                             Store(_media[mediaId] with { Marks = _media[mediaId].Marks! with { Flag = "reject" } });
-                            import.Rejected++;
                         }
 
                         TouchAlbum(album);
-                        item.State = "imported";
-                        import.Imported++;
-                        import.Folder.Files.Remove(item.File);
-                        break;
-                    case "discard":
-                        item.State = "skipped";
-                        import.Discarded++;
-                        import.Skipped++;
-                        import.Folder.Files.Remove(item.File);
-                        break;
-                    default:
-                        item.State = "ready";
-                        import.Waiting++;
-                        import.Skipped++;
-                        break;
+                    }
+
+                    import.Rejected += rejected ? 1 : 0;
+                    item.State = "imported";
+                    import.Imported++;
+                    import.Folder.Files.Remove(item.File);
+                }
+                else if (Discards((item.Fate, item.Dismissed), group.Include, group.Fate))
+                {
+                    item.State = "skipped";
+                    import.Discarded++;
+                    import.Skipped++;
+                    import.Folder.Files.Remove(item.File);
+                }
+                else
+                {
+                    item.State = "ready";
+                    import.Waiting++;
+                    import.Skipped++;
                 }
             }
         }
@@ -507,8 +578,19 @@ internal sealed partial class FakeMatPhoto
         import.Done = import.Total;
     }
 
-    /// <summary>What becomes of a file: its own fate, else its group's (a group switched off: it waits).</summary>
-    private static string FateOf(FakeGroup group, FakeItem item) => item.Fate ?? (group.Include ? group.Fate : "skip");
+    /// <summary>
+    /// MatPhoto's <c>ImportService.Imports</c>: a file comes into an album by its own fate, else its group's, while the group is switched on; in a group switched
+    /// off only by a fate the person gave it – never the one its rule gave (<see cref="RuleGave"/>).
+    /// </summary>
+    private static bool Imports(FakeItem item, (string? Fate, bool Dismissed) file, bool include, string groupFate) =>
+        (include ? file.Fate ?? groupFate : RuleGave(item, file) ? null : file.Fate) is "import" or "reject";
+
+    /// <summary>MatPhoto's <c>ImportService.Discards</c>: by its group's fate while it is switched on, by its own fate whether the group is on or not.</summary>
+    private static bool Discards((string? Fate, bool Dismissed) file, bool include, string groupFate) => (include ? file.Fate ?? groupFate : file.Fate) == "discard";
+
+    /// <summary>MatPhoto's <c>ImportService.RuleGave</c>: the file has the fate its rule gave it (a rule that rejects or discards, not taken out of "Aussortieren").</summary>
+    private static bool RuleGave(FakeItem item, (string? Fate, bool Dismissed) file) =>
+        file.Fate is not null && !file.Dismissed && item.Rule is not null && (item.RuleThen, file.Fate) is ("reject", "reject") or ("discard", "discard");
 
     private JsonObject Answer(FakeImport import)
     {
@@ -525,7 +607,7 @@ internal sealed partial class FakeMatPhoto
                 ["state"] = item.State,
                 ["error"] = null,
                 ["fate"] = item.Fate,
-                ["rule"] = item.Rule is null ? null : new JsonObject { ["reason"] = item.Rule, ["then"] = "suggest", ["dismissed"] = item.Dismissed },
+                ["rule"] = item.Rule is null ? null : new JsonObject { ["reason"] = item.Rule, ["then"] = item.RuleThen, ["dismissed"] = item.Dismissed },
             };
             if (KnowsImportEdits)
             {
@@ -534,6 +616,13 @@ internal sealed partial class FakeMatPhoto
 
             return node;
         }
+
+        JsonObject? AlbumRef(string? id) => id is null ? null : new JsonObject
+        {
+            ["id"] = id,
+            ["library"] = id == OtherLibraryAlbumId ? OtherLibraryId : LibraryId,
+            ["path"] = AlbumPathOf(id),
+        };
 
         var position = 0;
         var answer = new JsonObject
@@ -559,7 +648,7 @@ internal sealed partial class FakeMatPhoto
                 ["reason"] = group.Items.Any(item => item.File.City is not null) ? "place" : "time",
                 ["reasonText"] = "Zeit",
                 ["include"] = group.Include,
-                ["existingAlbum"] = group.ExistingAlbum is { } album ? new JsonObject { ["id"] = album, ["library"] = LibraryId, ["path"] = AlbumPathOf(album) } : null,
+                ["existingAlbum"] = AlbumRef(group.ExistingAlbum),
                 ["itemCount"] = group.Items.Count,
                 ["items"] = new JsonArray([.. group.Items.Select(item => (JsonNode)Item(item))]),
                 ["fate"] = group.Fate,
@@ -572,18 +661,25 @@ internal sealed partial class FakeMatPhoto
                     ["path"] = album,
                     ["name"] = LibraryLayout.NameOf(album),
                     ["startDate"] = AlbumNames.Parse(LibraryLayout.NameOf(album)).Date?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) + "T00:00:00",
-                }).Append(new JsonObject { ["id"] = "b1", ["library"] = "8", ["path"] = "2024/2024.07.14 Bei Oma", ["name"] = "2024.07.14 Bei Oma", ["startDate"] = "2024-07-14T00:00:00" })
+                }).Append(new JsonObject
+                {
+                    ["id"] = OtherLibraryAlbumId,
+                    ["library"] = OtherLibraryId,
+                    ["path"] = OtherLibraryAlbumPath,
+                    ["name"] = LibraryLayout.NameOf(OtherLibraryAlbumPath),
+                    ["startDate"] = "2024-07-14T00:00:00",
+                })
                 : [])]),
             ["duplicates"] = new JsonArray([.. import.Duplicates.Select(item => (JsonNode)Item(item))]),
             ["unreadable"] = new JsonArray(),
-            ["inPlace"] = true,
+            ["inPlace"] = false, // an import of an import folder is no import in place (MatPhoto's IsInPlace leaves out Inbox)
             ["cleanup"] = new JsonArray([.. import.Groups.SelectMany(group => group.Items).Where(item => item.Rule is not null && !item.Dismissed).Select(item => (JsonNode)item.Id)]),
             ["rejected"] = import.Rejected,
             ["discarded"] = import.Discarded,
         };
         if (KnowsImportEdits)
         {
-            answer["inbox"] = true;
+            answer["inbox"] = import.Inbox;
             answer["canSkip"] = true;
             answer["waiting"] = import.Waiting;
         }
@@ -616,6 +712,9 @@ internal sealed partial class FakeMatPhoto
         public string Token { get; } = token;
 
         public FakeWaiting Folder { get; } = folder;
+
+        /// <summary>The files lie in an import folder (every import of this fake).</summary>
+        public bool Inbox { get; } = true;
 
         public string State { get; set; } = "analyzing";
 
@@ -667,7 +766,10 @@ internal sealed partial class FakeMatPhoto
 
         public string? Fate { get; set; }
 
-        public string? Rule { get; init; }
+        public string? Rule { get; set; }
+
+        /// <summary>What its rule does: suggest, reject or discard.</summary>
+        public string RuleThen { get; set; } = "suggest";
 
         public bool Dismissed { get; set; }
 

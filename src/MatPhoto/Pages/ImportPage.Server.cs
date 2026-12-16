@@ -301,7 +301,7 @@ public sealed partial class ImportPage
 
     /// <summary>
     /// A move, a new album or a merge of MatPhoto's review: the review is saved first, then the edit; MatPhoto's answer replaces the albums – only the cards it
-    /// changed are built again. A MatPhoto older than the edit: the review again without it (said once).
+    /// changed are built again.
     /// </summary>
     private void EditOnServer(Func<ImportPlan, CancellationToken, Task<ServerImport>> edit, Action? after = null) => Track(EditOnServerAsync(edit, after));
 
@@ -331,12 +331,11 @@ public sealed partial class ImportPage
             ApplyServerAnswer(answer);
             after?.Invoke();
         }
-        catch (BusinessException exception) when (exception.Message == ImportService.ServerUpdateMessage || exception.Field is null)
+        catch (BusinessException exception) when (exception.Field is null)
         {
-            // an older MatPhoto (the review without moving, said once), or the import is no longer in review: as MatPhoto has it now
+            // the import is no longer in review (another device started or cancelled it): as MatPhoto has it now
             _reviewPanel.IsHitTestVisible = true;
-            await OpenAsync(cancellation => ImportService.ServerImportAsync(token, cancellation),
-                exception.Message == ImportService.ServerUpdateMessage ? null : exception.Message, quiet: true);
+            await OpenAsync(cancellation => ImportService.ServerImportAsync(token, cancellation), exception.Message, quiet: true);
         }
         catch (LibraryClosedException)
         {

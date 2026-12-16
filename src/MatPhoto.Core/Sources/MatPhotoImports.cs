@@ -15,10 +15,10 @@ internal static class MatPhotoImports
     public const string Duplicate = "MatPhoto";
 
     /// <summary>
-    /// The import as the review shows it. <paramref name="editsKnown"/> false: this MatPhoto answered a move, a merge or a preview with a bare 404 (older than
-    /// them) – <see cref="ImportPlan.ServerEdits"/> stays off, as for one that sends no <c>canSkip</c>.
+    /// The import as the review shows it. A MatPhoto that sends no <c>canSkip</c> is older than the edits of 15.12.2026 (a file skipped, moved, albums merged, the
+    /// preview): <see cref="ImportPlan.ServerEdits"/> stays off – the only sign of it (a route MatPhoto does not have answers 401 like an expired sign-in).
     /// </summary>
-    public static ServerImport ToImport(MatPhotoImportDto import, Library library, bool editsKnown)
+    public static ServerImport ToImport(MatPhotoImportDto import, Library library)
     {
         var remote = library.RemoteLibraryId;
         var albums = import.AlbumChoices
@@ -46,7 +46,7 @@ internal static class MatPhotoImports
             Duplicates = [.. import.Duplicates.Select(item => ToItem(item, null) with { DuplicateOf = Duplicate })],
             Unreadable = [.. import.Unreadable.Select(item => ToItem(item, null) is var read && read.Error.Length == 0 ? read with { Error = T("nicht lesbar", "unreadable") } : read)],
             CanSkip = import.CanSkip ?? true,
-            ServerEdits = editsKnown && import.CanSkip is not null,
+            ServerEdits = import.CanSkip is not null,
             ServerAlbums = albums,
         };
 

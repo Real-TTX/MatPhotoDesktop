@@ -44,9 +44,6 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     /// <summary>"Abgelehnte nach … Tagen in den Papierkorb" of the library in MatPhoto (<c>GET libraries</c> at the opening; 0 off, also from an older MatPhoto).</summary>
     private int _rejectedTrashDays;
 
-    /// <summary>False once this MatPhoto answered a move, a merge or a preview of its import with a bare 404 (older than them): they are not offered again.</summary>
-    private bool _importEdits = true;
-
     /// <summary>MatPhoto's last answer per import in review: a decision sends the files whose fate changed since.</summary>
     private readonly ConcurrentDictionary<string, ImportPlan> _answers = new(StringComparer.Ordinal);
 
@@ -693,12 +690,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         }
         catch (StorageException ex) when (ex.IsNotFound && !ex.IsAnswered)
         {
-            // an older MatPhoto without the preview of a file of its import
-            if (preview)
-            {
-                _importEdits = false;
-            }
-
+            // no picture of it (asked only of a MatPhoto that has them: ImportPlan.ServerEdits)
             return null;
         }
     }
@@ -737,25 +729,17 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         }
     }
 
-    /// <summary>A move or a merge of the review; a bare 404 is a MatPhoto older than them: never offered again, and said once.</summary>
+    /// <summary>A move or a merge of the review (offered only by a MatPhoto that sends <c>canSkip</c>: ImportPlan.ServerEdits).</summary>
     private async Task<ServerImport> EditImportAsync(Func<Task<MatPhotoImportDto>> edit)
     {
         EnsureWritable();
-        try
-        {
-            return Answered(await edit());
-        }
-        catch (StorageException ex) when (ex.IsNotFound && !ex.IsAnswered)
-        {
-            _importEdits = false;
-            throw new BusinessException(Business.ImportService.ServerUpdateMessage);
-        }
+        return Answered(await edit());
     }
 
     /// <summary>An answer of MatPhoto's import as the review shows it, kept as the last answer of its import (what a decision compares with).</summary>
     private ServerImport Answered(MatPhotoImportDto answer)
     {
-        var import = MatPhotoImports.ToImport(answer, Library, _importEdits);
+        var import = MatPhotoImports.ToImport(answer, Library);
         if (import.State == ServerImportState.Review)
         {
             _answers[import.Token] = import.Plan;

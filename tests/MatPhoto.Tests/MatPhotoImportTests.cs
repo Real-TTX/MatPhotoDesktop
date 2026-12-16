@@ -77,7 +77,7 @@ public sealed class MatPhotoImportTests : IDisposable
             }
             """, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
 
-        var plan = MatPhotoImports.ToImport(dto, library, editsKnown: true).Plan;
+        var plan = MatPhotoImports.ToImport(dto, library).Plan;
 
         // the albums in MatPhoto's order, a group switched off is skipped (its fate kept for later), names as date + title
         Assert.Equal(["4", "5"], plan.Groups.Select(group => group.Key));
@@ -134,10 +134,9 @@ public sealed class MatPhotoImportTests : IDisposable
         var unknown = edited with { Groups = [harbour with { ExistingAlbumPath = "2024/2024.07.14 Bei Oma" }] };
         Assert.Equal("Album", Assert.Throws<BusinessException>(() => MatPhotoImports.ToDecision(unknown, plan, library, start: false)).Field);
 
-        // an older MatPhoto (no canSkip), or one that answered a move with a bare 404: no move, no skip of a file
-        var older = MatPhotoImports.ToImport(dto with { CanSkip = null, Inbox = null, Waiting = null }, library, editsKnown: true).Plan;
-        Assert.Equal((false, false, false, true), (older.ServerEdits, older.SkipsFiles, older.MovesFiles, older.CanSkip));
-        Assert.False(MatPhotoImports.ToImport(dto, library, editsKnown: false).Plan.MovesFiles);
+        // an older MatPhoto (no canSkip): no move, no skip of a file; its import of an import folder is not in place (no inbox)
+        var older = MatPhotoImports.ToImport(dto with { CanSkip = null, Inbox = null, Waiting = null }, library).Plan;
+        Assert.Equal((false, false, false, true, false), (older.ServerEdits, older.SkipsFiles, older.MovesFiles, older.CanSkip, older.InPlace));
         Assert.Equal(("", "2024"), (MatPhotoImports.ServerFolder(AlbumPlace.LibraryTopPath), MatPhotoImports.ServerFolder("2024")));
         Assert.Equal("", MatPhotoImports.PlaceOf("", usesYearFolders: false));
     }
@@ -207,9 +206,9 @@ public sealed class MatPhotoImportTests : IDisposable
         var waits = Assert.Single(await ImportService.WaitingAsync());
         Assert.Equal((1, (string?)null), (waits.Count, waits.Review));
 
-        // "Zuletzt importiert" has it
+        // "Zuletzt importiert" has it (MatPhoto names it after its storage)
         var run = Assert.Single(await ImportService.HistoryAsync(8));
-        Assert.Equal((import.Token, 5, "Backup Anna iPhone"), (run.Token, run.Imported, run.Source));
+        Assert.Equal((import.Token, 5, "Familie"), (run.Token, run.Imported, run.Source));
     }
 
     [Fact]
@@ -228,7 +227,13 @@ public sealed class MatPhotoImportTests : IDisposable
         var refused = await Assert.ThrowsAsync<BusinessException>(() => ImportService.RunOnServerAsync(nameless));
         Assert.Equal(("Bitte das Album benennen.", "group:" + plan.Groups[1].Key), (refused.Message, refused.Field));
         var kept = server.Import(import.Token);
-        Assert.Equal(("review", "2025.05.10 Berlin", "a1"), (kept.State, kept.Groups[1].Name, kept.Groups[0].Album));
+        Assert.Equal(("review", "2025.05.10 Berlin", plan.ServerAlbums.Single(album => album.Path == plan.Groups[0].ExistingAlbumPath).Id), (kept.State, kept.Groups[1].Name, kept.Groups[0].Album));
+
+        // MatPhoto refuses an album without a name on every decision, also when nothing starts (a save for later, the save before a move)
+        Assert.Equal("group:" + plan.Groups[1].Key, (await Assert.ThrowsAsync<BusinessException>(() => ImportService.SaveOnServerAsync(nameless))).Field);
+        Assert.Equal("group:" + plan.Groups[1].Key,
+            (await Assert.ThrowsAsync<BusinessException>(() => ImportService.MoveOnServerAsync(nameless, [plan.Groups[0].Items[0].SourcePath], plan.Groups[1].Key))).Field);
+        Assert.Equal(2, server.Import(import.Token).Groups.Count);
 
         // saved for later: the review is MatPhoto's as it was left, reopened from "Wartet auf dich"
         await ImportService.SaveOnServerAsync(plan with { Groups = [plan.Groups[0], plan.Groups[1] with { Fate = ImportFate.Skip }] });
@@ -236,9 +241,10 @@ public sealed class MatPhotoImportTests : IDisposable
         var reopened = await ImportService.SortOnServerAsync(Assert.Single(await ImportService.WaitingAsync()));
         Assert.Equal((import.Token, ImportFate.Skip), (reopened.Token, reopened.Plan.Groups[1].Fate));
 
-        // cancelled: nothing imported, every file waits again
+        // cancelled: nothing imported, every file waits again (cancelled once more: MatPhoto says yes again)
         await ImportService.CancelOnServerAsync(import.Token);
         Assert.Equal("cancelled", server.Import(import.Token).State);
+        await ImportService.CancelOnServerAsync(import.Token);
         var again = Assert.Single(await ImportService.WaitingAsync());
         Assert.Equal((7, (string?)null), (again.Count, again.Review));
         Assert.Equal(3, CatalogService.Count(PhotoScope.Everything));
@@ -247,25 +253,21 @@ public sealed class MatPhotoImportTests : IDisposable
     [Fact]
     public async Task An_older_matphoto_offers_no_moving_or_skipping_of_files_and_says_so()
     {
-        // older than 15.12.2026: no canSkip – no move, merge, skip of a file or preview
+        // older than 15.12.2026: no canSkip – no move, merge, skip of a file or preview (MatPhoto has no route for them: never asked)
         var server = await OpenAsync();
         server.KnowsImportEdits = false;
         var row = Assert.Single(await ImportService.WaitingAsync());
         var plan = (await ImportService.WaitForServerAsync((await ImportService.SortOnServerAsync(row)).Token)).Plan;
-        Assert.Equal((false, false, false), (plan.ServerEdits, plan.SkipsFiles, plan.MovesFiles));
+        Assert.Equal((false, false, false, false), (plan.ServerEdits, plan.SkipsFiles, plan.MovesFiles, plan.InPlace));
         Assert.NotNull(await ImportService.PreviewAsync(plan, plan.Groups[0].Items[0])); // its thumbnail instead
         Assert.DoesNotContain(server.Requests, request => request.EndsWith("/preview", StringComparison.Ordinal));
 
-        // one that knows the fields but not the move: said once, never offered again
-        server.KnowsImportEdits = true;
-        server.KnowsMoveAndMerge = false;
-        plan = (await ImportService.ServerImportAsync(plan.Token!)).Plan;
-        Assert.True(plan.MovesFiles);
-        var refused = await Assert.ThrowsAsync<BusinessException>(() => ImportService.MoveOnServerAsync(plan, [plan.Groups[0].Items[0].SourcePath], plan.Groups[1].Key));
-        Assert.Equal(ImportService.ServerUpdateMessage, refused.Message);
-        Assert.False((await ImportService.ServerImportAsync(plan.Token!)).Plan.MovesFiles);
+        // a group id MatPhoto does not have (a review sent after another device changed it) is passed over; one that is no number refused
+        var saved = await ImportService.SaveOnServerAsync(plan with { Groups = [.. plan.Groups, plan.Groups[1] with { Key = "999", Fate = ImportFate.Skip }] });
+        Assert.Equal(plan.Groups.Select(group => group.Key), saved.Plan.Groups.Select(group => group.Key));
+        Assert.Equal("groups", (await Assert.ThrowsAsync<BusinessException>(() => ImportService.SaveOnServerAsync(plan with { Groups = [plan.Groups[0] with { Key = "manual:1" }] }))).Field);
 
-        // one without the import API: nothing waits, the history is this computer's
+        // one without the import API (every route of it unknown: its sign-in answers 401): nothing waits, the history is this computer's
         server.KnowsImports = false;
         Assert.Empty(await ImportService.WaitingAsync());
         Assert.Empty(await ImportService.HistoryAsync(8));

@@ -429,10 +429,10 @@ public sealed class InboxWindowTests : IDisposable
         Assert.True(page.SelectionBar.IsVisible);
         Assert.False(Shows(page, "Verschieben nach …") || Shows(page, "Neues Album aus Auswahl") || Shows(page, "Überspringen"));
 
-        // "Import abbrechen" asks; confirmed, MatPhoto cancels it and the files wait again
+        // "Import abbrechen" asks; confirmed, MatPhoto cancels it and the files wait again (an older MatPhoto tells no import folder: they stay where they are)
         page.GetVisualDescendants().OfType<Button>().Single(button => Shows(button, "Import abbrechen")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await TestData.UntilAsync(() => Dialogs.ConfirmDialog.Current is not null, "the question");
-        Assert.Equal("Die Dateien bleiben unter „Wartet auf dich“.", Dialogs.ConfirmDialog.Current!.Message);
+        Assert.Equal("Die Dateien bleiben, wo sie sind.", Dialogs.ConfirmDialog.Current!.Message);
         Dialogs.ConfirmDialog.Current.Answer(true);
         await page.ServerDone;
         await page.WaitingLoaded;
