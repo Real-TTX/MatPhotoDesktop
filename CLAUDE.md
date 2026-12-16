@@ -39,8 +39,14 @@ the value reads it as off, an autostart already set up stays).
     MatPhoto's content hash (a photo whole, a large video by its size and ends), towns offline (60 km; named in the language of the program – München,
     Bayern, Deutschland, Bussolengo without a German name; Munich, Bavaria, Germany in English – and found by both names; the towns of before kept – Saalfelden,
     Bludenz, Vitebsk – and the German name of today – "Kastilien-La Mancha", Sparta, Goleta, Liberec as they are –; no word of an administration – Rødovre,
-    Iloilo, Macerata, Ibiza, East Brunswick, "Mexiko-Stadt" kept; the regions Wien, Lissabon, Berlin, Aichi, Antioquia, Thimphu, Machakos, Nghệ An, "Karlsbader
-    Region", "Oblast Kiew" beside "Stadt Kiew", "Oblast Moskau" –, no ancient name or other place – Akhisar, Aydın, Xincheng, Qingnian, Gubin, Siwa), albums by time
+    Iloilo, Macerata, Ibiza, East Brunswick, "Mexiko-Stadt" kept; the regions Wien, Lissabon, Berlin, Aichi, Antioquia, Thimphu, Machakos, "Nghệ An Province"
+    as kept, "Karlsbader Region", "Oblast Kiew" beside "Stadt Kiew", "Oblast Moskau" –, no ancient name or other place – Akhisar, Aydın, Xincheng, Qingnian,
+    Gubin, Siwa –, no other spelling of the kept name, a test per rule – punctuation (Saint-Louis, King's Lynn, Lee's Summit, Sharm el-Sheikh, Montecatini-Terme;
+    Sankt Petersburg, St. Pölten, St. Gallen kept), more words (Sutton Coldfield, Uccle, Wil, Montreuil, Palma, Mestre, Kushiro, the region Hamburg; Biel,
+    Vitoria kept), marks (Osaka, Kyoto, Cadiz, Lankaran, Ciriè, Chisinau; Brügge, Namür, Meißen kept), the countries German renames no towns of (Meerut, Hoi An,
+    Kaneohe, Acapulco de Juárez, Kalgoorlie, Waikato Region; Neu-Delhi, Mexiko-Stadt, Ho-Chi-Minh-Stadt, Kalifornien, Schottland, Neufundland und Labrador of
+    the fixes), the doubtful ones fixed (Oświęcim – "Auschwitz" finds no town –, Baltiysk, Zelenogradsk, Lüshun, Samarkand, Bengasi, the regions of Gomel,
+    Nairobi and Zhetysu as kept, Zentraljava) –, the German names German really says (München … Gallipoli)), albums by time
     (8 h on another day) and distance (50 km after an hour) named after the town, a named folder as one album (a year: its first photo of that
     year, none: the name as it is), screenshots per month, files without a date apart (named in the language of the program – Bildschirmfotos/Screenshots,
     Ohne Datum/Undated – and put into the album of that month or day of either name, never another album of the day; an English program's screenshot into a
@@ -271,16 +277,25 @@ the value reads it as off, an autostart already set up stays).
   the parts of a town, PPLX, and the records GeoNames marks as twins) – do it only with MatPhoto: it moves photos to other towns, and every index finds
   its towns again once (`GeoPlaces.DataStamp`, below). The German names: language `de`, never colloquial, historic or ended, of the best rank (a preferred
   one, a preferred short one above it – Deutschland –, a short one not preferred below – USA); of several of that rank none where the kept name is one of
-  them ("Liberec", not "Reichenberg"), the kept name with the letters it lacks ("Meißen" for "Meissen"), none where one is the kept name in plain letters,
+  them ("Liberec", not "Reichenberg"), the kept name with the letters it lacks only where they are German ones ("Meißen" for "Meissen"; "Ukmerge" stays,
+  not "Ukmergė"), none where one is the kept name in plain letters,
   with a word in brackets ("Naples (Florida)") or with the word of an administration before or after it, any case (`offices`: "Rødovre Kommune", "Iloilo
   City", "Provinz Macerata", "Ibiza-Stadt", "Municipio Tequila"; "Mexiko-Stadt" of Mexico City stays), else the latest that is not another one with a word in
   front ("Niedersachsen", not "Land Niedersachsen"); a region's is its plain name – the word before it or after a hyphen goes ("Wien", not "Bundesland
   Wien"; "Lissabon", "Thimphu" of "Thimphu-Distrikt", "Antioquia" of "Departamento de Antioquia"; one after a space only where the rest is the kept name
   without its own word, "Machakos" of "Machakos District", else it says which: "Karlsbader Region"), none where that is the kept one ("Präfektur Aichi",
   "Kanton Bern"), the kept one with the letters it lacks ("Nghệ An"), the word kept where another region of the country has that plain name ("Oblast Kiew"
-  and "Stadt Kiew", "Oblast Moskau"); the fixes correct the rest (kind, code, kept name, German name or empty, why: "Kirowsk", "Haltern in Westfalen",
-  "Neuguitanien", "Distrito Federal", an ancient name – "Thyatira" of Akhisar –, another place – "Kuqa" of Xincheng, "Guben" of Gubin –, a name given up –
-  "Allahabad", "Port Elizabeth" – …). Now 1,545 towns and 1,149 regions with a German name of their own, 152 countries. `GeoPlaces` is a port of MatPhoto's. **Kept vs shown:** what is kept stays GeoNames' name (the index's
+  and "Stadt Kiew", "Oblast Moskau"); then none for a town or region where it only spells the kept name otherwise (the countries' are real ones): **1.** only
+  punctuation or an abbreviation differs – apostrophes, a hyphen or a space, "St."/"St"/"Saint"/"Ste." ("Saint-Louis", not "St. Louis"; "Sankt" is German:
+  "Sankt Petersburg" stays), **2.** it holds the kept name and more, whole words without case and marks ("Royal Sutton Coldfield", "Uccle/Ukkel", "Wil SG",
+  "Palma de Mallorca"; a shorter one stays: "Biel", "Vitoria"), **3.** only the marks of its letters differ and it adds more than ä ö ü ß ("Ōsaka", "Cádiz",
+  "Québec", "Lənkəran"; "Brügge", "Meißen", "Namür" stay), **4.** a town or region of US, GB, IN, VN, MX, CA, AU, NZ, IE (German renames none of their towns:
+  "Merath" of Meerut, "Hội An", "Acapulco") but for a real German name of the fixes ("Neu-Delhi", "Mexiko-Stadt", "Ho-Chi-Minh-Stadt", "Kalifornien",
+  "Schottland"); the tool prints how many each rule left out. The fixes come before every rule and correct the rest (kind, code, kept name, German name or
+  empty, why: "Kirowsk", "Haltern in Westfalen", "Neuguitanien", "Distrito Federal", an ancient name – "Thyatira" of Akhisar, "Nisibis" –, another place –
+  "Kuqa" of Xincheng, "Guben" of Gubin –, a name given up – "Allahabad", "Port Elizabeth" –, the name of a German camp or of a time before 1946 – never
+  "Auschwitz" for Oświęcim, "Pillau" –, a spelling of another language or a romanization – "Qazax", "Samarqand", "Chainat" –, a region with an English word
+  – "Gomel Oblast" – or in Indonesian – "Jawa Tengah": "Zentraljava" – …). Now 1,160 towns and 1,032 regions with a German name of their own, 152 countries. `GeoPlaces` is a port of MatPhoto's. **Kept vs shown:** what is kept stays GeoNames' name (the index's
   `City`, the scopes `place:DE/Munich` of Entdecken and MatPhoto, the search's matching); what is shown follows the language of the program when it is
   shown – `GeoPlaces.TownName` (München in a German program, Munich else; a town without a German name keeps its name; a name twice in a country with
   other German names keeps its name), `RegionName`, `CountryName` (GeoNames' German or English name, never RegionInfo), `PlaceName` ("München, Bayern,

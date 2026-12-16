@@ -125,7 +125,7 @@ public sealed class ImportTests : IDisposable
         Assert.Equal("Antioquia", Region(7.4897, -74.8692, "Antioquia")); // not "Departamento de Antioquia"
         Assert.Equal("Thimphu", Region(27.4661, 89.6419, "Thimphu District")); // not "Thimphu-Distrikt"
         Assert.Equal("Machakos", Region(-1.3525, 37.4548, "Machakos County")); // not "Machakos District"
-        Assert.Equal("Nghệ An", Region(18.6667, 105.6667, "Nghệ An Province")); // not "Nghe An"
+        Assert.Equal("Nghệ An Province", Region(18.6667, 105.6667, "Nghệ An Province")); // a region of Vietnam: as kept, not "Nghe An"
         Assert.Equal("Karlsbader Region", Region(50.1813, 12.6401, "Carlsbad Region")); // a word that says which before it
         Assert.Equal("Oblast Kiew", Region(50.2754, 31.7634, "Kyiv Oblast"));
         Assert.Equal("Stadt Kiew", Region(50.4547, 30.5238, "Kyiv City"));
@@ -146,6 +146,118 @@ public sealed class ImportTests : IDisposable
         Assert.Equal("Qingnian", Town(36.8409, 115.7109, "Qingnian")); // not "Linqing"
         Assert.Equal("Gubin", Town(51.9496, 14.7284, "Gubin")); // not "Guben", the German town across the Neisse
         Assert.Equal("Siwa", Town(29.2032, 25.5196, "Sīwah")); // not "Oase Siwa"
+    }
+
+    [Fact]
+    public void A_german_name_is_no_other_punctuation_of_the_kept_name()
+    {
+        // tools/geonames.js, rule 1: apostrophes, a hyphen or a space, "St." or "Saint" say the kept name; "Sankt" is German
+        Assert.Equal("Saint-Louis", Town(47.5921, 7.5592, "Saint-Louis")); // not "St. Louis"
+        Assert.Equal("King's Lynn", Town(52.7517, 0.3952, "King's Lynn")); // not "King’s Lynn"
+        Assert.Equal("Lee's Summit", Town(38.9108, -94.3822, "Lee's Summit")); // not "Lee’s Summit"
+        Assert.Equal("Sharm el-Sheikh", Town(27.9158, 34.3299, "Sharm el-Sheikh")); // not "Sharm el Sheikh"
+        Assert.Equal("Montecatini-Terme", Town(43.8815, 10.7723, "Montecatini-Terme")); // not "Montecatini Terme"
+        Assert.Equal("Sankt Petersburg", Town(59.9386, 30.3141, "Saint Petersburg"));
+        Assert.Equal("St. Pölten", Town(48.2076, 15.6372, "Sankt Pölten"));
+        Assert.Equal("St. Gallen", Region(47.4615, 9.0455, "Saint Gallen")); // the canton's name (a fix)
+    }
+
+    [Fact]
+    public void A_german_name_is_not_the_kept_name_with_more_words()
+    {
+        // rule 2: a German name that holds the kept name and more is none; a shorter one the kept name holds stays
+        Assert.Equal("Sutton Coldfield", Town(52.5667, -1.8167, "Sutton Coldfield")); // not "Royal Sutton Coldfield"
+        Assert.Equal("Uccle", Town(50.8023, 4.3394, "Uccle")); // not "Uccle/Ukkel"
+        Assert.Equal("Wil", Town(47.4615, 9.0455, "Wil")); // not "Wil SG"
+        Assert.Equal("Montreuil", Town(48.8642, 2.4432, "Montreuil")); // not "Montreuil-sous-Bois"
+        Assert.Equal("Palma", Town(39.5694, 2.6502, "Palma")); // not "Palma de Mallorca"
+        Assert.Equal("Mestre", Town(45.4917, 12.2454, "Mestre")); // not "Mestre bei Venedig"
+        Assert.Equal("Kushiro", Town(42.9750, 144.3747, "Kushiro")); // not "Kushiro-shi"
+        Assert.Equal("Hamburg", Region(53.5507, 9.9930, "Hamburg")); // not "Freie und Hansestadt Hamburg"
+        Assert.Equal("Biel", Town(47.1371, 7.2461, "Biel/Bienne"));
+        Assert.Equal("Vitoria", Town(42.8500, -2.6727, "Gasteiz / Vitoria"));
+    }
+
+    [Fact]
+    public void A_german_name_adds_no_letters_but_german_ones()
+    {
+        // rule 3: a German name that differs only in the marks of its letters stays where they are ä ö ü ß
+        Assert.Equal("Osaka", Town(34.6938, 135.5011, "Osaka")); // not "Ōsaka"
+        Assert.Equal("Kyoto", Town(35.0211, 135.7538, "Kyoto")); // not "Kyōto"
+        Assert.Equal("Kyoto", Region(35.0211, 135.7538, "Kyoto"));
+        Assert.Equal("Cadiz", Town(36.5267, -6.2891, "Cadiz")); // not "Cádiz"
+        Assert.Equal("Lankaran", Town(38.7543, 48.8506, "Lankaran")); // not "Lənkəran"
+        Assert.Equal("Ciriè", Town(45.2349, 7.6013, "Ciriè")); // not "Cirié"
+        Assert.Equal("Chisinau", Town(47.0090, 28.8594, "Chisinau")); // not "Chișinău"
+        Assert.Equal("Brügge", Town(51.2089, 3.2242, "Brugge"));
+        Assert.Equal("Namür", Town(50.4669, 4.8675, "Namur"));
+        Assert.Equal("Meißen", Town(51.1616, 13.4737, "Meissen"));
+    }
+
+    [Fact]
+    public void The_towns_of_a_country_german_does_not_rename_keep_their_names()
+    {
+        // rule 4: US, GB, IN, VN, MX, CA, AU, NZ, IE – their towns and regions as kept but for the real German names of the fixes
+        Assert.Equal("Meerut", Town(28.9800, 77.7064, "Meerut")); // not "Merath"
+        Assert.Equal("Hoi An", Town(15.8794, 108.3350, "Hoi An")); // not "Hội An"
+        Assert.Equal("Kaneohe", Town(21.3999, -157.7989, "Kaneohe")); // not "Kāne‘ohe"
+        Assert.Equal("Acapulco de Juárez", Town(16.8494, -99.9089, "Acapulco de Juárez")); // not "Acapulco"
+        Assert.Equal("Kalgoorlie", Town(-30.7461, 121.4742, "Kalgoorlie")); // not "Kalgoorlie-Boulder"
+        Assert.Equal("Waikato Region", Region(-37.7833, 175.2833, "Waikato Region")); // not "Waikato"
+        Assert.Equal("Neu-Delhi", Town(28.6214, 77.2148, "New Delhi"));
+        Assert.Equal("Mexiko-Stadt", Town(19.4285, -99.1277, "Mexico City"));
+        Assert.Equal("Ho-Chi-Minh-Stadt", Town(10.8230, 106.6296, "Ho Chi Minh City"));
+        Assert.Equal("Kalifornien", Region(34.0522, -118.2437, "California"));
+        Assert.Equal("Schottland", Region(55.9521, -3.1965, "Scotland"));
+        Assert.Equal("Neufundland und Labrador", Region(47.5649, -52.7093, "Newfoundland and Labrador")); // not the island, "Neufundland"
+    }
+
+    [Fact]
+    public void A_doubtful_german_name_is_fixed()
+    {
+        // rule 5, tools/geonames-de-fixes.tsv: the name of a German camp or of a time before 1946, a transcription nobody uses, an English region
+        Assert.Equal("Oświęcim", Town(50.0344, 19.2104, "Oświęcim")); // never "Auschwitz" for the town
+        Assert.Equal("Baltiysk", Town(54.6546, 19.9093, "Baltiysk")); // not "Pillau"
+        Assert.Equal("Zelenogradsk", Town(54.9589, 20.4767, "Zelenogradsk")); // not "Cranz"
+        Assert.Equal("Lüshun", Town(38.8000, 121.2667, "Lüshun")); // not "Lüshunkou"
+        Assert.Equal("Samarkand", Town(39.6546, 66.9644, "Samarkand")); // not "Samarqand"
+        Assert.Equal("Bengasi", Town(32.1149, 20.0686, "Benghazi")); // not "Banghazi"
+        Assert.Equal("Homyel’ Voblasc’", Region(52.4345, 30.9754, "Homyel’ Voblasc’")); // not "Gomel Oblast"
+        Assert.Equal("Nairobi County", Region(-1.2833, 36.8167, "Nairobi County")); // not "Nairobi City County"
+        Assert.Equal("Zhetysu Region", Region(45.0156, 78.3739, "Zhetysu Region")); // not "Jetisu Region"
+        Assert.Equal("Zentraljava", Region(-6.9931, 110.4208, "Central Java")); // not "Jawa Tengah"
+        Assert.DoesNotContain("PL/Oświęcim", GeoPlaces.TownsNamed("Auschwitz"));
+    }
+
+    [Theory]
+    [InlineData("DE", "Munich", "München")]
+    [InlineData("IT", "Milan", "Mailand")]
+    [InlineData("IT", "Rome", "Rom")]
+    [InlineData("BE", "Liège", "Lüttich")]
+    [InlineData("BE", "Brugge", "Brügge")]
+    [InlineData("CH", "Geneva", "Genf")]
+    [InlineData("CH", "Neuchâtel", "Neuenburg")]
+    [InlineData("CH", "Sierre", "Siders")]
+    [InlineData("FR", "Strasbourg", "Straßburg")]
+    [InlineData("FR", "Nice", "Nizza")]
+    [InlineData("IR", "Tehran", "Teheran")]
+    [InlineData("IR", "Tabriz", "Täbris")]
+    [InlineData("JP", "Tokyo", "Tokio")]
+    [InlineData("EG", "Cairo", "Kairo")]
+    [InlineData("IQ", "Baghdad", "Bagdad")]
+    [InlineData("RU", "Yaroslavl", "Jaroslawl")]
+    [InlineData("UA", "Zhytomyr", "Schytomyr")]
+    [InlineData("IL", "Petaẖ Tiqva", "Petach Tikwa")]
+    [InlineData("RU", "Saint Petersburg", "Sankt Petersburg")]
+    [InlineData("MX", "Mexico City", "Mexiko-Stadt")]
+    [InlineData("IN", "New Delhi", "Neu-Delhi")]
+    [InlineData("VN", "Ho Chi Minh City", "Ho-Chi-Minh-Stadt")]
+    [InlineData("AM", "Vagharshapat", "Etschmiadsin")]
+    [InlineData("SY", "Tadmur", "Palmyra")]
+    [InlineData("TR", "Gelibolu", "Gallipoli")]
+    public void A_german_name_german_really_says_stays(string code, string kept, string german)
+    {
+        Assert.Equal(german, GeoPlaces.TownName(code, kept));
     }
 
     /// <summary>The town at a position as the program names it, once the name the index keeps of it is the one given.</summary>

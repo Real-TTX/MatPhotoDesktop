@@ -16,8 +16,8 @@
 // The German names are those of alternateNamesV2 with the language "de": never a colloquial or historic one or one that ended, of the best rank – a preferred
 // one, a preferred short one above it ("Deutschland" beside "Bundesrepublik Deutschland"), a short one that is not preferred ("USA") below the others; most
 // carry no mark at all, so several share the best rank: all of them, the latest entry of GeoNames first (an old exonym GeoNames does not mark as historic is
-// mostly an early one: "Reichenberg" before "Liberec"). A German name is empty where it says what the stored name says (germanOf); the fixes correct what
-// GeoNames gets wrong.
+// mostly an early one: "Reichenberg" before "Liberec"). A German name is empty where it says what the stored name says or only spells it otherwise
+// (germanOf); the fixes correct what GeoNames gets wrong.
 const fs = require('fs');
 const path = require('path');
 const readline = require('readline');
@@ -117,18 +117,63 @@ function write() {
   // it says the stored name: that, or the same in plain letters ("Lanus" for "Lanús": the German UI would spell it worse than the English one)
   const says = (de, name) => named(de, name) || plainOf(de, name);
 
+  // ---- no German name of its own: what GeoNames lists under "de" for a town or region and only spells the stored name otherwise -------------------------------
+  // (applied after the rules of germanOf below; the German names of the countries are real ones)
+  const fold = (text, map) => text.replace(/[äöüß]/g, c => map[c]);
+  const umlauts = { plain: { 'ä': 'a', 'ö': 'o', 'ü': 'u', 'ß': 'ss' }, spelt: { 'ä': 'ae', 'ö': 'oe', 'ü': 'ue', 'ß': 'ss' } };
+  const unmarkedLetters = { 'æ': 'ae', 'œ': 'oe', 'ø': 'o', 'đ': 'd', 'ð': 'd', 'ł': 'l', 'ı': 'i', 'ə': 'a', 'ħ': 'h', 'þ': 'th', 'ĳ': 'ij' }; // letters NFD does not split
+  // 1. only punctuation or an abbreviation differs: the name in lower case without apostrophes (' ’ ‘ ʻ ʿ) and dots, a hyphen as a space, "St."/"St"/"Saint"/
+  //    "Ste."/"Sainte" as one – "St. Louis" of Saint-Louis, "Sharm el Sheikh" of Sharm el-Sheikh, "Montecatini Terme", "King’s Lynn", "Lee’s Summit"; "Sankt" is
+  //    German and stays ("Sankt Petersburg" of Saint Petersburg)
+  const punctuated = text => text.normalize('NFC').toLowerCase().replace(/['’‘ʻʼʽʾʿ`´]/g, '').replace(/[.\-‐‑‒–—]/g, ' ')
+    .replace(/(?<![\p{L}\p{N}])(?:saint|sainte|st|ste)(?![\p{L}\p{N}])/gu, 'st').replace(/\s+/g, ' ').trim();
+  // the same without its marks either ("Ōsaka" → "osaka", "Đà Nẵng" → "da nang", "Lənkəran" → "lankaran", "Kāne‘ohe" → "kaneohe")
+  const unmarked = text => punctuated(text).normalize('NFD').replace(marks, '').replace(/[æœøđðłıəħþĳ]/g, c => unmarkedLetters[c]).replace(/ß/g, 'ss');
+  // 2. the German name holds the stored name and more (whole words, any case, without marks): "Royal Sutton Coldfield", "London Borough of Sutton", "Croydon,
+  //    London", "Wil SG", "Uccle/Ukkel", "Montreuil-sous-Bois", "Oaxaca de Juárez", "Palma de Mallorca", "Mestre bei Venedig", "Thanh pho Tra Vinh",
+  //    "Kushiro-shi"; a shorter one the stored name holds stays ("Biel" of Biel/Bienne, "Vitoria" of Gasteiz / Vitoria)
+  const words = text => unmarked(text).split(/[^\p{L}\p{N}]+/u).filter(w => w.length > 0);
+  const holds = (de, name) => {
+    const [d, n] = [words(de), words(name)];
+    return n.length > 0 && d.length > n.length && d.some((_, i) => n.every((w, j) => d[i + j] === w));
+  };
+  // 3. only the marks of the letters differ: the German name stays where what it adds are German letters, ä ö ü ß ("Brügge" of Brugge, "Meißen" of Meissen,
+  //    "Namür"), else none ("Ōsaka", "Kyōto", "Cádiz", "Québec", "Hội An", "Lənkəran", "Cirié" of Ciriè, "Ukmergė", "Chișinău": shown as stored)
+  const sameLetters = (de, name) => unmarked(de) === unmarked(name) || unmarked(fold(de.toLowerCase(), umlauts.spelt)) === unmarked(fold(name.toLowerCase(), umlauts.spelt));
+  const germanLetters = (de, name) => Object.values(umlauts).some(map => fold(punctuated(de), map) === fold(punctuated(name), map));
+  // 4. the countries whose towns German does not rename: what GeoNames lists as German there are transliterations and spellings ("Merath" of Meerut, "Hội An",
+  //    "Kāne‘ohe", "Kalgoorlie-Boulder"), their regions alike; a real German name there is a fix ("Neu-Delhi", "Mexiko-Stadt", "Kalifornien", "Schottland")
+  const unrenamed = new Set(['US', 'GB', 'IN', 'VN', 'MX', 'CA', 'AU', 'NZ', 'IE']);
+  // the rule that leaves the German name of a town or region out, 0 for none
+  const noneBy = (kindOf, code, de, name) => {
+    if (kindOf === 'country') return 0;
+    if (punctuated(de) === punctuated(name)) return 1;
+    if (holds(de, name)) return 2;
+    if (sameLetters(de, name) && !germanLetters(de, name)) return 3;
+    return unrenamed.has(code) ? 4 : 0;
+  };
+  const leftOut = { town: [0, 0, 0, 0, 0], region: new Map() }; // what each rule left out: towns by rule, regions by CC/name
+
   // The German name to show for a stored name, empty where there is none or it says the same (shown as stored). Of the names of the best rank: none where the
   // stored name is one of them, also with the word of its administration ("Rødovre Kommune", "Iloilo City") – GeoNames knows it as German, the others are older
-  // exonyms ("Liberec", not "Reichenberg"; "Esztergom", not "Gran"); the stored name with the letters it lacks ("Ukmergė" for "Ukmerge", "Meißen" for
-  // "Meissen"); none where one is the stored name in plain letters ("Pecs" for "Pécs", not "Fünfkirchen"); else the latest that is not another one with a word in
-  // front ("Niedersachsen", not "Land Niedersachsen"). A region's is its plain name ("Wien", not "Bundesland Wien"; none for "Präfektur Aichi" of Aichi; the
-  // stored one with the letters it lacks: "Nghệ An" of "Nghệ An Province" for "Provinz Nghe An"), unless another region of the country has that plain name too
-  // ("Oblast Kiew" and "Stadt Kiew", "Gespanschaft Zagreb" beside the city Zagreb).
+  // exonyms ("Liberec", not "Reichenberg"; "Esztergom", not "Gran"); the stored name with the letters it lacks (shown only where they are German ones, rule 3:
+  // "Meißen" for "Meissen", not "Ukmergė" for "Ukmerge"); none where one is the stored name in plain letters ("Pecs" for "Pécs", not "Fünfkirchen"); else the
+  // latest that is not another one with a word in front ("Niedersachsen", not "Land Niedersachsen"). A region's is its plain name ("Wien", not "Bundesland Wien";
+  // none for "Präfektur Aichi" of Aichi; the stored one with the letters it lacks: "Nghệ An" of "Nghệ An Province" for "Provinz Nghe An"), unless another region
+  // of the country has that plain name too ("Oblast Kiew" and "Stadt Kiew", "Gespanschaft Zagreb" beside the city Zagreb). Then none where it only spells the
+  // stored name otherwise (rules 1–4 above); the fixes before all of it.
   const germanOf = (kindOf, code, id, stored) => {
     const name = clean(stored);
     if (!name) return '';
     const fix = fixes.get([kindOf, code, name].join('\t'));
     if (fix !== undefined) return fix === name ? '' : fix;
+    const de = fromGeoNames(kindOf, code, id, name);
+    const rule = de ? noneBy(kindOf, code, de, name) : 0;
+    if (rule && kindOf === 'town') leftOut.town[rule]++;
+    if (rule && kindOf === 'region') leftOut.region.set(code + '/' + name, rule);
+    return rule ? '' : de;
+  };
+  const fromGeoNames = (kindOf, code, id, name) => {
     const names = german[kindOf].get((id || '').trim()) || [];
     if (names.length === 0 || names.some(de => named(de, name))) return '';
     const fuller = names.find(de => !says(de, name) && plainOf(name, de));
@@ -247,4 +292,7 @@ function write() {
   const countriesDe = countries.filter(c => c.split('\t')[2]).length;
   console.log(`${towns.length} towns${keep ? ` kept (found in the dumps by name ${counted.name}, by position ${counted.position}, not ${counted.none})` : ' of the dumps'}, `
     + `${townsDe} with a German name of their own, ${regionsDe.size} regions with one; ${countries.length} countries (${countriesDe}) written to ${target}`);
+  const regionsBy = rule => [...leftOut.region.values()].filter(r => r === rule).length;
+  console.log(`only spelt otherwise, left out (towns/regions): 1 punctuation ${leftOut.town[1]}/${regionsBy(1)}, 2 holds the stored name ${leftOut.town[2]}/${regionsBy(2)}, `
+    + `3 marks ${leftOut.town[3]}/${regionsBy(3)}, 4 country ${leftOut.town[4]}/${regionsBy(4)}`);
 }
