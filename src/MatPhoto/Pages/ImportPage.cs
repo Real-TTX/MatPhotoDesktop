@@ -299,14 +299,25 @@ public sealed partial class ImportPage : UserControl
             });
         }
 
-        var card = Ui.Card(new StackPanel
+        var body = new StackPanel
         {
             Spacing = 12,
-            Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "download", Size = 16 }, Ui.Text(T("Wartet auf dich", "Waiting for you"), weight: FontWeight.SemiBold) } }, list },
-        }, new Thickness(18, 14));
+            Children = { new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new MatIcon { Icon = "download", Size = 16 }, Ui.Text(T("Wartet auf dich", "Waiting for you"), weight: FontWeight.SemiBold) } } },
+        };
+        if (ImportService.ImportsLeftIndex)
+        {
+            // an index of before showed them as albums: where they went, said while this library is open
+            body.Children.Add(new TextBlock { Text = ImportsMovedNote, TextWrapping = TextWrapping.Wrap, FontSize = MatTokens.Type.FsSm }.Themed("MatText.Muted"));
+        }
+
+        body.Children.Add(list);
+        var card = Ui.Card(body, new Thickness(18, 14));
         AutomationProperties.SetName(card, T("Wartet auf dich", "Waiting for you"));
         return card;
     }
+
+    /// <summary>What "Wartet auf dich" says once the index of before let the import folder go.</summary>
+    internal static string ImportsMovedNote => T("Fotos in „Imports“ warten jetzt hier – auch Alben, die dort lagen.", "Photos in “Imports” now wait here – albums that were there too.");
 
     /// <summary>"Zuletzt importiert": the last imports of this computer into the open library (and MatPhoto's of a MatPhoto library), each with its albums to open.</summary>
     private Control? HistoryCard(IReadOnlyList<ImportRun> runs)

@@ -302,6 +302,20 @@ public static class LibraryService
             SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Offline, ex.Message));
         }
 
+        // an index of before that read the import folder as albums: the first scan lets them go at once (its photos wait under "Wartet auf dich" now)
+        try
+        {
+            if (session.Source.Root is not null && IsOpen(session) && session.Store.HoldsImportsFolder())
+            {
+                session.ImportsLeftIndex = true;
+                session.Store.WantScan();
+            }
+        }
+        catch (LibraryClosedException)
+        {
+            // closed (or another library opened) while it opened
+        }
+
         // the first scan is decided with what the index says now, at the opening: what happens after it (a change, an import) does not start another one
         FirstScan firstScan;
         lock (Gate)

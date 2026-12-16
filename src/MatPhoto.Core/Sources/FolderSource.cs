@@ -1070,7 +1070,10 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 
     /// <summary>
     /// A file of the import folder sorted into an album: moved on the share (one move – never a copy and a delete) with its sidecar (Adobe's of its name becomes
-    /// its own; one another photo of that name shares is copied and stays for it), and a journal line <c>Moved</c>, so the other computers take it in.
+    /// its own; one another photo of that name shares is copied and stays for it), and a journal line <c>Moved</c>, so the other computers take it in. Once the
+    /// photo moved it is imported, whatever follows: a sidecar that cannot follow stays where it was (logged), the line is written, and an index that cannot
+    /// take it now (the library closed meanwhile, a share away) catches up at the next scan. The index loses the row of the import folder an index of before
+    /// may still hold.
     /// </summary>
     private ImportedFile SortIntoAlbum(CatalogStore store, string root, string sourcePath, string target, string albumPath)
     {
@@ -1078,23 +1081,40 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         var sidecar = SourceSidecars(sourcePath).FirstOrDefault();
         var shared = sidecar is not null && !sidecar.Equals(LibraryLayout.SidecarOf(sourcePath), StringComparison.OrdinalIgnoreCase) && HasNamesake(sourcePath);
         File.Move(sourcePath, target);
+        var path = LibraryLayout.ToLibrary(root, target);
         if (sidecar is not null && !File.Exists(LibraryLayout.SidecarOf(target)))
         {
-            if (shared)
+            try
             {
-                File.Copy(sidecar, LibraryLayout.SidecarOf(target));
-                File.SetLastWriteTimeUtc(LibraryLayout.SidecarOf(target), File.GetLastWriteTimeUtc(sidecar));
+                if (shared)
+                {
+                    File.Copy(sidecar, LibraryLayout.SidecarOf(target));
+                    File.SetLastWriteTimeUtc(LibraryLayout.SidecarOf(target), File.GetLastWriteTimeUtc(sidecar));
+                }
+                else
+                {
+                    File.Move(sidecar, LibraryLayout.SidecarOf(target));
+                }
             }
-            else
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                File.Move(sidecar, LibraryLayout.SidecarOf(target));
+                Log.Warning($"Import: the sidecar of {path} stays in the import folder ({ex.Message})");
             }
         }
 
-        var path = LibraryLayout.ToLibrary(root, target);
-        Reindex(store, [path]);
-        store.AddFolder(albumPath);
+        // never throws (a journal that cannot be written is logged): the other computers take the photo with its sidecar, else at their next scan
         Journal([Entry(JournalChange.Moved, path, from)]);
+        try
+        {
+            store.Delete([from]);
+            Reindex(store, [path]);
+            store.AddFolder(albumPath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or LibraryClosedException)
+        {
+            Log.Info($"Import: {path} comes into the index with the next scan ({ex.GetType().Name})");
+        }
+
         return new ImportedFile(path);
     }
 

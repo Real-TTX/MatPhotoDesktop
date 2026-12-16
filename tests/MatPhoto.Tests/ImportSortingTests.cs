@@ -153,6 +153,55 @@ public sealed class ImportSortingTests : IDisposable
     }
 
     [Fact]
+    public async Task A_sorted_photo_leaves_the_row_of_an_index_of_before_is_imported_when_its_sidecar_cannot_follow_and_the_opening_lets_the_import_folder_go()
+    {
+        var library = _data.Samples("NAS");
+        var month = Path.Combine(library, "Imports", "Backup Anna iPhone", "2025", "2025.05");
+        InboxCard.Write(month);
+        var photo = Path.Combine(month, "IMG_20250503_120000.jpg");
+        XmpSidecar.Write(photo, new PhotoMarks { Rating = 4 }, DevelopSettings.Default);
+        await TestData.OpenFolderAsync(library);
+
+        // an index of before held the file of the import folder as a photo of an album
+        var store = LibraryService.Session!.Store;
+        store.Move(TestData.Photo("IMG_2041.JPG").Path, "Imports/Backup Anna iPhone/2025/2025.05/IMG_20250503_120000.jpg", "Imports/Backup Anna iPhone/2025/2025.05", "IMG_20250503_120000.jpg");
+
+        // its sidecar cannot follow (a folder of that name in the album; on a share: a sidecar another program holds open)
+        Directory.CreateDirectory(Path.Combine(library, "2025", "2025.05.03 Wanderung im Harz", "IMG_20250503_120000.jpg.xmp"));
+        var plan = await ImportService.AnalyzeAsync(Path.GetDirectoryName(Path.GetDirectoryName(month))!);
+        var day = plan.Groups.Single(group => group.Items.Any(item => item.FileName == "IMG_20250503_120000.jpg"));
+        var result = await ImportService.RunAsync(plan with { Groups = [day] }, move: false);
+
+        // the photo is in its album and counts as imported; its sidecar waits in the import folder; no row of the import folder is left
+        Assert.Equal((day.ImportCount, 0), (result.Imported, result.Failed));
+        Assert.True(File.Exists(Path.Combine(library, "2025", "2025.05.03 Wanderung im Harz", "IMG_20250503_120000.jpg")));
+        Assert.False(File.Exists(photo));
+        Assert.True(File.Exists(LibraryLayout.SidecarOf(photo)));
+        Assert.Equal("2025/2025.05.03 Wanderung im Harz", TestData.Photo("IMG_20250503_120000.jpg").AlbumPath);
+        Assert.DoesNotContain(CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items, item => LibraryLayout.IsImportsPath(item.Path));
+        Assert.Contains("IMG_20250503_120000.jpg", string.Concat(Directory.GetFiles(LibraryLayout.JournalDirectory(library), "*.jsonl").Select(File.ReadAllText)));
+
+        // another computer with an index of before: the opening says so and its first scan lets the import folder go at once (no scan at the start set)
+        _data.UseComputer("ben-pc");
+        await TestData.OpenFolderAsync(library);
+        LibraryService.Session!.Store.Move(TestData.Photo("P1050101.JPG").Path, "Imports/Backup Anna iPhone/Alt/P1050101.JPG", "Imports/Backup Anna iPhone/Alt", "P1050101.JPG");
+        LibraryService.Session.Store.AddFolder("Imports/Backup Anna iPhone/Alt");
+        _data.UseComputer("anna-pc");
+        await LibraryService.OpenAsync();
+        Assert.False(ImportService.ImportsLeftIndex);
+        _data.UseComputer("ben-pc");
+        await LibraryService.OpenAsync();
+        Assert.True(ImportService.ImportsLeftIndex);
+        for (var waited = 0; waited < 200 && CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Any(item => LibraryLayout.IsImportsPath(item.Path)); waited++)
+        {
+            await Task.Delay(50);
+        }
+
+        Assert.DoesNotContain(CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items, item => LibraryLayout.IsImportsPath(item.Path));
+        Assert.DoesNotContain(AlbumService.List(), album => LibraryLayout.IsImportsPath(album.Path));
+    }
+
+    [Fact]
     public async Task A_folder_the_library_lies_in_or_one_of_the_library_is_refused_but_a_neighbour_of_a_longer_name_is_not()
     {
         var library = Path.Combine(_data.Folder, "Fotos");

@@ -640,6 +640,12 @@ public static partial class ImportService
         }
     }
 
+    /// <summary>
+    /// The open library's index held the import folder as albums when it was opened (a MatPhoto before the import folder read <c>Imports</c> as albums – also
+    /// ones a person made there): its photos are no longer in the library's views but wait under "Wartet auf dich", which the import page says.
+    /// </summary>
+    public static bool ImportsLeftIndex => LibraryService.Session?.ImportsLeftIndex == true;
+
     /// <summary>"Wartet auf dich": what waits to be sorted in the open library (<see cref="Sources.IPhotoSource.ListWaitingAsync"/>); nothing when it cannot tell now.</summary>
     public static async Task<IReadOnlyList<WaitingImport>> WaitingAsync(CancellationToken cancellationToken = default)
     {
