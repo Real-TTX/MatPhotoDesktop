@@ -91,6 +91,13 @@ public static class GeoPlaces
     public static string TownName(string countryCode, string city) =>
         CoreLanguage.IsGerman && Data.Value.GermanTowns.TryGetValue((countryCode, city), out var german) ? german : city;
 
+    /// <summary>
+    /// Every name a town the index keeps goes by: GeoNames' (Munich) and the German one (München), whatever the program speaks – the import finds an album an import
+    /// of before or of the program in the other language named after it.
+    /// </summary>
+    public static IReadOnlyList<string> TownNames(string countryCode, string city) =>
+        Data.Value.GermanTowns.TryGetValue((countryCode, city), out var german) ? [city, german] : [city];
+
     /// <summary>The name of the region of a town as the program shows it (Bayern, Bavaria), or null.</summary>
     public static string? RegionName(Place place) => CoreLanguage.IsGerman && place.GermanRegion is { } german ? german : place.Region;
 

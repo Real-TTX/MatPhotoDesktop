@@ -904,6 +904,8 @@ public static partial class ImportService
             Longitude = metadata.Longitude,
             Place = place is null ? null : GeoPlaces.TownName(place),
             Country = place is null ? null : GeoPlaces.CountryName(place.CountryCode),
+            City = place?.City,
+            CountryCode = place?.CountryCode,
             CameraModel = metadata.CameraModel,
             IsScreenshot = MetadataReader.IsScreenshot(format.Kind, metadata, file.Name),
         };
@@ -1035,7 +1037,8 @@ public static partial class ImportService
     /// <summary>
     /// The album the library has already for a suggestion (as MatPhoto's import finds it): for a folder the album of the same date and name; for photos close in
     /// time the album of that day with the same title, else the one album of that day (the photos of the phone join the album the photos of the camera of that
-    /// day are in). Screenshots and files without a date go into the album of their name, which the run finds itself.
+    /// day are in). A title that is a town matches by each of its names (<see cref="TitlesOf"/>): an import of before or of the program in the other language
+    /// named the album otherwise. Screenshots and files without a date go into the album of their name, which the run finds itself.
     /// </summary>
     private static ImportGroup WithExisting(ImportGroup group, IReadOnlyList<AlbumRecord> albums)
     {
@@ -1044,10 +1047,29 @@ public static partial class ImportService
             return group;
         }
 
+        var titles = TitlesOf(group);
         var sameDay = albums.Where(album => album.Date == group.Date && !LibraryLayout.IsYearFolder(album.Path)).ToList();
-        var named = sameDay.Where(album => album.Title.Equals(group.Title, StringComparison.CurrentCultureIgnoreCase)).ToList();
+        var named = sameDay.Where(album => titles.Contains(album.Title)).ToList();
         var existing = named.Count == 1 ? named[0] : group.Reason != ImportReason.Folder && named.Count == 0 && sameDay.Count == 1 ? sameDay[0] : null;
         return existing is null ? group : group with { ExistingAlbumPath = existing.Path, Title = existing.Title };
+    }
+
+    /// <summary>
+    /// The titles an album of the library may carry for a group: its own, and where the import named it after a town (not a folder a person named) each name of
+    /// that town – GeoNames' (Munich: what an import of before 16.12.2026 and an English program call it) and the German one (München: a German program) –, case ignored.
+    /// </summary>
+    private static HashSet<string> TitlesOf(ImportGroup group)
+    {
+        var titles = new HashSet<string>(StringComparer.CurrentCultureIgnoreCase) { group.Title };
+        if (group.Reason == ImportReason.Place && group.Place is { } place && place == group.Title)
+        {
+            foreach (var item in group.Items.Where(item => item.Place == place && item.City is not null && item.CountryCode is not null).DistinctBy(item => (item.CountryCode, item.City)))
+            {
+                titles.UnionWith(GeoPlaces.TownNames(item.CountryCode!, item.City!));
+            }
+        }
+
+        return titles;
     }
 
     /// <summary>

@@ -92,6 +92,16 @@ public sealed record ImportItem
     /// <summary>The country it was taken in, named in the language of the program (Deutschland, Germany: <c>GeoPlaces.CountryName</c>), or null.</summary>
     public string? Country { get; init; }
 
+    /// <summary>
+    /// The town of <see cref="Place"/> as the index keeps it – GeoNames' name (Munich) with its country (<see cref="CountryCode"/>) –, or null (MatPhoto's review too):
+    /// the album of that day an import named before is found by either name of the town ("2026.03.08 Lisbon" of an import of before 16.12.2026, "Lissabon" of a
+    /// German one, "Lisbon" of an English one: <c>ImportService.Suggest</c>).
+    /// </summary>
+    public string? City { get; init; }
+
+    /// <summary>The code of the country of <see cref="City"/> (DE), or null.</summary>
+    public string? CountryCode { get; init; }
+
     /// <summary>The fingerprint of its content (<c>ContentHash</c>); empty when it could not be read.</summary>
     public string ContentHash { get; init; } = "";
 

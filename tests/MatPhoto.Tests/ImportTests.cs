@@ -213,6 +213,28 @@ public sealed class ImportTests : IDisposable
         Assert.Equal("Sommer am See", groups[0].Title);
     }
 
+    [Fact]
+    public void The_album_of_the_day_is_found_by_either_name_of_its_town()
+    {
+        // an import of before 16.12.2026 named the album after GeoNames' name (Lisbon), a German program names it Lissabon, an English one Lisbon – each finds the
+        // other's album of that day beside a second album of the day, and keeps its name
+        AlbumRecord Album(string path) => new() { Path = path, Name = LibraryLayout.NameOf(path), Date = AlbumNames.Parse(LibraryLayout.NameOf(path)).Date, Title = AlbumNames.Parse(LibraryLayout.NameOf(path)).Title };
+        var albums = new[] { Album("2026/2026.03.08 Lisbon"), Album("2026/2026.03.08 Sintra"), Album("2026/2026.03.09 Lissabon"), Album("2026/2026.03.09 Cascais"), Album("2026/2026.03.10 Porto"), Album("2026/2026.03.10 Braga") };
+        ImportItem InLisbon(DateTime taken) => Item(taken, (38.71, -9.14), GeoPlaces.TownName("PT", "Lisbon")) with { City = "Lisbon", CountryCode = "PT" };
+
+        var german = ImportService.Suggest([InLisbon(new DateTime(2026, 3, 8, 10, 0, 0)), InLisbon(new DateTime(2026, 3, 10, 10, 0, 0))], albums);
+        Assert.Equal([("2026/2026.03.08 Lisbon", "Lisbon"), ("", "Lissabon")], german.Select(group => (group.ExistingAlbumPath, group.Title))); // Porto and Braga: neither is Lisbon
+        using (GermanTexts.English())
+        {
+            var english = ImportService.Suggest([InLisbon(new DateTime(2026, 3, 9, 10, 0, 0))], albums);
+            Assert.Equal(("2026/2026.03.09 Lissabon", "Lissabon"), (english[0].ExistingAlbumPath, english[0].Title));
+        }
+
+        // a folder's name is no town: only its own name finds an album
+        var folder = ImportService.Suggest([InLisbon(new DateTime(2026, 3, 8, 10, 0, 0)) with { SourceFolder = "Lissabon" }], albums);
+        Assert.Equal(("", "Lissabon"), (folder[0].ExistingAlbumPath, folder[0].Title));
+    }
+
     [MagickFact]
     public async Task A_photo_the_library_has_is_found_by_its_content_under_any_name_and_the_index_keeps_the_hash_until_the_file_changes()
     {
