@@ -291,10 +291,10 @@ public static partial class ImportService
 
     /// <summary>
     /// The albums a group can go into, the ones whose date is nearest to <paramref name="near"/> first (albums without a date at the end); never a year
-    /// folder.
+    /// folder. <paramref name="albums"/>: <see cref="AlbumService.List"/> read once by the caller (null: read now).
     /// </summary>
-    public static IReadOnlyList<AlbumRecord> AlbumChoices(DateOnly? near) =>
-        [.. AlbumService.List()
+    public static IReadOnlyList<AlbumRecord> AlbumChoices(DateOnly? near, IReadOnlyList<AlbumRecord>? albums = null) =>
+        [.. (albums ?? AlbumService.List())
             .Where(album => !LibraryLayout.IsYearFolder(album.Path) && !LibraryLayout.IsImportsPath(album.Path))
             .OrderBy(album => album.Date is { } date && near is { } day ? Math.Abs(date.DayNumber - day.DayNumber) : int.MaxValue)
             .ThenByDescending(album => album.Date ?? DateOnly.MinValue)

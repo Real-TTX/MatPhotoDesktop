@@ -44,6 +44,11 @@ public static class AlbumService
 
     public static AlbumRecord? Find(string path) => LibraryService.Session?.Store.Albums().FirstOrDefault(album => album.Path.Equals(path, StringComparison.OrdinalIgnoreCase));
 
+    /// <summary>Every folder of the index by its path (what <see cref="Find"/> looks through), read once – for a page that looks up many.</summary>
+    public static IReadOnlyDictionary<string, AlbumRecord> Index() =>
+        (LibraryService.Session?.Store.Albums() ?? []).GroupBy(album => album.Path, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(group => group.Key, group => group.First(), StringComparer.OrdinalIgnoreCase);
+
     /// <summary>The folder an album with this date and title gets: in <paramref name="parent"/>, else at "Oberste Ebene" (its year folder when the library uses them).</summary>
     public static string PathFor(DateOnly? date, string title, string? parent = null)
     {

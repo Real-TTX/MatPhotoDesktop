@@ -181,10 +181,10 @@ public static partial class ImportService
 
     /// <summary>
     /// The albums a group of a review can go into, the ones of the dates nearest to <paramref name="near"/> first: of the library (<see cref="AlbumChoices"/>), of
-    /// MatPhoto's review its album choices of this library.
+    /// MatPhoto's review its album choices of this library. <paramref name="albums"/>: <see cref="AlbumService.List"/> read once by the caller (null: read now).
     /// </summary>
-    public static IReadOnlyList<string> AlbumChoicePaths(ImportPlan plan, DateOnly? near) => plan.Token is null
-        ? [.. AlbumChoices(near).Select(album => album.Path)]
+    public static IReadOnlyList<string> AlbumChoicePaths(ImportPlan plan, DateOnly? near, IReadOnlyList<AlbumRecord>? albums = null) => plan.Token is null
+        ? [.. AlbumChoices(near, albums).Select(album => album.Path)]
         : [.. plan.ServerAlbums
             .Where(album => !LibraryLayout.IsYearFolder(album.Path) && !LibraryLayout.IsImportsPath(album.Path))
             .OrderBy(album => album.Date is { } date && near is { } day ? Math.Abs(date.DayNumber - day.DayNumber) : int.MaxValue)

@@ -51,6 +51,13 @@ public sealed partial class ImportPage
     private readonly Button _discardSelection = Ui.Button("trash", T("Verwerfen", "Discard"));
     private readonly Button _clearSelection = new() { Content = new MatIcon { Icon = "x", Size = 16 }, Padding = new Thickness(8, 6), VerticalAlignment = VerticalAlignment.Center };
     private List<Task> _loads = [];
+
+    /// <summary>
+    /// The albums of the library while a review is shown, read once per showing (a review of hundreds of albums asks the index once, not per card, keystroke or
+    /// change of "Neue Alben in"): every folder by its path, and the list the field Album offers.
+    /// </summary>
+    private (IReadOnlyDictionary<string, AlbumRecord> Index, IReadOnlyList<AlbumRecord> List)? _libraryAlbums;
+
     private string? _anchor;
     private (Point Start, string Key, bool Narrow)? _press;
 
@@ -268,6 +275,7 @@ public sealed partial class ImportPage
     /// <summary>Forgets the albums, tiles and choices of a review.</summary>
     private void ClearReview()
     {
+        _libraryAlbums = null;
         _cards.Clear();
         _cardsPanel.Children.Clear();
         _cleanupTiles.Clear();
@@ -298,6 +306,7 @@ public sealed partial class ImportPage
         _pictures?.Cancel();
         _pictures = new CancellationTokenSource();
         _loads = [];
+        _libraryAlbums = null;
         _cards.Clear();
         _cardsPanel.Children.Clear();
         foreach (var group in _groups)
@@ -531,6 +540,12 @@ public sealed partial class ImportPage
 
     private ImportGroup? GroupOf(string key) => _groups.FirstOrDefault(group => group.Key == key);
 
+    private (IReadOnlyDictionary<string, AlbumRecord> Index, IReadOnlyList<AlbumRecord> List) LibraryAlbums() =>
+        _libraryAlbums ??= (AlbumService.Index(), AlbumService.List());
+
+    /// <summary>The album of the library at this path (<see cref="AlbumService.Find"/> through the albums read once), or null.</summary>
+    private AlbumRecord? FindAlbum(string path) => LibraryAlbums().Index.GetValueOrDefault(path);
+
     private GroupCard BuildCard(ImportGroup group)
     {
         var key = group.Key;
@@ -563,7 +578,8 @@ public sealed partial class ImportPage
         // "Album": a new album, or one of the library – the ones of the dates nearest first
         var choices = new List<object> { NewAlbumChoice };
         var plan = _plan ?? new ImportPlan();
-        choices.AddRange(ImportService.AlbumChoicePaths(plan, group.Date ?? (group.Items.Count > 0 && group.Items[0].TakenDate != default ? DateOnly.FromDateTime(group.Items[0].TakenDate) : null)));
+        choices.AddRange(ImportService.AlbumChoicePaths(plan, group.Date ?? (group.Items.Count > 0 && group.Items[0].TakenDate != default ? DateOnly.FromDateTime(group.Items[0].TakenDate) : null),
+            plan.Token is null ? LibraryAlbums().List : null));
         if (group.ExistingAlbumPath.Length > 0 && !choices.Contains(group.ExistingAlbumPath))
         {
             choices.Insert(1, group.ExistingAlbumPath);
@@ -609,7 +625,7 @@ public sealed partial class ImportPage
             else if (LibraryService.Current is { } library && AlbumNames.Compose(current.Date, current.Title, library.AlbumDateFormat).Length > 0)
             {
                 var path = plan.Token is null ? AlbumService.PlannedPath(null, current.Date, current.Title, Into) : ImportService.ServerAlbumPath(current, Into);
-                where = AlbumService.Find(path) is null ? F("→ {0} (neu)", "→ {0} (new)", path) : F("→ {0} (vorhanden)", "→ {0} (exists)", path);
+                where = FindAlbum(path) is null ? F("→ {0} (neu)", "→ {0} (new)", path) : F("→ {0} (vorhanden)", "→ {0} (exists)", path);
             }
             else
             {
@@ -679,7 +695,7 @@ public sealed partial class ImportPage
             if (chosen.Length > 0)
             {
                 // the name shows the album it goes into (and stays when "Neues Album" is chosen again) – one MatPhoto offers by its folder's name
-                var (albumDate, albumTitle) = AlbumService.Find(chosen) is { } record ? (record.Date, record.Title) : AlbumNames.Parse(LibraryLayout.NameOf(chosen));
+                var (albumDate, albumTitle) = FindAlbum(chosen) is { } record ? (record.Date, record.Title) : AlbumNames.Parse(LibraryLayout.NameOf(chosen));
                 date.SelectedDate = albumDate?.ToDateTime(TimeOnly.MinValue);
                 title.Text = albumTitle;
             }
@@ -854,15 +870,13 @@ public sealed partial class ImportPage
         return entry;
     }
 
-    /// <summary>The thumbnails of files: the first <see cref="StripShown"/>, the rest behind "+n".</summary>
+    /// <summary>The thumbnails of files: the first <see cref="StripShown"/>, the rest made behind "+n" when it is clicked.</summary>
     private WrapPanel Strip(IReadOnlyList<ImportItem> items, List<Task>? loads, Dictionary<string, Action>? tiles, string? groupKey = null)
     {
         var strip = new WrapPanel();
-        for (var index = 0; index < items.Count; index++)
+        foreach (var item in items.Take(StripShown))
         {
-            var tile = Tile(items[index], loads, index < StripShown, tiles, groupKey);
-            tile.IsVisible = index < StripShown;
-            strip.Children.Add(tile);
+            strip.Children.Add(Tile(item, loads, tiles, groupKey));
         }
 
         if (items.Count > StripShown)
@@ -872,15 +886,15 @@ public sealed partial class ImportPage
             ToolTip.SetTip(more, F("Alle {0} Dateien zeigen", "Show all {0} files", items.Count));
             more.Click += (_, _) =>
             {
+                // the other tiles are made only now: a review of thousands of files builds what it shows (a tile's place in the selection is its file's)
                 strip.Children.Remove(more);
-                foreach (var child in strip.Children.Where(child => !child.IsVisible).ToList())
+                var shown = new List<Task>();
+                foreach (var item in items.Skip(StripShown))
                 {
-                    child.IsVisible = true;
-                    if (child.Tag is Func<Task> load)
-                    {
-                        _ = load();
-                    }
+                    strip.Children.Add(Tile(item, shown, tiles, groupKey));
                 }
+
+                PicturesLoaded = Task.WhenAll([PicturesLoaded, .. shown]);
             };
             strip.Children.Add(more);
         }
@@ -893,7 +907,7 @@ public sealed partial class ImportPage
     /// chosen; the name, date, camera and place on the tooltip. With <paramref name="tiles"/> it has the menu of a photo; with <paramref name="groupKey"/>
     /// (a tile of an album's card) a click chooses it, a drag takes it (or the chosen ones) to another album.
     /// </summary>
-    private Control Tile(ImportItem item, List<Task>? loads, bool loadNow, Dictionary<string, Action>? tiles, string? groupKey)
+    private Control Tile(ImportItem item, List<Task>? loads, Dictionary<string, Action>? tiles, string? groupKey)
     {
         var key = item.SourcePath;
         var selectable = groupKey is not null;
@@ -1041,13 +1055,7 @@ public sealed partial class ImportPage
             }
         }
 
-        holder.Tag = (Func<Task>)LoadAsync;
-        if (loadNow)
-        {
-            var load = LoadAsync();
-            loads?.Add(load);
-        }
-
+        loads?.Add(LoadAsync());
         return holder;
     }
 

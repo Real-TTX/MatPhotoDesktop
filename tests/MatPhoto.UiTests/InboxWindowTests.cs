@@ -185,6 +185,50 @@ public sealed class InboxWindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task An_album_of_many_photos_builds_the_tiles_beyond_the_first_only_when_they_are_shown()
+    {
+        var library = Path.Combine(_data.Folder, "Neu");
+        Directory.CreateDirectory(library);
+        var created = LibraryService.Save(new LibraryInput { Name = "Neu", Kind = LibraryKind.Folder, FolderPath = library });
+        await LibraryService.OpenAsync(created.Id);
+        await LibraryService.ScanAsync();
+        var card = Directory.CreateDirectory(Path.Combine(_data.Folder, "Handy")).FullName;
+        for (var index = 0; index < 18; index++)
+        {
+            using var bitmap = new SkiaSharp.SKBitmap(64, 48);
+            bitmap.Erase(new SkiaSharp.SKColor((byte)(index * 13), 90, (byte)(200 - index * 7)));
+            using var data = bitmap.Encode(SkiaSharp.SKEncodedImageFormat.Jpeg, 90);
+            File.WriteAllBytes(Path.Combine(card, $"IMG_20250503_12{index:00}00.jpg"), data.ToArray());
+        }
+
+        var window = await TestData.WindowAsync();
+        window.ShowImport();
+        var page = window.ImportPage;
+        await page.AnalyzeAsync(card);
+        await page.PicturesLoaded;
+        await TestData.SettleAsync();
+
+        // 14 tiles and "+4"; the files behind it can be chosen all the same
+        var strip = Assert.Single(page.Cards).Strip;
+        Assert.Equal(ImportPage.StripShown + 1, strip.Children.Count);
+        var more = Assert.IsType<Button>(strip.Children[^1]);
+        Assert.Equal("+4", more.Content);
+        var files = page.Groups[0].Items.Select(item => item.SourcePath).ToList();
+        page.Select(files[0], KeyModifiers.None);
+        page.Select(files[^1], KeyModifiers.Shift);
+        Assert.Equal(18, page.Selection.Count);
+
+        more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await page.PicturesLoaded;
+        await TestData.SettleAsync();
+        Assert.Equal(files.Select(Path.GetFileName), strip.Children.Select(tile => AutomationProperties.GetName(tile)));
+        page.SetFates([files[^1]], ImportFate.Skip);
+        Assert.Equal("wird übersprungen", AutomationProperties.GetHelpText(strip.Children[^1]));
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Wartet_auf_dich_sorts_the_import_folder_within_the_library_and_a_review_of_another_library_is_dropped()
     {
         var library = Path.Combine(_data.Folder, "NAS");
