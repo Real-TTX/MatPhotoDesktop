@@ -14,14 +14,16 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - **Bibliotheken** auf diesem Computer, auf einer SMB-Freigabe (NAS) oder in MatPhoto; mehrere Bibliotheken, eine ist geöffnet
   (Wechsel in der Titelleiste). **In MatPhoto öffnen** zeigt eine MatPhoto-Bibliothek im Browser (ihre Alben in MatPhoto) – in der
   Liste der Bibliotheken, im Formular neben „Im Browser anmelden“ und in der Fotoansicht für das Foto (MatPhotos Betrachter).
-- **Seitenleiste** wie in Fotos und MatPhoto: Alle Fotos, Favoriten, Bearbeitet, Entdecken, Personen, Papierkorb, Abgelehnt, die **Alben als Baum** ihrer Ordner
-  (Jahre, darin die Alben), die **Sammlungen** – Fotos aus dem Raster auf ein Album oder eine Sammlung ziehen verschiebt bzw. fügt hinzu.
+- **Seitenleiste** wie in Fotos und MatPhoto: Alle Fotos, Favoriten, Bearbeitet, Entdecken, die **Alben als Baum** ihrer Ordner (Jahre, darin die
+  Alben), die **Sammlungen**, darunter Bibliotheken und Einstellungen – Fotos aus dem Raster auf ein Album oder eine Sammlung ziehen verschiebt bzw.
+  fügt hinzu. **Importieren** ist ein Knopf von Alle Fotos, **Abgelehnt** und **Papierkorb** stehen dort unter „…“; Personen gehören zu Entdecken,
+  die Vorgaben zu den Einstellungen. Jede dieser Seiten führt oben zurück („‹ Alle Fotos“, „‹ Entdecken“).
 - **Raster** mit Suche (Name, Album, Ort – München wie Munich –, Stichwort, Kamera), Filtern (Sterne, Favorit/abgelehnt, Farbe, Person), Sortierung und frei
   wählbarer Größe; virtualisiert, auch für 100.000 Fotos.
 - **Markieren wie in Lightroom**: 0–5 Sterne, Favorit (P), abgelehnt (X), Farben (6–9), Stichwörter mit Hierarchie
   (`Familie|Julius`), Titel und Beschreibung – für ein Foto oder alle gewählten.
 - **Abgelehnt = Wegwerf-Foto** (X, wie in Lightroom): abgelehnte Fotos gehören nicht zu den Erinnerungen – Alle Fotos, Favoriten, Entdecken,
-  die Personen, die Titelbilder und die Suche lassen sie aus; im Album stehen sie blass („Abgelehnte ausblenden“), unter **Abgelehnt** alle
+  die Personen, die Titelbilder und die Suche lassen sie aus; im Album stehen sie blass („Abgelehnte ausblenden“), unter **Abgelehnt** (Alle Fotos › „…“) alle
   zusammen mit **Alle in den Papierkorb**. Auf Wunsch kommen sie nach 7, 30 oder 90 Tagen von selbst in den Papierkorb (Bibliothek bearbeiten;
   der Zeitpunkt steht als `thixphoto:RejectedAt` in der XMP-Datei, so zählt jeder Computer gleich).
 - **Fotoansicht** – Betrachter und Editor in einem: das Foto so groß wie möglich, **Zoom** (Mausrad und Touchpad stufenlos,
@@ -60,7 +62,7 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   dieselbe Prüfung hier, offene Prüfungen mit „Weiter prüfen“, „Für später speichern“ und „Import abbrechen“.
 - **Exportieren** als JPEG, PNG oder WebP mit Größe, Qualität, Dateinamen aus Platzhaltern und Wasserzeichen – Datum, Kamera und Ort
   gehen mit.
-- **Alben** (anlegen, umbenennen, löschen), **Sammlungen** (von Hand oder intelligent nach Regeln), **Papierkorb** der Bibliothek.
+- **Alben** (anlegen, umbenennen, löschen), **Sammlungen** (von Hand oder intelligent nach Regeln), **Papierkorb** der Bibliothek (Alle Fotos › „…“).
 - **Lokale KI** (wie der AutoTagger von IMatch): ein Modell auf deinem Computer – **Ollama** oder **LM Studio**, auf Wunsch jeder
   andere Dienst mit der OpenAI-API – schaut sich Fotos an und schreibt **Titel, Beschreibung und Stichwörter** in ihre XMP-Dateien
   (lesbar für Lightroom, IMatch und jedes andere Programm); was du selbst geschrieben hast, bleibt. Auf Wunsch gleich beim Import,
@@ -68,18 +70,19 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   Mit Ollama oder LM Studio verlassen die Fotos den Computer nicht.
 - **Entdecken** (wie in MatPhoto): Alben, die MatPhoto selbst bildet – **Orte** (Städte und Länder aus den GPS-Positionen, offline, auf Deutsch in einem deutschen Programm),
   **Arten** (Videos, Bildschirmfotos, Selfies, Panoramen, Live Photos, Animationen, RAW-Fotos, ohne Datum, ohne Ort), **Jahre** und
-  **Kameras**, jedes als Karte mit dem neuesten Foto und der Anzahl; oben die Personen mit den meisten Fotos. Eine Karte öffnet ihre
+  **Kameras**, jedes als Karte mit dem neuesten Foto und der Anzahl; oben die Personen mit den meisten Fotos („Alle anzeigen“ öffnet die Seite Personen). Eine Karte öffnet ihre
   Fotos im Raster. Für jede Bibliothek – Ordner, NAS und MatPhoto – aus dem Index auf diesem Computer. In einer MatPhoto-Bibliothek
   kennt MatPhoto Bildschirmfotos nur am Namen; „Animationen“ und „Ohne Datum“ fehlen dort, weil MatPhoto sie den Apps nicht sagt.
 - **Personen** (wie MatPhoto, ohne Cloud): MatPhoto findet die Gesichter auf den Fotos – auf diesem Computer, im Hintergrund nach
   Import und Scan – und fasst sie zu Personen zusammen; ein neues Gesicht kommt zur Person des ähnlichsten Gesichts, so werden Kind und
-  Erwachsener eine Person. Auf der Seite **Personen** benennen, „**Dieselbe Person wie …**“, Gesichter **verschieben**, „**Nicht diese
+  Erwachsener eine Person. Auf der Seite **Personen** (Entdecken › „Alle anzeigen“) benennen, „**Dieselbe Person wie …**“, Gesichter **verschieben**, „**Nicht diese
   Person**“, **vergessen**; im Raster nach einer Person filtern, im Infobereich die Gesichter eines Fotos benennen. Ein Name kommt als
   Gesichtsbereich (MWG) in die XMP-Datei: andere Computer, **MatPhoto**, **Lightroom** und **digiKam** sehen ihn. Aus, bis du sie unter
   Einstellungen › Personen einschaltest (dann lädt MatPhoto einmal zwei Modelle, etwa 37 MB).
 - **Mehrere Computer, eine Bibliothek**: Jeder Computer schreibt sein eigenes Änderungsprotokoll in die Bibliothek; was am PC
   bewertet wird, steht Sekunden später auf dem Laptop – ohne Datenbank auf der NAS. Das Format ist offen:
   [docs/FORMAT.md](docs/FORMAT.md).
+- **Vorgaben** für Entwicklung und Export unter Einstellungen › Vorgaben.
 - **MatCloud**: Bibliotheken (ohne Passwörter) und Vorgaben sind auf allen deinen Computern gleich.
 - **Schließen** beendet MatPhoto. Mit „Anwendung ins Tray minimieren“ (Einstellungen › Allgemein, Setup, MatLauncher; standardmäßig aus)
   läuft es stattdessen im Infobereich / in der Menüleiste weiter und hält die Bibliothek aktuell, auf dem Mac nur mit offenem Fenster im
@@ -120,7 +123,7 @@ Builds heißen `local-<datum>`. Die Version steht unten links im Menü – ein K
 1. **Bibliothek anlegen**: Ordner wählen (z. B. `D:\Fotos`) oder die Freigabe der NAS (`\\nas\fotos`) mit Benutzer und Passwort –
    oder bei MatPhoto im Browser anmelden und die Bibliothek wählen.
 2. MatPhoto liest die Ordner, die Vorschaubilder entstehen im Hintergrund.
-3. **Importieren** (Strg+I) holt neue Fotos von der Karte in passende Alben.
+3. **Importieren** (der Knopf über Alle Fotos, Strg+I) holt neue Fotos von der Karte in passende Alben.
 4. Doppelklick oder Enter öffnet die **Fotoansicht**; Esc geht zurück.
 5. **KI** (optional): [Ollama](https://ollama.com) installieren, `ollama pull gemma3` (sieht Bilder) und `ollama pull embeddinggemma`
    (für die Suche nach Bedeutung), dann Einstellungen › KI › „Verbindung prüfen“ und Speichern. Fotos wählen und „Mit KI beschreiben“;
