@@ -772,9 +772,8 @@ public sealed class WindowTests : IDisposable
         summer.Add(DataTransferItem.Create(PhotoSidebar.AlbumPathFormat, Summer));
         await DropOnAsync(window, "album:" + Harz, summer);
         await TestData.UntilAsync(() => AlbumService.Find($"{Harz}/2024.07.14 Sommer am See") is not null, "the album moved");
-        await TestData.SettleAsync();
+        await TestData.UntilAsync(() => form.PlaceBox.SelectedItem is AlbumPlace place && place.Path == Harz, "the form at the new place");
         Assert.Same(form, window.CurrentPage);
-        Assert.Equal(Harz, ((AlbumPlace)form.PlaceBox.SelectedItem!).Path);
         Assert.Equal("Sommer am Badesee", form.TitleBox.Text);
         Assert.Equal($"Ordner: {Harz}/2024.07.14 Sommer am Badesee", form.FolderText.Text);
         form.SaveButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -792,8 +791,7 @@ public sealed class WindowTests : IDisposable
         await DropOnAsync(window, "album:" + Wedding, christmas);
         var inside = $"{Wedding}/2024.12.24 Weihnachten";
         await TestData.UntilAsync(() => AlbumService.Find($"{inside}/2024.12.25 Schlittenfahrt") is not null, "the album it lies in moved");
-        await TestData.SettleAsync();
-        Assert.Equal(inside, ((AlbumPlace)form.PlaceBox.SelectedItem!).Path);
+        await TestData.UntilAsync(() => form.PlaceBox.SelectedItem is AlbumPlace place && place.Path == inside, "the form at the new place");
         Assert.Equal($"Ordner: {inside}/2024.12.25 Schlittenfahrt", form.FolderText.Text);
         form.DeleteButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await TestData.UntilAsync(() => Dialogs.ConfirmDialog.Current is not null, "the question");
