@@ -265,7 +265,7 @@ public sealed class WindowTests : IDisposable
 
         // a look of the gallery (the lake: a dramatic sky is among the ones for this photo), then at half its strength
         page.Tabs.SelectedItem = page.LooksTab;
-        await TestData.UntilAsync(() => page.Looks.Choices.Count > 0, "the looks drawn on the photo");
+        await TestData.UntilAsync(() => page.Looks.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) is { } name && name.StartsWith("Look ", StringComparison.Ordinal)), "the looks drawn on the photo");
         Assert.Contains("look:dramatic-sky", page.Looks.Recommended);
         var tile = page.Looks.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetName(button) == "Look Goldene Stunde");
         tile.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
@@ -1387,7 +1387,7 @@ public sealed class WindowTests : IDisposable
         var window = await TestData.WindowAsync();
         var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
         page.Tabs.SelectedItem = page.LooksTab;
-        await TestData.UntilAsync(() => page.Looks.Choices.Count > 0, "the looks drawn on the photo");
+        await TestData.UntilAsync(() => page.Looks.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) is { } name && name.StartsWith("Look ", StringComparison.Ordinal)), "the looks drawn on the photo");
         await page.LooksShown;
         Assert.True(page.Looks.Strength.IsVisible);
         Assert.False(page.Looks.Strength.IsEnabled);
@@ -1964,7 +1964,7 @@ public sealed class WindowTests : IDisposable
         var page = await OpenPhotoAsync(window, "IMG_2047.JPG");
         var path = PathOf(folder, page.Photo!);
         page.Tabs.SelectedItem = page.LooksTab;
-        await TestData.UntilAsync(() => page.Looks.Choices.Count > 0, "the looks drawn on the photo");
+        await TestData.UntilAsync(() => page.Looks.GetVisualDescendants().OfType<Button>().Any(button => AutomationProperties.GetName(button) is { } name && name.StartsWith("Look ", StringComparison.Ordinal)), "the looks drawn on the photo");
         Button Tile(string name) => page.Looks.GetVisualDescendants().OfType<Button>().First(button => AutomationProperties.GetName(button) == $"Look {name}");
 
         // a NAS: the first look is still being written when the second one is clicked – the second save starts from what the first one wrote

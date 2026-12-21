@@ -73,11 +73,12 @@ public sealed class PeopleWindowTests : IDisposable
         var person = Assert.IsType<PersonPage>(window.CurrentPage);
         person.NameBox.Text = "oma hilde";
         Click(person.SaveNameButton);
+        // the page first: polling the sidecar while it is written would keep Windows from replacing it
+        await TestData.UntilAsync(() => person.PersonId != tom.Id, "the page shows the person that stays");
         await TestData.UntilAsync(() => RegionsOf(folder, "2025/2025.09.20 Hochzeit Lena und Tom/IMG_5310.JPG").Any(region => region.Name == "Oma Hilde"),
             "Tom joined Oma Hilde in the sidecar");
         Assert.Equal(2, PeopleService.List().Count);
         Assert.Equal(6, PeopleService.List().Single(each => each.Name == "Oma Hilde").Photos);
-        await TestData.UntilAsync(() => person.PersonId != tom.Id, "the page shows the person that stays");
         window.IsExiting = true;
         window.Close();
     }
