@@ -865,7 +865,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         var file = Path.Combine(LibraryLayout.DataDirectory(RootOrThrow), InboxRules.FileName);
         try
         {
-            return File.Exists(file) && InboxRules.Parse(File.ReadAllText(file)).Rules is { } rules
+            return File.Exists(file) && InboxRules.Parse(FileSwap.ReadAllText(file)).Rules is { } rules
                 ? new InboxRuleSet(rules, true, CanWrite)
                 : InboxRuleSet.Default(CanWrite);
         }
@@ -888,9 +888,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         }
 
         Directory.CreateDirectory(folder);
-        var temporary = file + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
-        File.WriteAllText(temporary, InboxRules.ToJson(rules) + "\n", new System.Text.UTF8Encoding(false));
-        File.Move(temporary, file, overwrite: true);
+        FileSwap.WriteAllText(file, InboxRules.ToJson(rules) + "\n");
     }, cancellationToken);
 
     /// <summary>
@@ -1093,7 +1091,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
                 }
                 else
                 {
-                    File.Move(sidecar, LibraryLayout.SidecarOf(target));
+                    FileSwap.Move(sidecar, LibraryLayout.SidecarOf(target));
                 }
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -1140,7 +1138,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
             }
             else
             {
-                File.Move(sidecar, LibraryLayout.SidecarOf(target), overwrite: true);
+                FileSwap.Move(sidecar, LibraryLayout.SidecarOf(target), overwrite: true);
             }
         }
 
@@ -1356,12 +1354,12 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         File.Move(source, target);
         if (File.Exists(LibraryLayout.SidecarOf(source)))
         {
-            File.Move(LibraryLayout.SidecarOf(source), LibraryLayout.SidecarOf(target), overwrite: true);
+            FileSwap.Move(LibraryLayout.SidecarOf(source), LibraryLayout.SidecarOf(target), overwrite: true);
         }
 
         if (isRaw && File.Exists(LibraryLayout.AdobeSidecarOf(source)) && !File.Exists(LibraryLayout.AdobeSidecarOf(target)))
         {
-            File.Move(LibraryLayout.AdobeSidecarOf(source), LibraryLayout.AdobeSidecarOf(target));
+            FileSwap.Move(LibraryLayout.AdobeSidecarOf(source), LibraryLayout.AdobeSidecarOf(target));
         }
     }
 

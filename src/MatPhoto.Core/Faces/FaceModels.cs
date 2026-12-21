@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using MatPhoto.Core.Files;
 using MatPhoto.Core.Infrastructure;
 using MatPhoto.Core.Models;
 
@@ -84,7 +85,7 @@ public static class FaceModels
 
             var temporary = target + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
             await File.WriteAllBytesAsync(temporary, data, cancellationToken);
-            File.Move(temporary, target, overwrite: true);
+            FileSwap.Replace(temporary, target);
             done += size;
         }
     }

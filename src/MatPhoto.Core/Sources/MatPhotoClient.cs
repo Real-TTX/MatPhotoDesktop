@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
+using MatPhoto.Core.Files;
 using MatPhoto.Core.Models;
 using MatPhoto.Core.Platform;
 
@@ -667,7 +668,7 @@ internal sealed class MatPhotoClient : IDisposable
                     }
                 }
 
-                File.Move(part, file, overwrite: true);
+                FileSwap.Replace(part, file);
                 return file;
             }
             finally

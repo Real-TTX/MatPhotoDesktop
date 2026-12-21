@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using MatPhoto.Core.Models;
@@ -84,7 +83,7 @@ public static class LibraryFiles
     {
         try
         {
-            return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path), Options) : null;
+            return File.Exists(path) ? JsonSerializer.Deserialize<T>(FileSwap.ReadAllText(path), Options) : null;
         }
         catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -94,9 +93,7 @@ public static class LibraryFiles
 
     public static void WriteJson<T>(string path, T value)
     {
-        var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
-        File.WriteAllText(temporary, JsonSerializer.Serialize(value, Options) + "\n", new UTF8Encoding(false));
-        File.Move(temporary, path, overwrite: true);
+        FileSwap.WriteAllText(path, JsonSerializer.Serialize(value, Options) + "\n");
     }
 
     public static string ToJson<T>(T value) => JsonSerializer.Serialize(value, Options);
