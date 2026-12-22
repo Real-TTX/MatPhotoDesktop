@@ -1,5 +1,6 @@
 // MatCloud.Contract 1.32.0 – a copy from MatCloud, do not edit here
 using System.Text.Json;
+using MatPhoto.Core.Files;
 
 namespace MatCloud.Contract;
 
@@ -43,7 +44,7 @@ public static class CloudHandoff
             File.SetUnixFileMode(temporary, UnixFileMode.UserRead | UnixFileMode.UserWrite);
         }
 
-        File.Move(temporary, file, overwrite: true);
+        FileSwap.Replace(temporary, file);
     }
 
     /// <summary>The sign-in left for <paramref name="app"/>, or null; one that expired or cannot be read is removed.</summary>

@@ -1,5 +1,6 @@
 using System.Globalization;
 using SkiaSharp;
+using MatPhoto.Core.Files;
 using MatPhoto.Core.Imaging;
 using MatPhoto.Core.Infrastructure;
 using MatPhoto.Core.Models;
@@ -170,7 +171,7 @@ public static class VideoService
     {
         var temporary = path + "." + Guid.NewGuid().ToString("N")[..8] + ".tmp";
         File.WriteAllBytes(temporary, bytes);
-        File.Move(temporary, path, overwrite: true);
+        FileSwap.Replace(temporary, path);
     }
 
     /// <summary>

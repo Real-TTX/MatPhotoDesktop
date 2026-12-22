@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using SkiaSharp;
+using MatPhoto.Core.Files;
 using MatPhoto.Core.Models;
 
 namespace MatPhoto.Core.Imaging;
@@ -88,7 +89,7 @@ public static class ThumbnailCache
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
             File.WriteAllBytes(temporary, data);
-            File.Move(temporary, path, overwrite: true);
+            FileSwap.Replace(temporary, path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

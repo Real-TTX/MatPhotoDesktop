@@ -1,4 +1,5 @@
 using System.Text;
+using MatPhoto.Core.Files;
 using MatPhoto.Core.Infrastructure;
 
 namespace MatPhoto.Core.Video;
@@ -168,7 +169,7 @@ public static class VideoCrashGuard
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);
             var temporary = path + ".tmp";
             File.WriteAllLines(temporary, lines, Encoding.UTF8);
-            File.Move(temporary, path, overwrite: true);
+            FileSwap.Replace(temporary, path);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {

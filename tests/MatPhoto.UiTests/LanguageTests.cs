@@ -163,6 +163,17 @@ public sealed partial class LanguageTests : IDisposable
         Assert.True(found.Count == 0, "German texts in the English program:\n" + string.Join("\n", found));
     }
 
+    [Fact]
+    public void The_looks_speak_the_language_in_force_whichever_was_asked_first()
+    {
+        Assert.Equal("Classic", Core.Business.LookService.Find("bw-classic")!.Name);
+        App.ApplyLanguage("de");
+        Assert.Equal("Klassisch", Core.Business.LookService.Find("bw-classic")!.Name);
+        Assert.All(Core.Business.LookService.All, look => Assert.Contains(look.Group, Core.Business.LookService.Groups));
+        App.ApplyLanguage("en");
+        Assert.Equal("Classic", Core.Business.LookService.Find("bw-classic")!.Name);
+    }
+
     [AvaloniaFact]
     public void The_setting_row_offers_the_system_deutsch_and_english_in_english()
     {
