@@ -31,7 +31,7 @@ the value reads it as off, an autostart already set up stays).
 - `dotnet build MatPhoto.slnx` – expected: 0 warnings, 0 errors. On Windows the projects target `net10.0-windows10.0.19041.0`,
   elsewhere `net10.0` (`DesktopTargetFramework` in `Directory.Build.props`).
 - `dotnet test MatPhoto.slnx`:
-  - `tests/MatPhoto.Tests` (no UI): the format (`FormatTests`: album names, XMP round trip incl. foreign properties and Adobe-named
+  - `tests/MatPhoto.Tests` (no UI): a file somebody reads replaced all the same (`FileSwapTests`), the format (`FormatTests`: album names, XMP round trip incl. foreign properties and Adobe-named
     sidecars, journals, media types), folder libraries (`LibraryTests`: read, search – a place by the name the index keeps, its German name and its country; a German name only the towns that have it: "Neapel" is not Naples, Florida –, marks into XMP + journal, **two computers on one
     share** via `TestData.UseComputer`, scan of foreign changes, albums, trash, collections, export, policies), another library opened
     while work runs (`LibrarySwitchTests`: two libraries of the same samples – the same ids –, the AI's answer and the background description
@@ -649,7 +649,8 @@ docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what Mat
   never in a callback the UI waits for; whatever native an engine object allocates is freed by the thread that uses it (a thread given up on leaks,
   it never frees under another one). Change the video format and the poster rule together with MatPhoto, like `DevelopEngine`.
 - **The files are the truth.** The index (`CatalogStore`) is a cache per computer; never put a database on the share. Every write to a
-  library goes through `IPhotoSource` (sidecar atomically, then a journal line of THIS device), then the index.
+  library goes through `IPhotoSource` (sidecar atomically, through `FileSwap`: Windows refuses to replace a file somebody reads, so it is tried again for up
+  to 3 s – never a bare `File.Move` over an existing file –, then a journal line of THIS device), then the index.
 - The AI never writes anything of its own into a library: only the normal marks (`dc:title`, `dc:description`, `dc:subject`) through
   `CatalogService.ChangeMarksAsync`. The face recognition writes only names a person gave (`mwg-rs:Regions` of the faces of a named person, also
   the ones the grouping puts there, and `thixphoto:NotNames`); the features of faces and people without a name never leave the index. Photos go only to the service the person chose; `DisableAi` stops everything in the business layer.

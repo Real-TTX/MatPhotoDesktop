@@ -147,7 +147,7 @@ public static class XmpSidecar
 
             try
             {
-                var document = Parse(File.ReadAllText(path));
+                var document = Parse(FileSwap.ReadAllText(path));
                 status = SidecarStatus.Read;
 
                 // a photo that has the video properties ignores them (reading rule 4)
@@ -170,7 +170,8 @@ public static class XmpSidecar
     }
 
     /// <summary>
-    /// Writes the marks and the development of a photo into its sidecar, keeping every other property of the file. Atomic: a reader never sees half a file.
+    /// Writes the marks and the development of a photo into its sidecar, keeping every other property of the file. Atomic: a reader never sees half a file,
+    /// and one that holds it for a moment is waited for (<see cref="FileSwap"/>).
     /// <paramref name="size"/>: the photo's size upright, which face regions are written for (<c>mwg-rs:AppliedToDimensions</c>).
     /// </summary>
     /// <paramref name="video"/>: the edit of a video (null: its four properties stay as they are – a change of marks or development).
@@ -183,7 +184,7 @@ public static class XmpSidecar
         {
             try
             {
-                existing = Parse(File.ReadAllText(source));
+                existing = Parse(FileSwap.ReadAllTextPatiently(source));
             }
             catch (XmlException)
             {
@@ -191,10 +192,7 @@ public static class XmpSidecar
             }
         }
 
-        var text = Serialize(Update(existing, marks, develop, size, video));
-        var temporary = path + ".tmp-" + Guid.NewGuid().ToString("N")[..8];
-        File.WriteAllText(temporary, text, new UTF8Encoding(false));
-        File.Move(temporary, path, overwrite: true);
+        FileSwap.WriteAllText(path, Serialize(Update(existing, marks, develop, size, video)));
     }
 
     /// <summary>Reads XMP text (a sidecar or the packet of a file).</summary>

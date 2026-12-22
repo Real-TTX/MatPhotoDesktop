@@ -22,9 +22,23 @@ public static partial class LookService
     [GeneratedRegex(@"[^\p{L}]+")]
     private static partial Regex WordPattern();
 
-    public static IReadOnlyList<string> Groups { get; } = [T("Wesentlich", "Essentials"), T("Landschaft", "Landscape"), T("Stimmung", "Mood"), T("Film", "Film"), T("Schwarzweiß", "Black & white"), T("Porträt", "Portrait")];
+    public static IReadOnlyList<string> Groups => [T("Wesentlich", "Essentials"), T("Landschaft", "Landscape"), T("Stimmung", "Mood"), T("Film", "Film"), T("Schwarzweiß", "Black & white"), T("Porträt", "Portrait")];
 
-    public static IReadOnlyList<Look> All { get; } =
+    private static readonly Dictionary<bool, IReadOnlyList<Look>> Made = [];
+
+    /// <summary>The looks, in the language in force (made once per language: never in the one that happened to be asked first).</summary>
+    public static IReadOnlyList<Look> All
+    {
+        get
+        {
+            lock (Made)
+            {
+                return Made.TryGetValue(IsGerman, out var looks) ? looks : Made[IsGerman] = MakeLooks();
+            }
+        }
+    }
+
+    private static IReadOnlyList<Look> MakeLooks() =>
     [
         new("auto", T("Automatisch", "Auto"), T("Wesentlich", "Essentials"), T("Verstärken: Licht, Farbe und Details, wie das Foto sie braucht.", "Enhance: light, color and detail as the photo needs them."), new DevelopSettings { Enhance = 60 }),
         new("crisp", T("Klar und kräftig", "Crisp and vivid"), T("Wesentlich", "Essentials"), T("Mehr Kontrast, Struktur und Farbe.", "More contrast, texture and color."),

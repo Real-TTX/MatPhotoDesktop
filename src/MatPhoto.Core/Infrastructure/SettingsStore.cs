@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using MatPhoto.Core.Files;
 using MatPhoto.Core.Models;
 
 namespace MatPhoto.Core.Infrastructure;
@@ -77,6 +78,6 @@ internal static class SettingsStore
         var path = AppPaths.SettingsFile;
         var temporaryPath = path + ".tmp";
         File.WriteAllText(temporaryPath, JsonSerializer.Serialize(settings, SerializerOptions));
-        File.Move(temporaryPath, path, overwrite: true);
+        FileSwap.Replace(temporaryPath, path);
     }
 }

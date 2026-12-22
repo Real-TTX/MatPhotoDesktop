@@ -4,6 +4,7 @@ using Microsoft.ML.OnnxRuntime.Tensors;
 using Microsoft.ML.Tokenizers;
 
 using SkiaSharp;
+using MatPhoto.Core.Files;
 
 namespace MatPhoto.Core.Imaging;
 
@@ -283,7 +284,7 @@ public static class ImageModels
                     }
                 }
 
-                File.Move(temporary, target, overwrite: true);
+                FileSwap.Replace(temporary, target);
             }
             catch (HttpRequestException ex)
             {

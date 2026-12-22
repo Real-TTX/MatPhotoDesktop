@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using FFmpeg.AutoGen;
+using MatPhoto.Core.Files;
 using MatPhoto.Core.Models;
 
 namespace MatPhoto.Core.Video;
@@ -217,7 +218,7 @@ public static unsafe class VideoRemux
                 Check(ffmpeg.avio_closep(&target->pb), "close the copy", input.Name);
             }
 
-            File.Move(part, output, overwrite: true);
+            FileSwap.Replace(part, output);
             return new VideoCut((int)Math.Round(cutStart ?? start), end);
         }
         finally
