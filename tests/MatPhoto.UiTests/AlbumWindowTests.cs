@@ -6,6 +6,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using MatPhoto.Controls;
 using MatPhoto.Core.Business;
+using MatPhoto.Core.Imaging;
 using MatPhoto.Core.Models;
 using MatPhoto.Dialogs;
 using MatPhoto.Pages;
@@ -128,7 +129,9 @@ public sealed class AlbumWindowTests : IDisposable
 
         await TestData.UntilAsync(() => window.CurrentPage is AlbumForm, "the form");
         var form = window.AlbumForm;
-        Assert.Equal((new DateTime(2024, 7, 14), "Hamburg"), (form.DateBox.SelectedDate, form.TitleBox.Text));
+        // (an Intel Mac writes the samples without their position: no town there)
+        Assert.Equal((new DateTime(2024, 7, 14), MagickSupport.IsAvailable ? "Hamburg" : ""), (form.DateBox.SelectedDate, form.TitleBox.Text ?? ""));
+        form.TitleBox.Text = "Hamburg";
         Click(form.SaveButton);
         await TestData.UntilAsync(() => photos.Message == "2 Fotos liegen im neuen Album „2024.07.14 Hamburg“.", "the new album");
         Assert.Same(photos, window.CurrentPage);
