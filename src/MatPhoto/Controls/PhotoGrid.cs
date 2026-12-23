@@ -34,6 +34,9 @@ public sealed class PhotoGrid : UserControl
     private int _current = -1;
     private int _anchor = -1;
 
+    /// <summary>A chosen photo pressed among several: they stay chosen for a drag; let go without one, only this photo is chosen.</summary>
+    private long? _pressed;
+
     public PhotoGrid()
     {
         Focusable = true;
@@ -246,6 +249,7 @@ public sealed class PhotoGrid : UserControl
             tile.AttachedToVisualTree += (_, _) => _tiles.Add(tile);
             tile.DetachedFromVisualTree += (_, _) => _tiles.Remove(tile);
             tile.PointerPressed += OnTilePressed;
+            tile.PointerReleased += (_, _) => EndPress(tile);
             tile.DoubleTapped += (_, _) => Activated?.Invoke(this, tile.Photo);
             panel.Children.Add(tile);
         }
@@ -255,8 +259,25 @@ public sealed class PhotoGrid : UserControl
 
     // ---------------------------------------------------------------------------------------------------------------- choosing
 
+    /// <summary>A drag of the chosen photos starts: letting go of it chooses nothing.</summary>
+    internal void KeepSelection() => _pressed = null;
+
+    private void EndPress(PhotoTile tile)
+    {
+        if (_pressed == tile.Photo.Id && _indexOf.TryGetValue(tile.Photo.Id, out var index))
+        {
+            _selected.Clear();
+            _selected.Add(tile.Photo.Id);
+            _current = _anchor = index;
+            Changed();
+        }
+
+        _pressed = null;
+    }
+
     private void OnTilePressed(object? sender, PointerPressedEventArgs e)
     {
+        _pressed = null;
         if (sender is not PhotoTile tile || !_indexOf.TryGetValue(tile.Photo.Id, out var index))
         {
             return;
@@ -305,6 +326,10 @@ public sealed class PhotoGrid : UserControl
             }
 
             _anchor = index;
+        }
+        else if (_selected.Count > 1 && _selected.Contains(tile.Photo.Id))
+        {
+            _pressed = tile.Photo.Id;
         }
         else
         {

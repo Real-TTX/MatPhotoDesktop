@@ -228,7 +228,7 @@ public sealed class AlbumNestingTests : IDisposable
         // a photo directly in the year folder, as a NAS folder brings it: the year is listed then
         var folder = _data.Samples();
         await TestData.OpenFolderAsync(folder);
-        await AlbumService.MovePhotosAsync([TestData.Photo("DSC_0815.JPG").Id], "2024");
+        await TestData.PlaceAsync(folder, "2024", "DSC_0815.JPG");
         var year = AlbumService.Find("2024")!;
         Assert.Contains(AlbumService.List(), album => album.Path == "2024" && album.PhotoCount == 1);
 
@@ -811,7 +811,7 @@ public sealed class AlbumNestingTests : IDisposable
         // photos straight in a year folder, as a NAS has them: the year folder shows as an album
         var folder = _data.Samples();
         await TestData.OpenFolderAsync(folder);
-        await AlbumService.MovePhotosAsync([TestData.Photo("IMG_2041.JPG").Id, TestData.Photo("IMG_2047.JPG").Id], "2019");
+        await TestData.PlaceAsync(folder, "2019", "IMG_2041.JPG", "IMG_2047.JPG");
         Assert.Equal(2, Assert.Single(AlbumService.List(), album => album.Path == "2019").PhotoCount);
 
         // one of them moved into an album, the other into the trash: the year folder is empty – it shows as an empty folder (as any album its photos left), and

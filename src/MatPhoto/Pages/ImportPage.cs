@@ -64,6 +64,9 @@ public sealed partial class ImportPage : UserControl
     /// <summary>MatPhoto's review has edits it was not sent yet: they are saved before a move or merge and when the page goes.</summary>
     private bool _serverChanged;
 
+    /// <summary>The person sorted this computer's review (names, albums, fates): it lives only here, so it is not dropped without a question.</summary>
+    private bool _isSorted;
+
     /// <summary>The save of MatPhoto's review when the page went (a reopening waits for it).</summary>
     private Task _serverSave = Task.CompletedTask;
 
@@ -84,10 +87,16 @@ public sealed partial class ImportPage : UserControl
         _into.SelectionChanged += (_, _) =>
         {
             UpdateCards();
-            MarkServerChanged();
+            MarkChanged();
         };
         _import.Click += async (_, _) => await RunAsync();
-        _other.Click += (_, _) => ShowSources();
+        _other.Click += async (_, _) =>
+        {
+            if (await MayDropReviewAsync())
+            {
+                ShowSources();
+            }
+        };
         _cancel.Click += (_, _) =>
         {
             _cancelAsked = true;
@@ -194,12 +203,31 @@ public sealed partial class ImportPage : UserControl
         }
     }
 
+    /// <summary>A sorted review of the open library that lives only here (one of a library left meanwhile was given up then).</summary>
+    internal bool HasSortedReview => _isSorted && _running is null && _plan is { Token: null } plan && plan.LibraryId == LibraryService.Current?.Id;
+
+    /// <summary>
+    /// Asks before a sorted review of this computer is dropped ("Andere Quelle", another library, the end of MatPhoto); true when it may go – or nothing would be
+    /// lost: nothing sorted yet, MatPhoto keeps its own reviews.
+    /// </summary>
+    internal async Task<bool> MayDropReviewAsync()
+    {
+        if (!HasSortedReview)
+        {
+            return true;
+        }
+
+        return ConfirmDialog.Current is null && await ConfirmDialog.AskAsync(Ui.WindowOf(this) ?? App.Instance?.MainWindow, T("Sortierung verwerfen?", "Discard your sorting?"),
+            T("Die Dateien bleiben, wo sie sind.", "The files stay where they are."), T("Verwerfen", "Discard"), isDestructive: true);
+    }
+
     /// <summary>The work of MatPhoto's import (the opening, the asking, a move, the run) that is under way (the UI tests wait for it).</summary>
     internal Task ServerDone { get; private set; } = Task.CompletedTask;
 
     /// <summary>The first step: what waits to be sorted, the cards and drives that hold photos, a folder of one's own, and the imports of this computer.</summary>
     public void ShowSources()
     {
+        _isSorted = false;
         _plan = null;
         _groups = [];
         _serverChanged = false;
@@ -240,13 +268,13 @@ public sealed partial class ImportPage : UserControl
         _waitingHost.Content = null;
         _waitingHost.IsVisible = false;
         Waiting = [];
-        IReadOnlyList<WaitingImport> rows;
+        IReadOnlyList<WaitingImport>? rows;
         IReadOnlyList<ImportRun>? runs = null;
         try
         {
             // a MatPhoto library: MatPhoto's imports join those of this computer
             var history = ImportService.SortsOnServer ? ImportService.HistoryAsync(8, cancel.Token) : null;
-            rows = await ImportService.WaitingAsync(cancel.Token);
+            rows = await ImportService.ReadWaitingAsync(cancel.Token);
             runs = history is null ? null : await history;
         }
         catch (OperationCanceledException)
@@ -259,9 +287,10 @@ public sealed partial class ImportPage : UserControl
             return;
         }
 
-        Waiting = rows;
-        _waitingHost.Content = rows.Count == 0 ? null : WaitingCard(rows);
-        _waitingHost.IsVisible = rows.Count > 0;
+        // nothing waits, or nobody can tell now: that is no empty list
+        Waiting = rows ?? [];
+        _waitingHost.Content = rows is null ? Ui.Text(T("Der Importordner ist gerade nicht erreichbar.", "The import folder can’t be reached right now."), "MatText.Muted") : rows.Count == 0 ? null : WaitingCard(rows);
+        _waitingHost.IsVisible = _waitingHost.Content is not null;
         if (runs is not null)
         {
             _historyHost.Content = HistoryCard(runs);
@@ -514,6 +543,7 @@ public sealed partial class ImportPage : UserControl
     /// <summary>After a run that stopped: the review again with only what it did not do yet (nothing is imported twice); "Dateien" and "Neue Alben in" stay.</summary>
     private void BackToReview(ImportPlan plan, IReadOnlySet<string> handled, string message, InfoSeverity severity)
     {
+        ImportService.CountWaiting();
         var rest = ImportService.Remaining(plan, handled);
         if (rest.LibraryId != LibraryService.Current?.Id || rest.Groups.Count == 0 && !(rest.InPlace && rest.Duplicates.Any(item => item.IsDuplicate)))
         {
@@ -521,7 +551,9 @@ public sealed partial class ImportPage : UserControl
         }
         else
         {
+            var sorted = _isSorted;
             StartReview(rest);
+            _isSorted = sorted;
         }
 
         _frame.Message.Show(message, severity);
@@ -529,6 +561,8 @@ public sealed partial class ImportPage : UserControl
 
     private void ShowResult(ImportResult result, ImportPlan plan)
     {
+        ImportService.CountWaiting();
+        _isSorted = false;
         _plan = null;
         _groups = [];
         _pictures?.Cancel();

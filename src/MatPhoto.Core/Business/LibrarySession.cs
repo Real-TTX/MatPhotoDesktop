@@ -11,6 +11,7 @@ internal sealed class LibrarySession : IDisposable
     private readonly CancellationToken _stopping;
     private readonly Lock _collectionsGate = new();
     private readonly SemaphoreSlim _marksGate = new(1, 1);
+    private readonly List<AlbumStep> _steps = [];
     private IReadOnlyList<PhotoCollection> _collections = [];
     private long _collectionsVersion;
     private volatile bool _rejectedTrashDue;
@@ -41,6 +42,9 @@ internal sealed class LibrarySession : IDisposable
     /// </summary>
     public bool ImportsLeftIndex { get; set; }
 
+    /// <summary>The photos and videos that waited in the import folder when it was looked at last (<see cref="ImportService.WaitingCount"/>).</summary>
+    public int WaitingCount { get; set; }
+
     /// <summary>One scan of this library after the other (Neu einlesen, the watch loop, an import). Per library: a scan of a closed one never holds up the next.</summary>
     public SemaphoreSlim ScanGate { get; } = new(1, 1);
 
@@ -69,6 +73,50 @@ internal sealed class LibrarySession : IDisposable
         {
             _collections = collections;
             _collectionsVersion++;
+        }
+    }
+
+    /// <summary>So many changes of albums can be taken back, one after the other.</summary>
+    private const int StepsKept = 20;
+
+    /// <summary>The last change of albums made here that can be taken back ("Rückgängig"); they end with the session.</summary>
+    public AlbumStep? LastStep
+    {
+        get
+        {
+            lock (_steps)
+            {
+                return _steps.LastOrDefault();
+            }
+        }
+    }
+
+    public AlbumStep KeepStep(AlbumStep step)
+    {
+        lock (_steps)
+        {
+            _steps.Add(step);
+            if (_steps.Count > StepsKept)
+            {
+                _steps.RemoveAt(0);
+            }
+        }
+
+        return step;
+    }
+
+    /// <summary>Takes a step to undo it; false when it was taken already (a second click) or is of another library.</summary>
+    public bool TakeStep(AlbumStep step)
+    {
+        lock (_steps)
+        {
+            var index = _steps.FindIndex(known => ReferenceEquals(known, step));
+            if (index >= 0)
+            {
+                _steps.RemoveAt(index);
+            }
+
+            return index >= 0;
         }
     }
 

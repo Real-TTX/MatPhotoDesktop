@@ -41,7 +41,8 @@ internal static class MatPhotoImports
             Token = import.Token,
             SourceFolder = import.Source.Path is { Length: > 0 } path ? path : import.Source.Name ?? "",
             InPlace = import.Inbox == true || import.InPlace,
-            Into = PlaceOf(import.Target.Folder, library.UsesYearFolders),
+            Into = PlaceOf(import.Target.Folder, library.UsesYearFolders, import.Target.YearFolders == true),
+            ServerYears = import.Target.YearFolders is not null,
             Groups = groups,
             Duplicates = [.. import.Duplicates.Select(item => ToItem(item, null) with { DuplicateOf = Duplicate })],
             Unreadable = [.. import.Unreadable.Select(item => ToItem(item, null) is var read && read.Error.Length == 0 ? read with { Error = T("nicht lesbar", "unreadable") } : read)],
@@ -50,10 +51,12 @@ internal static class MatPhotoImports
             ServerAlbums = albums,
         };
 
-        // where the files of a done import went: the album of a group, else the folder MatPhoto made of its name in the target folder – never an album of another
-        // library (this library has no such album to open)
+        // where the files of a done import went: as MatPhoto says it, an older one the album of a group, else the folder MatPhoto made of its name in the target
+        // folder – never an album of another library (this library has no such album to open)
         var here = import.Groups.Where(group => !(group.ExistingAlbum is { } album && album.Library != remote)).ToList();
-        var into = here
+        var into = import.Albums is { } albumsMade
+            ? albumsMade.Where(album => album.Library == remote && album.Path.Length > 0).Select(album => album.Path).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+            : here
             .Where(group => group.Items.Any(item => item.State == "imported"))
             .Select(group => group.ExistingAlbum is { } album && album.Library == remote && album.Path.Length > 0
                 ? album.Path
@@ -112,7 +115,7 @@ internal static class MatPhotoImports
             .Where(item => before is null || !known.TryGetValue(item.SourcePath, out var was) || was.Fate != item.Fate || was.RuleDismissed != item.RuleDismissed)
             .Select(item => new MatPhotoDecisionItem(item.SourcePath, item.Fate is { } fate ? FateText(fate) : null, item.RuleIndex is null ? null : item.RuleDismissed))
             .ToList();
-        return new MatPhotoImportDecision(new MatPhotoDecisionTarget(library.RemoteLibraryId, ServerFolder(plan.Into)), groups, items, start);
+        return new MatPhotoImportDecision(new MatPhotoDecisionTarget(library.RemoteLibraryId, ServerFolder(plan.Into), plan.ServerYears ? InYears(plan.Into) : null), groups, items, start);
     }
 
     /// <summary>A row of "Wartet auf dich" from <c>import/waiting</c>: sorted by MatPhoto (no folder here), its open review "Weiter prüfen".</summary>
@@ -148,16 +151,22 @@ internal static class MatPhotoImports
 
     /// <summary>
     /// "Neue Alben in" of a folder of MatPhoto's target: its top is "Oberste Ebene" – of a library with year folders the top itself
-    /// (<see cref="AlbumPlace.LibraryTopPath"/>), MatPhoto makes no year folder.
+    /// (<see cref="AlbumPlace.LibraryTopPath"/>) –, and <paramref name="years"/> a folder per year in it (<see cref="YearPart"/>).
     /// </summary>
-    public static string PlaceOf(string folder, bool usesYearFolders)
+    public static string PlaceOf(string folder, bool usesYearFolders, bool years = false)
     {
         var path = folder.Trim('/');
-        return path.Length == 0 && usesYearFolders ? AlbumPlace.LibraryTopPath : path;
+        return years ? LibraryLayout.Join(path, YearPart) : path.Length == 0 && usesYearFolders ? AlbumPlace.LibraryTopPath : path;
     }
 
-    /// <summary>The folder MatPhoto's new albums go into for "Neue Alben in" (the top: "").</summary>
-    public static string ServerFolder(string into) => into == AlbumPlace.LibraryTopPath ? "" : into.Trim('/');
+    /// <summary>The last part of a place where MatPhoto makes a folder per year.</summary>
+    public const string YearPart = "{year}";
+
+    /// <summary>Whether new albums of MatPhoto's review go into a folder per year at this place.</summary>
+    public static bool InYears(string into) => into == YearPart || into.EndsWith("/" + YearPart, StringComparison.Ordinal);
+
+    /// <summary>The folder MatPhoto's new albums go into for "Neue Alben in" (the top: ""), without the one per year.</summary>
+    public static string ServerFolder(string into) => into == AlbumPlace.LibraryTopPath ? "" : (InYears(into) ? into[..^YearPart.Length] : into).Trim('/');
 
     public static string FateText(ImportFate fate) => fate switch
     {

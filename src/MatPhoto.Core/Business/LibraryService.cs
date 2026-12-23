@@ -489,12 +489,15 @@ public static class LibraryService
         var lastFullScan = DateTimeOffset.MinValue;
         // the timer of rejected photos looks at the first round after the opening, then every RejectedTrashInterval
         var lastRejectedPass = long.MinValue / 2;
+        var lastWaitingLook = Environment.TickCount64;
         try
         {
             if (firstScan != FirstScan.None)
             {
                 await TryScanAsync(onlyIfNeverScanned: firstScan == FirstScan.IfNeverScanned);
             }
+
+            await TryLookAtWaitingAsync();
 
             lastFullScan = AppClock.UtcNow;
             while (!session.Stopping.IsCancellationRequested)
@@ -503,6 +506,13 @@ public static class LibraryService
                 if (session.RejectedTrashDue || Environment.TickCount64 - lastRejectedPass > (long)RejectedTrashInterval.TotalMilliseconds)
                 {
                     await TryTrashRejectedAsync();
+                }
+
+                // what an iPhone put into the import folder meanwhile
+                if (Environment.TickCount64 - lastWaitingLook > (long)WaitingInterval.TotalMilliseconds)
+                {
+                    await TryLookAtWaitingAsync();
+                    lastWaitingLook = Environment.TickCount64;
                 }
 
                 if (AppClock.UtcNow - lastFullScan > FullScanInterval || _status.State == LibraryState.Offline || session.Store.ScanWanted is not null)
@@ -548,6 +558,18 @@ public static class LibraryService
         catch (Exception ex)
         {
             Log.Error($"Watching {session.Library.Id} stopped", ex);
+        }
+
+        async Task TryLookAtWaitingAsync()
+        {
+            try
+            {
+                await ImportService.ReadWaitingAsync(session, session.Stopping);
+            }
+            catch (Exception ex) when (IsOpen(session) && ex is not OperationCanceledException)
+            {
+                Log.Error($"Watching {session.Library.Id}: a look at the import folder failed", ex);
+            }
         }
 
         async Task TryScanAsync(bool onlyIfNeverScanned = false)
@@ -597,6 +619,9 @@ public static class LibraryService
 
     /// <summary>How often the computer that has a folder library open looks for rejected photos whose time is up (and at once after the setting changed).</summary>
     internal static readonly TimeSpan RejectedTrashInterval = TimeSpan.FromMinutes(10);
+
+    /// <summary>How often the open library looks at what waits in the import folder (<see cref="ImportService.WaitingCount"/>).</summary>
+    internal static readonly TimeSpan WaitingInterval = TimeSpan.FromMinutes(1);
 
     /// <summary>
     /// "Abgelehnte nach … Tagen in den Papierkorb" of a library as the form shows it: of the open library as its source has it (MatPhoto's own, shown only); of a
@@ -800,6 +825,15 @@ public static class LibraryService
     /// Call it only inside an async method: its end gives the caller back what it had.
     /// </summary>
     internal static void BindTo(LibrarySession session) => BoundSession.Value = session;
+
+    /// <summary>Work on the photos of <paramref name="session"/> is done: its answer is for the views of that library only, not of another one opened meanwhile.</summary>
+    internal static void EnsureOpen(LibrarySession session)
+    {
+        if (!IsOpen(session))
+        {
+            throw new LibraryClosedException();
+        }
+    }
 
     /// <summary>Ends the binding for the rest of the calling async method: a worker of every library (the watching, the faces, the sync) started from bound work.</summary>
     internal static void Unbind() => BoundSession.Value = null;

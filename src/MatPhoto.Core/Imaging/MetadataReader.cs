@@ -158,6 +158,10 @@ public static partial class MetadataReader
                 result.TakenDate = ToLocal(DateTime.SpecifyKind(created, DateTimeKind.Utc));
             }
 
+            if (movie.GetObject(QuickTimeMovieHeaderDirectory.TagDuration) is TimeSpan { Ticks: > 0 } duration && duration < TimeSpan.FromDays(20))
+            {
+                result.DurationMs = (int)duration.TotalMilliseconds;
+            }
         }
 
         foreach (var directory in directories)

@@ -229,7 +229,11 @@ public static class TrashService
         return session is null ? [] : await session.Source.ListTrashAsync(cancellationToken);
     }
 
-    public static async Task TrashPhotosAsync(IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Moves photos into the trash (a Live Photo with its video). One that cannot go stays and is named in the answer, the others go; what went leaves the
+    /// collections.
+    /// </summary>
+    public static async Task<PhotoChange> TrashPhotosAsync(IReadOnlyCollection<long> ids, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
@@ -237,31 +241,25 @@ public static class TrashService
         var photos = session.Store.FindMany(ids);
         if (photos.Count == 0)
         {
-            return;
+            return PhotoChange.None;
         }
 
-        await session.Source.TrashPhotosAsync(session.Store, photos, cancellationToken);
-        await CollectionService.ForgetAsync(photos, cancellationToken);
+        var change = await session.Source.TrashPhotosAsync(session.Store, photos, cancellationToken);
+        var note = await CollectionService.ForgetAsync(session, photos, change.Files);
+        LibraryService.EnsureOpen(session);
         LibraryService.RaiseChanged();
+        return change.Result with { Note = note };
     }
 
     /// <summary>
     /// "Alle in den Papierkorb" of the view Abgelehnt: every rejected photo of the library goes into its trash (the usual trash – it comes back from there).
-    /// Returns how many.
     /// </summary>
-    public static async Task<int> TrashRejectedAsync(CancellationToken cancellationToken = default)
+    public static async Task<PhotoChange> TrashRejectedAsync(CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
         AccessPolicy.EnsureDeleteAllowed();
-        var ids = session.Store.Ids(new PhotoQuery { Scope = PhotoScope.Rejected });
-        if (ids.Count == 0)
-        {
-            return 0;
-        }
-
-        await TrashPhotosAsync(ids, cancellationToken);
-        return ids.Count;
+        return await TrashPhotosAsync(session.Store.Ids(new PhotoQuery { Scope = PhotoScope.Rejected }), cancellationToken);
     }
 
     /// <summary>
@@ -292,10 +290,14 @@ public static class TrashService
         // one after the other with the changes of marks: a photo taken out of "Abgelehnt" in this moment stays
         var trashed = await session.ChangeOneByOneAsync(async () =>
         {
-            var gone = new List<PhotoRecord>();
+            var gone = new List<(PhotoRecord Photo, IReadOnlyList<(string From, string To)> Files)>();
             foreach (var photo in session.Store.RejectedBefore(before))
             {
-                cancellationToken.ThrowIfCancellationRequested();
+                if (cancellationToken.IsCancellationRequested)
+                {
+                    break; // what went leaves the collections first
+                }
+
                 try
                 {
                     var content = await session.Source.ReadMarksAsync(photo, cancellationToken);
@@ -304,12 +306,15 @@ public static class TrashService
                         continue;
                     }
 
-                    await session.Source.TrashPhotosAsync(session.Store, [photo], cancellationToken);
-                    gone.Add(photo);
+                    // another computer took it meanwhile, or the file cannot be moved now: the next round (or that computer's journal) settles it
+                    var change = await session.Source.TrashPhotosAsync(session.Store, [photo], cancellationToken);
+                    if (change.Done > 0)
+                    {
+                        gone.Add((photo, change.Files));
+                    }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
-                    // another computer took it meanwhile, or the file cannot be moved now: the next round (or that computer's journal) settles it
                     Log.Warning($"Rejected photo {photo.Path} not trashed by the timer: {ex.GetType().Name}");
                 }
             }
@@ -321,26 +326,29 @@ public static class TrashService
             return 0;
         }
 
-        await CollectionService.ForgetAsync(trashed, cancellationToken);
+        await CollectionService.ForgetAsync(session, [.. trashed.Select(item => item.Photo)], [.. trashed.SelectMany(item => item.Files)]);
         Log.Info($"Library {session.Library.Id}: {trashed.Count} rejected photo(s) older than {setting.Days} days into the trash");
         LibraryService.RaiseChanged();
         return trashed.Count;
     }
 
-    public static async Task RestoreAsync(IReadOnlyList<TrashEntry> entries, CancellationToken cancellationToken = default)
+    /// <summary>Brings photos back out of the trash (a Live Photo with its video); one that cannot come stays there and is named in the answer.</summary>
+    public static async Task<PhotoChange> RestoreAsync(IReadOnlyList<TrashEntry> entries, CancellationToken cancellationToken = default)
     {
         var session = LibraryService.RequireSession();
         session.EnsureWritable();
-        await session.Source.RestoreAsync(session.Store, entries, cancellationToken);
-        await RenewRejectionsAsync(session, entries, cancellationToken);
+        var change = await session.Source.RestoreAsync(session.Store, entries, cancellationToken);
+        LibraryService.EnsureOpen(session);
+        await RenewRejectionsAsync(session, [.. change.Files.Select(file => file.To)], CancellationToken.None);
         LibraryService.RaiseChanged();
+        return change.Result;
     }
 
     /// <summary>
     /// A rejected photo the timer of a folder library trashed and a person brought back stays rejected – from now on (<c>thixphoto:RejectedAt</c> written
     /// anew), so the next round of the timer does not take it again at once.
     /// </summary>
-    private static async Task RenewRejectionsAsync(LibrarySession session, IReadOnlyList<TrashEntry> entries, CancellationToken cancellationToken)
+    private static async Task RenewRejectionsAsync(LibrarySession session, IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
         LibraryService.BindTo(session);
         var setting = await session.Source.ReadRejectedTrashAsync(cancellationToken);
@@ -351,7 +359,7 @@ public static class TrashService
 
         var now = AppClock.UtcNow;
         var before = now - TimeSpan.FromDays(setting.Days);
-        var due = entries.Select(entry => session.Store.FindByPath(entry.OriginalPath))
+        var due = paths.Select(path => session.Store.FindByPath(path))
             .Where(photo => photo?.Marks is { Flag: PhotoFlag.Reject, RejectedAt: { } rejectedAt } && rejectedAt < before)
             .Select(photo => photo!.Id)
             .ToList();

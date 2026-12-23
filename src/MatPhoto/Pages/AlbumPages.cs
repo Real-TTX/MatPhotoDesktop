@@ -16,8 +16,8 @@ using MatPhoto.Dialogs;
 namespace MatPhoto.Pages;
 
 /// <summary>
-/// The albums of the library (folders with photos, also inside other albums): search, year and order above the table; Öffnen, Neues Album, Bearbeiten,
-/// Verschieben and – with a gap – Löschen below.
+/// The albums of the library (folders with photos, also inside other albums): search, year and order above the table; Öffnen, Neues Album, Umbenennen,
+/// Verschieben nach …, Zusammenführen mit … and – with a gap – In den Papierkorb below.
 /// </summary>
 public sealed class AlbumsPage : UserControl
 {
@@ -27,9 +27,10 @@ public sealed class AlbumsPage : UserControl
     private readonly ComboBox _sort;
     private readonly Button _open = Ui.Button("folder-open", T("Öffnen", "Open"), "MatButton.Primary");
     private readonly Button _add = Ui.Button("plus", T("Neues Album", "New album"));
-    private readonly Button _edit = Ui.Button("edit", T("Bearbeiten", "Edit"));
-    private readonly Button _move = Ui.Button("folder", T("Verschieben …", "Move …"));
-    private readonly Button _delete = Ui.Button("trash", T("Löschen", "Delete"), "MatButton.Danger");
+    private readonly Button _edit = Ui.Button("edit", T("Umbenennen", "Rename"));
+    private readonly Button _move = Ui.Button("folder", T("Verschieben nach …", "Move to …"));
+    private readonly Button _merge = Ui.Button("merge-cells", T("Zusammenführen mit …", "Merge into …"));
+    private readonly Button _delete = Ui.Button("trash", T("In den Papierkorb", "Move to trash"), "MatButton.Danger");
 
     public AlbumsPage()
     {
@@ -74,13 +75,14 @@ public sealed class AlbumsPage : UserControl
                 Ui.MainOf(this)?.ShowAlbumForm(album.Path);
             }
         };
-        _move.Click += async (_, _) => await MoveAsync();
-        _delete.Click += async (_, _) => await DeleteAsync();
+        _move.Click += async (_, _) => await ChangeAsync((window, path) => window.MoveAlbumAsync(path));
+        _merge.Click += async (_, _) => await ChangeAsync((window, path) => window.MergeAlbumAsync(path));
+        _delete.Click += async (_, _) => await ChangeAsync((window, path) => window.TrashAlbumAsync(path));
         ActionBar.SetSeparated(_delete, true);
 
         _frame.SetToolbar(_list.Toolbar);
         _frame.Body = _list.Table;
-        _frame.SetFooter(new ActionBar { Children = { _open, _add, _edit, _move, _delete } }, _list.Pager);
+        _frame.SetFooter(new ActionBar { Children = { _open, _add, _edit, _move, _merge, _delete } }, _list.Pager);
         Content = _frame;
         Ui.WhileShown(this, () => LibraryService.Changed += OnChanged, () => LibraryService.Changed -= OnChanged, Refresh);
     }
@@ -90,6 +92,8 @@ public sealed class AlbumsPage : UserControl
     internal Button EditButton => _edit;
 
     internal Button MoveButton => _move;
+
+    internal Button MergeButton => _merge;
 
     internal Button DeleteButton => _delete;
 
@@ -198,69 +202,30 @@ public sealed class AlbumsPage : UserControl
         _add.IsEnabled = canWrite;
         _edit.IsEnabled = canChange;
         _move.IsEnabled = canChange;
+        _merge.IsEnabled = canChange;
         _delete.IsEnabled = album && canWrite && !AccessPolicy.IsDeleteDisabled;
     }
 
     private void Open(AlbumRecord album) => Ui.MainOf(this)?.ShowPhotos(PhotoScope.Album, album.Path);
 
-    /// <summary>"Verschieben …": the chosen album into another album or folder, or to "Oberste Ebene".</summary>
-    private async Task MoveAsync()
+    /// <summary>What the window does with the chosen album (<see cref="MainWindow.MoveAlbumAsync"/> …), the same as from the menu.</summary>
+    private async Task ChangeAsync(Func<MainWindow, string, Task> change)
     {
-        if (_list.Table.SelectedItem is not { } album)
+        if (_list.Table.SelectedItem is { } album && Ui.MainOf(this) is { } window)
         {
-            return;
+            _frame.Message.Hide();
+            await change(window, album.Path);
+            Refresh();
         }
-
-        var choices = MoveChoices(album);
-        var first = choices.FirstOrDefault(choice => AlbumService.CanMove(album.Path, choice.Key))?.Key;
-        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), F("„{0}“ verschieben – wohin?", "Move “{0}” – where to?", album.Name), T("Verschieben", "Move"), choices, first) is not { } into)
-        {
-            return;
-        }
-
-        _frame.Message.Hide();
-        try
-        {
-            var moved = await AlbumService.MoveAsync(album.Path, into);
-            FollowAlbum(album.Path, moved);
-            ShowMessage(MovedText(album.Path, moved), moved == album.Path ? InfoSeverity.Info : InfoSeverity.Success);
-        }
-        catch (BusinessException exception)
-        {
-            ShowMessage(exception.Message, InfoSeverity.Error);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or StorageException)
-        {
-            ShowMessage(F("Das ging nicht: {0}", "That didn’t work: {0}", exception.Message), InfoSeverity.Error);
-        }
-
-        Refresh();
     }
 
-    private async Task DeleteAsync()
-    {
-        if (_list.Table.SelectedItem is not { } album)
-        {
-            return;
-        }
+    /// <summary>An album in a chooser: its name, below it its folder and how many photos it has.</summary>
+    internal static ChoiceEntry EntryOf(AlbumRecord album, string? group = null) =>
+        new(album.Path, "folder", album.Name, F("{0} · {1} Fotos", "{0} · {1} photos", album.Path, Formats.Count(album.PhotoCount)), Group: group);
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), F("„{0}“ löschen?", "Delete “{0}”?", album.Name), DeleteText(AlbumService.ContentsOf(album.Path)), T("Löschen", "Delete"), isDestructive: true))
-        {
-            return;
-        }
-
-        try
-        {
-            await AlbumService.DeleteAsync(album.Path);
-            ShowMessage(F("„{0}“ ist gelöscht.", "“{0}” is deleted.", album.Name), InfoSeverity.Success);
-        }
-        catch (BusinessException exception)
-        {
-            ShowMessage(exception.Message, InfoSeverity.Error);
-        }
-
-        Refresh();
-    }
+    /// <summary>The question before an album goes into the trash, with what goes with it.</summary>
+    internal static Task<bool> AskTrashAsync(Window? owner, string path) =>
+        ConfirmDialog.AskAsync(owner, F("„{0}“ in den Papierkorb?", "Move “{0}” to trash?", LibraryLayout.NameOf(path)), DeleteText(AlbumService.ContentsOf(path)), T("In den Papierkorb", "Move to trash"), isDestructive: true);
 
     private static string Span(AlbumRecord album) => (album.FirstTaken, album.LastTaken) switch
     {
@@ -302,7 +267,8 @@ public sealed class AlbumsPage : UserControl
 
 /// <summary>
 /// Creates or renames an album: its date and its title make the folder name (as the library names its albums), "Liegt in" its place – "Oberste Ebene" (the
-/// year folder of its date) or another album or folder. The folder it gets shows below; saving is one move of its folder.
+/// year folder of its date) or another album or folder. The folder it gets shows below; saving is one move of its folder. A new one may be made of chosen photos:
+/// their date and town are filled in, saving moves them into it.
 /// </summary>
 public sealed class AlbumForm : UserControl
 {
@@ -315,8 +281,11 @@ public sealed class AlbumForm : UserControl
     private readonly TextBlock _folder = new() { TextWrapping = TextWrapping.Wrap };
     private readonly Button _save = Ui.Button("save", T("Speichern", "Save"), "MatButton.Primary");
     private readonly Button _back = Ui.Button("back", T("Zurück", "Back"));
-    private readonly Button _delete = Ui.Button("trash", T("Löschen", "Delete"), "MatButton.Danger");
+    private readonly Button _delete = Ui.Button("trash", T("In den Papierkorb", "Move to trash"), "MatButton.Danger");
     private string? _path;
+
+    /// <summary>The photos a new album is made of, and their library (null: an album without photos, or one that is there).</summary>
+    private (Guid Library, IReadOnlyList<long> Ids)? _photos;
 
     /// <summary>The place the form opened with ("" = "Oberste Ebene"): saved unchanged, the album keeps its place (at "Oberste Ebene" it follows its date).</summary>
     private string _placeAtStart = "";
@@ -358,8 +327,11 @@ public sealed class AlbumForm : UserControl
         Content = _frame;
     }
 
-    /// <summary>Called with the album's path after it was saved or deleted.</summary>
-    public Action<string?>? Closed { get; set; }
+    /// <summary>Called with the album's path after it was saved.</summary>
+    public Action<string>? Closed { get; set; }
+
+    /// <summary>The album being renamed (null: a new one).</summary>
+    internal string? AlbumPath => _path;
 
     internal TextBox TitleBox => _title;
 
@@ -377,6 +349,7 @@ public sealed class AlbumForm : UserControl
     public void Load(string? path, string? parent = null)
     {
         _path = path;
+        _photos = null;
         _fields.Clear();
         _frame.Message.Hide();
         var album = path is null ? null : AlbumService.Find(path);
@@ -393,6 +366,23 @@ public sealed class AlbumForm : UserControl
         _placeAtStart = album is not null ? AlbumService.PlaceOf(album.Path) : parent ?? "";
         ShowPlaces(null);
         ShowFolder();
+    }
+
+    /// <summary>A new album of these photos: named after their first day and the town of most of them.</summary>
+    internal void Load(Guid library, IReadOnlyList<long> photos)
+    {
+        Load(null);
+        _photos = (library, photos);
+        var (date, title) = AlbumService.SuggestFor(photos);
+        _date.SelectedDate = date?.ToDateTime(TimeOnly.MinValue);
+        _noDate.IsChecked = date is null;
+        _title.Text = title;
+        _frame.Subtitle = photos.Count == 1 ? T("1 Foto kommt hinein.", "1 photo goes into it.") : F("{0} Fotos kommen hinein.", "{0} photos go into it.", Formats.Count(photos.Count));
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            _title.Focus();
+            _title.SelectAll();
+        }, Avalonia.Threading.DispatcherPriority.Loaded);
     }
 
     /// <summary>
@@ -464,14 +454,43 @@ public sealed class AlbumForm : UserControl
     {
         _fields.Clear();
         _frame.Message.Hide();
+        if (Ui.MainOf(this) is not { } window || LibraryService.Current is not { } library)
+        {
+            return;
+        }
+
+        _save.IsEnabled = false;
         try
         {
             var title = (_title.Text ?? "").Trim();
             var place = (_place.SelectedItem as AlbumPlace)?.Path ?? "";
-            var path = _path is null
-                ? await AlbumService.CreateAsync(Date, title, place.Length > 0 ? place : null)
-                : await AlbumService.RenameAsync(_path, Date, title, Into);
+            var (old, date, into) = (_path, Date, Into);
+            if (_photos is { } photos)
+            {
+                var made = await window.CreateAlbumAsync(photos.Library, photos.Ids, date, title, place.Length > 0 ? place : null);
+                if (window.CurrentPage == this)
+                {
+                    window.GoBack();
+                }
+
+                window.ShowCreated(made);
+                return;
+            }
+
+            var path = "";
+            await window.ChangeAlbumsAsync(library.Id, 0, async (_, stop) => path = old is null
+                ? await AlbumService.CreateAsync(date, title, place.Length > 0 ? place : null, stop)
+                : await AlbumService.RenameAsync(old, date, title, into, stop));
+            if (old is not null && path != old)
+            {
+                window.FollowAlbum(old, path);
+            }
+
             Closed?.Invoke(path);
+        }
+        catch (Exception exception) when (exception is LibraryClosedException or OperationCanceledException)
+        {
+            // another library was opened, or MatPhoto ends: nothing of this form went anywhere
         }
         catch (BusinessException exception)
         {
@@ -484,28 +503,18 @@ public sealed class AlbumForm : UserControl
         {
             _frame.Message.Show(F("Das ging nicht: {0}", "That didn’t work: {0}", exception.Message), InfoSeverity.Error);
         }
+        finally
+        {
+            _save.IsEnabled = LibraryService.CanWrite;
+        }
     }
 
+    /// <summary>The window asks, puts the album into the trash and leaves its form.</summary>
     private async Task DeleteAsync()
     {
-        if (_path is null || AlbumService.Find(_path) is not { } album)
+        if (_path is { } path && Ui.MainOf(this) is { } window)
         {
-            return;
-        }
-
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), F("„{0}“ löschen?", "Delete “{0}”?", album.Name), AlbumsPage.DeleteText(AlbumService.ContentsOf(album.Path)), T("Löschen", "Delete"), isDestructive: true))
-        {
-            return;
-        }
-
-        try
-        {
-            await AlbumService.DeleteAsync(_path);
-            Closed?.Invoke(null);
-        }
-        catch (BusinessException exception)
-        {
-            _frame.Message.Show(exception.Message, InfoSeverity.Error);
+            await window.TrashAlbumAsync(path);
         }
     }
 

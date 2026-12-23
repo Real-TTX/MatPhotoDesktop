@@ -167,7 +167,10 @@ public sealed class LibrariesPage : UserControl
     {
         if (Ui.MainOf(this) is { } window)
         {
-            await window.OpenLibraryAsync(library.Id);
+            if (!await window.OpenLibraryAsync(library.Id) && LibraryService.Current?.Id != library.Id)
+            {
+                return; // the person stays with the review of the import
+            }
         }
         else
         {

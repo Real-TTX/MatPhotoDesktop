@@ -52,7 +52,7 @@ public partial class App : Application
         MatAppMenu.Install(this, "MatPhoto",
             about: () => ShowMainWindow(window => window.ShowAbout()),
             settings: () => ShowMainWindow(window => window.ShowSettings()),
-            quit: ExitApplication);
+            quit: () => _ = QuitAsync());
     }
 
     public override void OnFrameworkInitializationCompleted()
@@ -255,9 +255,21 @@ public partial class App : Application
     public static string ApplyLanguage(string? setting) => MatLanguage.Apply(setting);
 
     /// <summary>"Jetzt neu starten" of the setting Language: a new process waits for this one, which ends as Beenden does.</summary>
-    public void Restart()
+    public async Task RestartAsync()
     {
-        if (MatRestart.Start())
+        if ((_mainWindow is null || await _mainWindow.MayEndAsync()) && MatRestart.Start())
+        {
+            ExitApplication();
+        }
+    }
+
+    /// <summary>
+    /// "Beenden" (the tray, the menu bar) and the end for an update (<paramref name="ask"/> false): MatPhoto ends once nothing is lost or cut off
+    /// (<see cref="MatPhoto.MainWindow.MayEndAsync"/>).
+    /// </summary>
+    internal async Task QuitAsync(bool ask = true)
+    {
+        if (_mainWindow is null || await _mainWindow.MayEndAsync(ask))
         {
             ExitApplication();
         }
@@ -445,7 +457,7 @@ public partial class App : Application
             Ui.Post(() =>
             {
                 Log.Info("Setup asked MatPhoto to end");
-                ExitApplication();
+                _ = QuitAsync(ask: false);
             });
         })
         {

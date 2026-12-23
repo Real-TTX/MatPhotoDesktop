@@ -285,9 +285,20 @@ Was der Import von selbst vorschlägt, ablehnt oder verwirft (MatPhotos `docs/IN
 }
 ```
 
-`items` sind Pfade relativ zur Bibliothek (immer mit `/`). Verschiebt MatPhoto ein Foto, ändert es den Pfad in jeder Sammlung mit.
+`items` sind Pfade relativ zur Bibliothek (immer mit `/`). Verschiebt MatPhoto ein Foto, ändert es den Pfad in jeder Sammlung mit – für jedes Foto,
+das wirklich umgezogen ist, auch wenn andere bleiben mussten.
 Eine **intelligente Sammlung** hat statt der Liste einen `smartFilter` (`search`, `minRating`, `flag`, `label`, `keyword`, `camera`,
 `takenFrom`, `takenTo`) und zeigt jedes Foto, das ihm entspricht.
+
+## Ein Foto zieht um
+
+Ein Foto geht ganz oder gar nicht: die Datei, seine XMP-Datei und bei einem **Live Photo** das Video dazu (gleicher Name im gleichen Ordner,
+höchstens fünf Sekunden oder von unbekannter Länge – zum Foto gehört es, bei HEIC, JPEG und RAW eines Namens zum ersten, das kein RAW ist).
+Foto und Video behalten einen Namen: Hat im Ziel schon ein Foto oder Video diesen Namen, egal mit welcher Endung, heißen beide
+`IMG_0412 (2)` – beim Verschieben, beim Zurückholen aus dem Papierkorb und beim Import. Adobes `IMG_0412.xmp` geht mit; liest es noch ein
+anderes Foto dieses Namens, bleibt es für dieses liegen und das umgezogene bekommt eine Kopie. Ein Foto, das gerade nicht umziehen kann (in
+einem anderen Programm geöffnet, kein Zugriff), bleibt mit allem, was dazugehört, an seinem Ort; die übrigen gehen weiter, und das Journal
+nennt jede Datei, die umgezogen ist. Fotos gehen nur in ein Album, das es gibt – in einen Jahresordner nur, wenn dort schon Fotos direkt liegen.
 
 ## Das Journal: `.thixphoto/journal/<gerät>.jsonl`
 
@@ -322,7 +333,7 @@ Einstellungen › Bibliothek. Die großen Vorschauen der Entwicklungsansicht ble
 
 ## Papierkorb: `.thixphoto/trash/`
 
-Gelöschte Fotos wandern mit ihrer XMP-Datei nach `trash/<Zeitpunkt>/<ursprünglicher Pfad>` und lassen sich wiederherstellen, bis
+Gelöschte Fotos wandern mit ihrer XMP-Datei (und ein Live Photo mit seinem Video) nach `trash/<Zeitpunkt>/<ursprünglicher Pfad>` und lassen sich wiederherstellen, bis
 jemand den Papierkorb leert. Liegt unter einem Zeitpunkt schon etwas mit dem Pfad eines gelöschten Albums (Fotos daraus, in derselben
 Sekunde gelöscht), kommt das Album nach `trash/<Zeitpunkt> (2)/…`. Was ein Import verwirft, liegt unter `trash/<Zeitpunkt>/Imports/<Quelle>/…`
 (eine Datei des Importordners unter ihrem Pfad dort) und wartet nach dem Wiederherstellen im Importordner.

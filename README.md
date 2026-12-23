@@ -16,8 +16,11 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   Liste der Bibliotheken, im Formular neben „Im Browser anmelden“ und in der Fotoansicht für das Foto (MatPhotos Betrachter).
 - **Seitenleiste** wie in Fotos und MatPhoto: Alle Fotos, Favoriten, Bearbeitet, Entdecken, die **Alben als Baum** ihrer Ordner (Jahre, darin die
   Alben), die **Sammlungen**, darunter Bibliotheken und Einstellungen – Fotos aus dem Raster auf ein Album oder eine Sammlung ziehen verschiebt bzw.
-  fügt hinzu. **Importieren** ist ein Knopf von Alle Fotos, **Abgelehnt** und **Papierkorb** stehen dort unter „…“; Personen gehören zu Entdecken,
+  fügt hinzu, auf „Alben“ oder „+“ gezogen kommen sie in ein neues Album. **Importieren** ist ein Knopf von Alle Fotos, **Abgelehnt** und **Papierkorb** stehen dort unter „…“; Personen gehören zu Entdecken,
   die Vorgaben zu den Einstellungen. Jede dieser Seiten führt oben zurück („‹ Alle Fotos“, „‹ Entdecken“).
+- **Fotos in Alben:** alle gewählten Fotos auf einmal ziehen oder **Verschieben nach …** (zuerst die zuletzt verwendeten Alben, dann die von denselben Tagen);
+  **Neues Album aus Auswahl** schlägt Datum und Ort vor. Danach steht **Rückgängig** bereit (auch Strg/⌘+Z), ein langes Verschieben zeigt den Fortschritt und lässt
+  sich abbrechen. Rechtsklick auf ein Album oder „…“ neben seinem Titel: Umbenennen, Verschieben nach …, Zusammenführen mit …, In den Papierkorb.
 - **Raster** mit Suche (Name, Album, Ort – München wie Munich –, Stichwort, Kamera), Filtern (Sterne, Favorit/abgelehnt, Farbe, Person), Sortierung und frei
   wählbarer Größe; virtualisiert, auch für 100.000 Fotos.
 - **Markieren wie in Lightroom**: 0–5 Sterne, Favorit (P), abgelehnt (X), Farben (6–9), Stichwörter mit Hierarchie
@@ -57,7 +60,7 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   ein Foto groß ansehen (Doppelklick, ← →).
   Was die Bibliothek schon hat, erkennt es am Inhalt, auch unter anderem Namen. Kopiert oder verschiebt (die Karte wird leer) mit
   XMP-Dateien und Dateizeit; die letzten Importe stehen auf der Seite.
-- **Wartet auf dich:** der Importordner `Imports` der Bibliothek (etwa die NAS-Sicherung des iPhones) – Einsortieren verschiebt die
+- **Wartet auf dich** (die Zahl steht über Alle Fotos)**:** der Importordner `Imports` der Bibliothek (etwa die NAS-Sicherung des iPhones) – Einsortieren verschiebt die
   Dateien innerhalb der Bibliothek in Alben; Übersprungenes wartet weiter. In einer MatPhoto-Bibliothek sortiert MatPhoto selbst ein:
   dieselbe Prüfung hier, offene Prüfungen mit „Weiter prüfen“, „Für später speichern“ und „Import abbrechen“.
 - **Exportieren** als JPEG, PNG oder WebP mit Größe, Qualität, Dateinamen aus Platzhaltern und Wasserzeichen – Datum, Kamera und Ort
@@ -131,7 +134,7 @@ Builds heißen `local-<datum>`. Die Version steht unten links im Menü – ein K
    25 Sekunden je Foto (Ryzen mit Radeon 610M, 32 GB RAM), mit Grafikkarte nur wenige.
 
 Tastenkürzel: Strg/⌘+1 Alle Fotos, +2 Favoriten, +3 Alben, +4 Sammlungen, +I Importieren, +, Einstellungen, +B Menü einklappen,
-F5 neu einlesen; im Raster und beim Entwickeln 0–5 Sterne, P / X / U Markierung, 6–9 Farbe, D Entwickeln, I Informationen,
++Z letztes Verschieben rückgängig (Raster, Alben), F5 neu einlesen; im Raster und beim Entwickeln 0–5 Sterne, P / X / U Markierung, 6–9 Farbe, D Entwickeln, I Informationen,
 Strg/⌘+Umschalt+C/V Entwicklung kopieren/einfügen, Strg/⌘+[ / ] drehen, Strg/⌘+E Exportieren, Entf Papierkorb. In der Fotoansicht:
 ← / → Fotos, Strg/⌘+← / → drehen, Strg/⌘+Z / Y rückgängig / wiederholen, V (oder ) gedrückt halten: vorher, Y vergleichen, Z und + / −
 Zoom, R zuschneiden (Enter Fertig, Esc Abbrechen, X Hoch/Quer), E Panel, F nur das Foto. Kombinationen mit AltGr drehen nie.

@@ -255,6 +255,21 @@ public sealed record AlbumRecord
     public DateTime? LastTaken { get; init; }
 }
 
+/// <summary>Why the chooser of an album shows an album where it does.</summary>
+public enum AlbumChoiceGroup
+{
+    /// <summary>Photos went into it last.</summary>
+    Recent,
+
+    /// <summary>It is of the days of the photos.</summary>
+    SameDays,
+
+    All,
+}
+
+/// <summary>An album photos can move into (<c>AlbumService.ChoicesFor</c>).</summary>
+public sealed record AlbumChoice(AlbumRecord Album, AlbumChoiceGroup Group);
+
 /// <summary>
 /// A place an album can lie in (<c>AlbumService.MoveTargets</c>): "Oberste Ebene" (<see cref="Path"/> empty: where a new album of its date goes – its year folder
 /// when the library uses them), the top of a library with year folders (<see cref="LibraryTopPath"/>) or a folder of the library (an album or a plain folder such
@@ -316,6 +331,9 @@ public sealed class PhotoMetadata
 
     /// <summary>The software or a comment says it is a screenshot (iOS writes "Screenshot" into the XMP of the PNG).</summary>
     public bool SaysScreenshot { get; set; }
+
+    /// <summary>How long a video is, as its header says (null: a photo, or the header does not say).</summary>
+    public int? DurationMs { get; set; }
 
     /// <summary>The picture moves: a GIF with more than one frame, a WebP with an animation (what MatPhoto counts as "Animationen").</summary>
     public bool IsAnimated { get; set; }

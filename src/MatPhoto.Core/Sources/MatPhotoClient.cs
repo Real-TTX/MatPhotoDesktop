@@ -166,7 +166,12 @@ public sealed record MatPhotoUpload(MatPhotoMediaDto Media, bool AlreadyThere);
 
 public sealed record MatPhotoMediaPage(IReadOnlyList<MatPhotoMediaDto> Items, string? Next, long Revision);
 
-public sealed record MatPhotoChanges(IReadOnlyList<MatPhotoMediaDto> Items, IReadOnlyList<string> Deleted, IReadOnlyList<string> Albums, long Revision, bool CollectionsChanged);
+/// <summary>
+/// What changed since a revision. <see cref="AlbumsChanged"/>: any album did – also one that is gone, which no name tells –, so the albums are read again; null from
+/// an older MatPhoto, which does not say it.
+/// </summary>
+public sealed record MatPhotoChanges(IReadOnlyList<MatPhotoMediaDto> Items, IReadOnlyList<string> Deleted, IReadOnlyList<string> Albums, long Revision, bool CollectionsChanged,
+    bool? AlbumsChanged = null);
 
 public sealed record MatPhotoAlbumDto(string Path, int PhotoCount);
 
@@ -230,12 +235,25 @@ public sealed record MatPhotoImportSourceDto
     public bool Move { get; init; }
 }
 
-/// <summary>Where the new albums of an import go: a library and a folder in it ("": its top).</summary>
+/// <summary>
+/// Where the new albums of an import go: a library and a folder in it ("": its top), <c>yearFolders</c> there into a folder per year (null: a MatPhoto older
+/// than 23.12.2026, which makes none).
+/// </summary>
 public sealed record MatPhotoImportTargetDto
 {
     public string? Library { get; init; }
 
     public string Folder { get; init; } = "";
+
+    public bool? YearFolders { get; init; }
+}
+
+/// <summary>An album the files of a done import went into (<c>albums</c>).</summary>
+public sealed record MatPhotoImportedAlbumDto
+{
+    public string? Library { get; init; }
+
+    public string Path { get; init; } = "";
 }
 
 /// <summary>An album that exists (the one a group goes into).</summary>
@@ -372,12 +390,17 @@ public sealed record MatPhotoImportDto
     public bool? CanSkip { get; init; }
 
     public int? Waiting { get; init; }
+
+    /// <summary>Where the files of a done import went (null: a MatPhoto older than 23.12.2026 does not say).</summary>
+    public IReadOnlyList<MatPhotoImportedAlbumDto>? Albums { get; init; }
 }
 
 /// <summary>The decisions of the review (<c>POST import/{token}/decide</c>): what is left out (or null) stays as it is.</summary>
 public sealed record MatPhotoImportDecision(MatPhotoDecisionTarget? Target, IReadOnlyList<MatPhotoDecisionGroup> Groups, IReadOnlyList<MatPhotoDecisionItem> Items, bool Start);
 
-public sealed record MatPhotoDecisionTarget(string? Library, string? Folder);
+/// <summary>Where the new albums go; <c>yearFolders</c> is left out for a MatPhoto that knows none.</summary>
+public sealed record MatPhotoDecisionTarget(string? Library, string? Folder,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] bool? YearFolders = null);
 
 /// <summary>
 /// A group decided: <c>name</c> null keeps MatPhoto's; <c>existingAlbum</c> null is a new folder (always sent); <c>fate</c> null keeps it (a skipped group keeps
@@ -761,9 +784,10 @@ internal sealed class MatPhotoClient : IDisposable
 
     /// <summary>
     /// Uploads a file into an album with its time and – after the file, so a MatPhoto that knows no sidecar skips it as a second file – its XMP sidecar.
-    /// <paramref name="keepDuplicate"/>: <c>duplicates=keep</c>, the file is written even when MatPhoto has its content already.
+    /// <paramref name="keepDuplicate"/>: <c>duplicates=keep</c>, the file is written even when MatPhoto has its content already. <paramref name="name"/>: the name it
+    /// gets there (null: its own).
     /// </summary>
-    public async Task<MatPhotoUpload> UploadAsync(string library, string albumPath, string filePath, string? sidecarPath, bool keepDuplicate, CancellationToken cancellationToken)
+    public async Task<MatPhotoUpload> UploadAsync(string library, string albumPath, string filePath, string? sidecarPath, bool keepDuplicate, CancellationToken cancellationToken, string? name = null)
     {
         await using var stream = File.OpenRead(filePath);
         await using var sidecar = sidecarPath is null ? null : File.OpenRead(sidecarPath);
@@ -772,7 +796,7 @@ internal sealed class MatPhotoClient : IDisposable
             { new StringContent(albumPath), "albumPath" },
             { new StringContent(File.GetLastWriteTimeUtc(filePath).ToString("O")), "modified" },
             { new StringContent(keepDuplicate ? "keep" : "skip"), "duplicates" },
-            { new StreamContent(stream), "file", Path.GetFileName(filePath) },
+            { new StreamContent(stream), "file", name ?? Path.GetFileName(filePath) },
         };
         if (sidecar is not null)
         {

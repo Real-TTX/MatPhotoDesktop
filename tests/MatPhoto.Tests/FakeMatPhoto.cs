@@ -74,6 +74,24 @@ internal sealed partial class FakeMatPhoto : HttpMessageHandler
         Add("3", "2025/2025.05.03 Wanderung im Harz", "P1050101.JPG", new DateTime(2025, 5, 3, 9, 1, 0), 0);
     }
 
+    /// <summary>The change feed says whether any album changed (<c>albumsChanged</c>); false: an older MatPhoto, which does not.</summary>
+    public bool TellsAlbumsChanged { get; set; }
+
+    private long _albumGoneAt;
+
+    /// <summary>Photos MatPhoto cannot move or trash now: the others of a request go, then it answers only this error.</summary>
+    public HashSet<string> Stuck { get; } = [];
+
+    /// <summary>Photos moved, the answer is not out yet (a test stops the move here).</summary>
+    public Action? MediaMoved { get; set; }
+
+    private HttpResponseMessage? StuckAnswer(JsonElement request) =>
+        request.GetProperty("ids").EnumerateArray().Select(id => id.GetString()!).FirstOrDefault(Stuck.Contains) is not { } stuck ? null
+            : new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = JsonContent.Create(new { message = $"{_media[stuck].FileName}: Die Datei ist gesperrt.", field = (string?)null }, options: Json),
+            };
+
     /// <summary>The requests MatPhoto made ("PUT .../media/1/marks").</summary>
     public List<string> Requests { get; } = [];
 
@@ -493,7 +511,7 @@ internal sealed partial class FakeMatPhoto : HttpMessageHandler
                     var items = _media.Values.Where(media => _changedAt.GetValueOrDefault(media.Id) > since).ToList();
                     var deleted = _changedAt.Where(entry => entry.Value > since && !_media.ContainsKey(entry.Key)).Select(entry => entry.Key).ToList();
                     var albums = _albums.Where(album => _albumChangedAt.GetValueOrDefault(album) > since).Order(StringComparer.Ordinal).ToList();
-                    return Ok(new MatPhotoChanges(items, deleted, albums, _revision, false));
+                    return Ok(new MatPhotoChanges(items, deleted, albums, _revision, false, TellsAlbumsChanged ? albums.Count > 0 || _albumGoneAt > since : null));
                 }
 
                 case ["albums"] when request.Method == HttpMethod.Get:
@@ -666,20 +684,22 @@ internal sealed partial class FakeMatPhoto : HttpMessageHandler
                 {
                     var move = JsonDocument.Parse(body!).RootElement;
                     var album = move.GetProperty("albumPath").GetString()!;
-                    var moved = move.GetProperty("ids").EnumerateArray().Select(id => Store(_media[id.GetString()!] with { AlbumPath = album })).ToList();
+                    var moved = move.GetProperty("ids").EnumerateArray().Select(id => id.GetString()!).Where(id => !Stuck.Contains(id))
+                        .Select(id => Store(_media[id] with { AlbumPath = album })).ToList();
                     TouchAlbum(album);
-                    return Ok(moved);
+                    MediaMoved?.Invoke();
+                    return StuckAnswer(move) ?? Ok(moved);
                 }
 
                 case ["media", "trash"]:
-                    foreach (var id in JsonDocument.Parse(body!).RootElement.GetProperty("ids").EnumerateArray().Select(id => id.GetString()!))
+                    foreach (var id in JsonDocument.Parse(body!).RootElement.GetProperty("ids").EnumerateArray().Select(id => id.GetString()!).Where(id => !Stuck.Contains(id)))
                     {
                         _trash[id] = (_media[id], DateTimeOffset.UtcNow);
                         _media.Remove(id);
                         _changedAt[id] = ++_revision;
                     }
 
-                    return Ok(new { });
+                    return StuckAnswer(JsonDocument.Parse(body!).RootElement) ?? Ok(new { });
                 case ["trash"]:
                     return Ok(_trash.Select(entry => new MatPhotoTrashDto(entry.Key, $"{entry.Value.Media.AlbumPath}/{entry.Value.Media.FileName}", entry.Value.Media.FileName,
                         entry.Value.Media.Size, entry.Value.Deleted, "photo")).ToList());
@@ -797,6 +817,7 @@ internal sealed partial class FakeMatPhoto : HttpMessageHandler
     /// </summary>
     private void TrashAlbum(string path)
     {
+        _albumGoneAt = _revision + 1;
         var inside = path + "/";
         bool IsInside(string album) => album == path || album.StartsWith(inside, StringComparison.Ordinal);
         foreach (var media in _media.Values.Where(media => IsInside(media.AlbumPath)).ToList())

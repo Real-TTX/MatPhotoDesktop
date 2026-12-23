@@ -145,6 +145,18 @@ public sealed record ImportItem
     /// <summary>What the image model sees in the file (step 4), when a rule asks for it and the model works on this computer.</summary>
     public float[]? Embedding { get; init; }
 
+    /// <summary>
+    /// The video of a Live Photo, on its photo: one file of the review, imported, skipped or discarded with it, both under one name. Null: no Live Photo (or a
+    /// review of MatPhoto's, which takes care of it itself).
+    /// </summary>
+    public ImportItem? Live { get; init; }
+
+    /// <summary>The bytes that come in: the photo with its Live video.</summary>
+    public long TotalSize => Size + (Live?.Size ?? 0);
+
+    /// <summary>How long a video says it is, or null.</summary>
+    public int? DurationMs { get; init; }
+
     /// <summary>False: MatPhoto has no thumbnail of this file of its import (<c>hasThumb</c>: it could not read it) – none is asked for.</summary>
     public bool HasThumbnail { get; init; } = true;
 }
@@ -227,7 +239,8 @@ public sealed record ImportPlan
 
     /// <summary>
     /// Where the new albums go – a place of <c>AlbumService.MoveTargets</c>: "" "Oberste Ebene" (the year folder of an album's date), "/" the top of a
-    /// library with year folders, else a folder (an album) of the library.
+    /// library with year folders, else a folder (an album) of the library. Of MatPhoto's review a folder per year is part of it, as MatPhoto writes it
+    /// (<c>{year}</c>, <c>Fotos/{year}</c>).
     /// </summary>
     public string Into { get; init; } = "";
 
@@ -245,7 +258,7 @@ public sealed record ImportPlan
     /// <summary>The files the library has already or that came twice (in the albums too when they are not skipped).</summary>
     public int DuplicateCount => Duplicates.Count + Groups.Sum(group => group.Items.Count(item => item.IsDuplicate || item.TwinOf.Length > 0));
 
-    public long SelectedBytes => Groups.Sum(group => group.Items.Where(group.Imports).Sum(item => item.Size));
+    public long SelectedBytes => Groups.Sum(group => group.Items.Where(group.Imports).Sum(item => item.TotalSize));
 
     /// <summary>The rules of the inbox the analysis applied (the library's, or the default).</summary>
     public IReadOnlyList<Files.InboxRule> Rules { get; init; } = [];
@@ -267,6 +280,9 @@ public sealed record ImportPlan
     /// are switched on and off, named and put into albums only.
     /// </summary>
     public bool ServerEdits { get; init; } = true;
+
+    /// <summary>MatPhoto puts new albums into a folder per year when it is told to (since 23.12.2026): "Neue Alben in" offers both.</summary>
+    public bool ServerYears { get; init; }
 
     /// <summary>The albums of the library a group of MatPhoto's review can go into (MatPhoto's <c>albumChoices</c> of this library, with their ids).</summary>
     public IReadOnlyList<ServerAlbum> ServerAlbums { get; init; } = [];

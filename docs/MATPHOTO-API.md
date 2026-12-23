@@ -50,7 +50,7 @@ MatPhoto implements it; until it does, a MatPhoto library in MatPhoto shows "nic
 |---|---|
 | `GET libraries` | `[{ "id", "name", "photoCount", "canWrite", "albumDateFormat": "yyyy.MM.dd", "rejectedTrashDays": 0 }]` (`rejectedTrashDays`: see "Abgelehnt") |
 | `GET libraries/{lib}/media?limit=500&cursor=…` | `{ "items": [Media], "next": "<cursor or null>", "revision": 1234 }` (stable order) |
-| `GET libraries/{lib}/changes?since=<revision>` | `{ "items": [Media changed or moved], "deleted": ["<id>"], "albums": ["<path>" of albums new, renamed, moved or counted again], "revision", "collectionsChanged": false }` |
+| `GET libraries/{lib}/changes?since=<revision>` | `{ "items": [Media changed or moved], "deleted": ["<id>"], "albums": ["<path>" of albums new, renamed, moved or counted again], "revision", "collectionsChanged": false, "albumsChanged": false }` (`albumsChanged` and the lists made in the web: additions of December 2026) |
 | `GET libraries/{lib}/media/{id}` | the Media as MatPhoto has it now: a record older than MatPhoto's reading of sidecars reads the sidecar first and keeps what it read; when that read fails, the record as it is with `developRead: false`. 404 for what the pages hide (a photo in the trash, the video part of a Live Photo) |
 | `GET libraries/{lib}/albums` | `[{ "path", "photoCount" }]` (also empty albums) |
 | `GET libraries/{lib}/media/{id}/thumb` | JPEG, long edge ≥ 480, **developed** (see below for a picture the server cannot develop now) |
@@ -114,7 +114,10 @@ path), so photos that swap their paths, or one that takes the path another one l
 `changes.albums` names the albums that are new, renamed, moved or counted again – never the path an album left, never an album put into
 the trash: when it names an album MatPhoto does not know (one made, renamed or moved into another album elsewhere), when `deleted` names
 photos (an album put into the trash takes its photos along) or when the revision changed and the feed names nothing (an empty album put
-into the trash), MatPhoto takes `GET albums` again, so the folder an album left shows nowhere as an empty album. A year folder a move or a
+into the trash), MatPhoto takes `GET albums` again, so the folder an album left shows nowhere as an empty album. **`albumsChanged`** is true
+when any album changed, also one that is gone, which no name tells: MatPhoto Desktop then always takes `GET albums` again; a MatPhoto that does
+not send it is read by the signs above. `collectionsChanged` is true when any collection the person sees changed, was deleted or is no longer
+shared with them. A year folder a move or a
 delete (`albums/trash`) left empty is no album of MatPhoto (it lists folders with photos and the albums apps made); MatPhoto's index forgets
 it.
 
@@ -143,7 +146,7 @@ picture in its place with the header `X-MatPhoto-Picture: undeveloped` and `Cach
 | `POST libraries/{lib}/albums` `{ "path" }` | 200; 409 when it exists |
 | `POST libraries/{lib}/albums/rename` `{ "path", "newPath" }` | `{ "path", "photoCount" }`: a new name, or a new place – `newPath` may lie in another folder (an album inside another album, back into a year folder): the folder moves with everything in it (photos keep their ids, the albums inside it move along), the folders above `newPath` are made; 400 for a path inside the album itself, 409 when an album is there |
 | `POST libraries/{lib}/albums/trash` `{ "path" }` | 200 (album and photos into the trash) |
-| `POST libraries/{lib}/media/move` `{ "ids": [], "albumPath" }` | `[Media]` (name clashes get " (2)") |
+| `POST libraries/{lib}/media/move` `{ "ids": [], "albumPath" }` | `[Media]` (name clashes get " (2)"). When photos fail the others move all the same and the answer is the error, their names and why; MatPhoto Desktop sends 50 at a time (its progress, and "Abbrechen" between them; into the trash 200) and takes what moved from `changes` |
 | `POST libraries/{lib}/media/trash` `{ "ids": [] }` | 200 |
 | `GET libraries/{lib}/trash` | `[{ "id", "originalPath", "fileName", "size", "deletedDate", "kind" }]` |
 | `POST libraries/{lib}/trash/restore` `{ "ids": [] }` | `[Media]` (back where they were) |
@@ -297,9 +300,9 @@ this API, an older MatPhoto or one offline: the default – and applies them its
 |---|---|
 | `GET import/waiting` | "Wartet auf dich": the rows of the open library (`library` = its id), also a folder with `count` 0 whose files an open review holds; `review` → "Weiter prüfen" |
 | `POST import` `{ "storage", "path", "move": true }` | "Einsortieren" of a row without `review` (`reopened: true` answers the open review) |
-| `GET import/{token}` | asked every 2 s while `analyzing` or `importing` (not after the page went, nor after its library closed); `review`: shown as the desktop's own review; `collecting` (a web upload still under way): "Wird noch hochgeladen." – neither asked again nor cancelled; `done` of a run comes before MatPhoto's scan has recorded its new photos: the change feed is asked every 2 s until the index has them (`ImportedHere` – the files of the groups not in an album of another library –, at most 60 s; the rest comes with the next look at MatPhoto) |
+| `GET import/{token}` | asked every 2 s while `analyzing` or `importing` (not after the page went, nor after its library closed); `review`: shown as the desktop's own review; `collecting` (a web upload still under way): "Wird noch hochgeladen." – neither asked again nor cancelled; `done` of a run comes before MatPhoto's scan has recorded its new photos: the change feed is asked every 2 s until the index has them (`ImportedHere` – the files of the groups not in an album of another library –, at most 60 s; the rest comes with the next look at MatPhoto); its `albums` say where the files went (an older MatPhoto sends none: the names in the target folder) |
 | `GET import/{token}/items/{id}/thumb`, `…/preview` | the thumbnails of the review (none asked when `hasThumb` is false), the picture of its viewer |
-| `POST import/{token}/decide` | `start: false` before every `move`/`merge`, "Für später speichern", when the page is left and before another library opens; `start: true` is "Importieren". Sent: `target` (the library, the folder of "Neue Alben in" – MatPhoto's own target folder offered and kept also where no album lies yet), every group (`name` only when changed here – a choice in "Album" counts –, `include` false = skipped, `existingAlbum` always – an album of another library the group has is sent back as it is –, `fate` of a group not skipped), the files whose `fate`/`dismissed` changed since MatPhoto's last answer. MatPhoto refuses an album without a name on every decide: refused as the page goes, the edits stay in the desktop and are shown again |
+| `POST import/{token}/decide` | `start: false` before every `move`/`merge`, "Für später speichern", when the page is left and before another library opens; `start: true` is "Importieren". Sent: `target` (the library, the folder of "Neue Alben in" – MatPhoto's own target folder offered and kept also where no album lies yet –, `yearFolders` for a place "… (Jahresordner)": only to a MatPhoto that sends it), every group (`name` only when changed here – a choice in "Album" counts –, `include` false = skipped, `existingAlbum` always – an album of another library the group has is sent back as it is –, `fate` of a group not skipped), the files whose `fate`/`dismissed` changed since MatPhoto's last answer. MatPhoto refuses an album without a name on every decide: refused as the page goes, the edits stay in the desktop and are shown again |
 | `POST import/{token}/move`, `…/merge` | "Verschieben nach …" (also a drop on another album), "Neues Album aus Auswahl" (`group: null`, `name`), "Zusammenführen mit …"; the answer replaces the albums |
 | `POST import/{token}/cancel` | "Import abbrechen" (asked first) and "Abbrechen" while MatPhoto analyses – the files wait again |
 | `GET import/history` | "Zuletzt importiert" adds MatPhoto's ended imports (done, failed, cancelled) to this computer's. `source` is the storage's name and the rows are of every library of the account; `path` (the folder, since 16.12.2026) names the row and `library` keeps only this library's – an older MatPhoto sends neither (the storage's name, every library) |
@@ -320,7 +323,7 @@ what the review shows before "Importieren" – each file's fate, the counts of i
 
 | Request | Response |
 |---|---|
-| `GET libraries/{lib}/collections` | `[{ "id", "name", "description", "mediaIds": [], "smartFilter": Filter or null, "updateDate" }]` |
+| `GET libraries/{lib}/collections` | `[{ "id", "name", "description", "mediaIds": [], "smartFilter": Filter or null, "updateDate" }]` – also the lists made in the web: they belong to no library, come with every library they hold photos of and with all of them while they are empty |
 | `PUT libraries/{lib}/collections/{id}` the collection | 200 (create or replace; the id comes from the device, a GUID) |
 | `DELETE libraries/{lib}/collections/{id}` | 200 |
 

@@ -725,11 +725,55 @@ public sealed class WindowTests : IDisposable
     }
 
     [AvaloniaFact]
+    public async Task Photos_go_on_no_year_folder_a_closed_one_opens_under_the_drag_and_what_stays_is_named()
+    {
+        var folder = await _data.OpenSamplesAsync();
+        var window = await TestData.WindowAsync();
+        var menu = window.Menu;
+        await TestData.UntilAsync(() => menu.ItemOf("album:2025") is not null, "the year in the menu");
+        var all = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items;
+        var (first, second) = (all.Single(photo => photo.FileName == "IMG_2041.JPG"), all.Single(photo => photo.FileName == "IMG_2047.JPG"));
+        var photos = new DataTransfer();
+        photos.Add(DataTransferItem.Create(PhotoSidebar.PhotoIdsFormat, FormattableString.Invariant($"{first.Id},{second.Id}")));
+
+        // no album: the drop does nothing
+        Assert.Equal(DragDropEffects.None, menu.DropEffect(photos, "2025", "2025"));
+        await DropOnAsync(window, "album:2025", photos);
+        await TestData.SettleAsync();
+        Assert.Equal(Summer, CatalogService.Find(first.Id)!.AlbumPath);
+        Assert.Null(menu.ItemOf("album:" + Harz));
+
+        // resting on the closed year opens it, the album under the mouse is marked
+        var year = menu.ItemOf("album:2025")!;
+        window.DragDrop(year.TranslatePoint(new Point(20, 10), window)!.Value, Avalonia.Input.Raw.RawDragEventType.DragEnter, photos, DragDropEffects.Move, RawInputModifiers.None);
+        await TestData.UntilAsync(() =>
+        {
+            menu.OpenDraggedOver();
+            return menu.ItemOf("album:" + Harz) is { Bounds.Height: > 0 };
+        }, "the year is open");
+        var album = menu.ItemOf("album:" + Harz)!;
+        var plain = album.Background;
+        var over = album.TranslatePoint(new Point(20, 10), window)!.Value;
+        window.DragDrop(over, Avalonia.Input.Raw.RawDragEventType.DragOver, photos, DragDropEffects.Move, RawInputModifiers.None);
+        Assert.NotEqual(plain, album.Background);
+        window.DragDrop(over, Avalonia.Input.Raw.RawDragEventType.DragLeave, photos, DragDropEffects.Move, RawInputModifiers.None);
+        Assert.Equal(plain, album.Background);
+
+        // one of them is gone from the disk meanwhile: the other moves, the page says which stayed
+        File.Delete(Path.Combine(folder, second.Path.Replace('/', Path.DirectorySeparatorChar)));
+        await DropOnAsync(window, "album:" + Harz, photos);
+        await TestData.UntilAsync(() => window.PhotosPage.Message == "1 Foto nach „2025.05.03 Wanderung im Harz“ verschoben, 1 nicht: IMG_2047.JPG gibt es nicht mehr.", "what stayed");
+        Assert.Equal(Harz, CatalogService.Find(first.Id)!.AlbumPath);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task A_year_folder_with_photos_of_its_own_is_no_album_to_edit_move_or_drag()
     {
-        await _data.OpenSamplesAsync();
-        var christmasPhoto = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Single(photo => photo.FileName == "DSC_0815.JPG");
-        await AlbumService.MovePhotosAsync([christmasPhoto.Id], "2024");
+        var folder = await _data.OpenSamplesAsync();
+        File.Copy(Path.Combine(folder, "2024", "2024.12.24 Weihnachten", "DSC_0815.JPG"), Path.Combine(folder, "2024", "DSC_0815.JPG"));
+        await LibraryService.ScanAsync();
         var window = await TestData.WindowAsync();
         window.ShowAlbums();
         await TestData.SettleAsync();
@@ -780,7 +824,7 @@ public sealed class WindowTests : IDisposable
         await TestData.UntilAsync(() => window.CurrentPage is not AlbumForm, "back from the form");
         Assert.True(Directory.Exists(Path.Combine(folder, "2025", "2025.05.03 Wanderung im Harz", "2024.07.14 Sommer am Badesee")));
 
-        // the form of an album inside one that is dragged: at the new place too, and Löschen asks about it
+        // the form of an album inside one that is dragged: at the new place too, and "In den Papierkorb" asks about it
         var boat = await AlbumService.CreateAsync(new DateOnly(2024, 12, 25), "Schlittenfahrt", Christmas);
         menu.Reveal($"{Wedding}/x");
         await TestData.UntilAsync(() => menu.ItemOf("album:" + Wedding)?.Bounds.Width > 0, "the wedding in the menu");
@@ -795,7 +839,7 @@ public sealed class WindowTests : IDisposable
         Assert.Equal($"Ordner: {inside}/2024.12.25 Schlittenfahrt", form.FolderText.Text);
         form.DeleteButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await TestData.UntilAsync(() => Dialogs.ConfirmDialog.Current is not null, "the question");
-        Assert.Equal("„2024.12.25 Schlittenfahrt“ löschen?", Dialogs.ConfirmDialog.Current!.Title);
+        Assert.Equal("„2024.12.25 Schlittenfahrt“ in den Papierkorb?", Dialogs.ConfirmDialog.Current!.Title);
         Dialogs.ConfirmDialog.Current!.Answer(false);
         await TestData.UntilAsync(() => Dialogs.ConfirmDialog.Current is null, "the question answered");
         window.IsExiting = true;

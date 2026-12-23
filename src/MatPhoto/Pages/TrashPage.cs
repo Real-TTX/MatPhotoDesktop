@@ -40,7 +40,12 @@ public sealed class TrashPage : UserControl
         _restore.Click += async (_, _) =>
         {
             var chosen = _list.Table.List.SelectedItems?.OfType<TrashEntry>().ToList() ?? [];
-            await RunAsync(() => TrashService.RestoreAsync(chosen), chosen.Count == 1 ? T("1 Foto ist zurück an seinem Ort.", "1 photo is back in its place.") : F("{0} Fotos sind zurück an ihrem Ort.", "{0} photos are back in their place.", chosen.Count));
+            await RunAsync(async () =>
+            {
+                var change = await TrashService.RestoreAsync(chosen);
+                return (PhotosPage.ChangeText(change, count => count == 1 ? T("1 Foto ist zurück an seinem Ort", "1 photo is back in its place") : F("{0} Fotos sind zurück an ihrem Ort", "{0} photos are back in their place", Formats.Count(count))),
+                    change.Failed.Count > 0 ? InfoSeverity.Warning : InfoSeverity.Success);
+            });
         };
         _empty.Click += async (_, _) =>
         {
@@ -48,7 +53,11 @@ public sealed class TrashPage : UserControl
                     F("{0} Dateien ({1}) werden endgültig gelöscht – für alle Computer der Bibliothek. Das lässt sich nicht rückgängig machen.", "{0} files ({1}) will be deleted for good – for every computer of the library. This can’t be undone.", Formats.Count(_entries.Count), Formats.Bytes(_entries.Sum(entry => entry.Size))),
                     T("Endgültig löschen", "Delete for good"), isDestructive: true))
             {
-                await RunAsync(() => TrashService.EmptyAsync(), T("Der Papierkorb ist leer.", "The trash is empty."));
+                await RunAsync(async () =>
+                {
+                    await TrashService.EmptyAsync();
+                    return (T("Der Papierkorb ist leer.", "The trash is empty."), InfoSeverity.Success);
+                });
             }
         };
         ActionBar.SetSeparated(_empty, true);
@@ -88,13 +97,13 @@ public sealed class TrashPage : UserControl
         _empty.IsEnabled = canWrite && _entries.Count > 0 && !AccessPolicy.IsDeleteDisabled;
     }
 
-    private async Task RunAsync(Func<Task> action, string success)
+    private async Task RunAsync(Func<Task<(string Text, InfoSeverity Severity)>> action)
     {
         _frame.Message.Hide();
         try
         {
-            await action();
-            _frame.Message.Show(success, InfoSeverity.Success);
+            var (text, severity) = await action();
+            _frame.Message.Show(text, severity);
         }
         catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException)
         {

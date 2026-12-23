@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
 using MatPhoto.Core.Files;
 using MatPhoto.Core.Infrastructure;
 using MatPhoto.Core.Models;
@@ -225,21 +227,38 @@ public static partial class ImportService
             .Select(album => album.Path)
             .Distinct(StringComparer.OrdinalIgnoreCase)];
 
-    /// <summary>Where a new album of MatPhoto's review goes: its name in the folder of "Neue Alben in" (MatPhoto makes no year folder).</summary>
-    public static string ServerAlbumPath(ImportGroup group, string into) =>
-        LibraryLayout.Join(MatPhotoImports.ServerFolder(into), AlbumNames.Compose(group.Date, group.Title, LibraryService.Current?.AlbumDateFormat ?? "yyyy.MM.dd"));
+    /// <summary>
+    /// Where a new album of MatPhoto's review goes: its name in the folder of "Neue Alben in" – where MatPhoto makes a folder per year in the one of its date, else
+    /// of the year its name begins with ("2025 Screenshots"), without any year in none.
+    /// </summary>
+    public static string ServerAlbumPath(ImportGroup group, string into)
+    {
+        var folder = MatPhotoImports.ServerFolder(into);
+        var name = AlbumNames.Compose(group.Date, group.Title, LibraryService.Current?.AlbumDateFormat ?? "yyyy.MM.dd");
+        var year = !MatPhotoImports.InYears(into) ? "" : group.Date is { } date ? date.Year.ToString(CultureInfo.InvariantCulture) : LeadingYear().Match(name).Value;
+        return LibraryLayout.Join(year.Length == 0 ? folder : LibraryLayout.Join(folder, year), name);
+    }
+
+    /// <summary>The year a name begins with, as MatPhoto reads it.</summary>
+    [GeneratedRegex(@"^(?:19|20)\d{2}(?=$|[.\-_\s])")]
+    private static partial Regex LeadingYear();
 
     /// <summary>
-    /// The places of "Neue Alben in" of a review: of MatPhoto's review the top of the library, not its year folders (MatPhoto makes none) – and its target folder
-    /// when no album lies there yet (the folder MatPhoto's import setting names, "Neu importiert"): offered under its path right after the top, so it stays the
-    /// target unless the person chooses another.
+    /// The places of "Neue Alben in" of a review: of MatPhoto's review the top of the library, first a folder per year in it where MatPhoto makes them – and its
+    /// target folder when no album lies there yet (the folder MatPhoto's import setting names, "Neu importiert"): offered under its path right after the top, so
+    /// it stays the target unless the person chooses another.
     /// </summary>
     public static IReadOnlyList<AlbumPlace> IntoChoices(ImportPlan plan)
     {
         var places = AlbumService.MoveTargets().Where(place => plan.Token is null || !(place.Path.Length == 0 && LibraryService.Current?.UsesYearFolders == true)).ToList();
+        if (plan.Token is not null && plan.ServerYears)
+        {
+            places.Insert(0, new AlbumPlace(MatPhotoImports.YearPart, AlbumService.TopLevelName + AlbumService.YearFolderNote, 0));
+        }
+
         if (plan.Token is not null && plan.Into.Length > 0 && plan.Into != AlbumPlace.LibraryTopPath && !places.Any(place => place.Path.Equals(plan.Into, StringComparison.OrdinalIgnoreCase)))
         {
-            places.Insert(Math.Min(1, places.Count), new AlbumPlace(plan.Into, plan.Into, 0));
+            places.Insert(Math.Min(1, places.Count), new AlbumPlace(plan.Into, MatPhotoImports.InYears(plan.Into) ? MatPhotoImports.ServerFolder(plan.Into) + AlbumService.YearFolderNote : plan.Into, 0));
         }
 
         return places;

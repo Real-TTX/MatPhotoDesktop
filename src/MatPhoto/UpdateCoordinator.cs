@@ -40,7 +40,7 @@ internal static class UpdateCoordinator
     public static async Task InstallAsync(UpdateManifest manifest, IProgress<double>? progress = null)
     {
         await UpdateService.DownloadAndStartInstallerAsync(manifest, progress);
-        App.Instance.ExitApplication();
+        await App.Instance.QuitAsync(ask: false);
     }
 
     private static async Task CheckInBackgroundAsync()
@@ -54,7 +54,8 @@ internal static class UpdateCoordinator
         try
         {
             var result = await CheckAsync();
-            if (result is { IsUpdateAvailable: true, Manifest: { } manifest } && settings.InstallUpdatesAutomatically)
+            if (result is { IsUpdateAvailable: true, Manifest: { } manifest } && settings.InstallUpdatesAutomatically
+                && App.Instance.MainWindow?.IsAtWork != true)
             {
                 Log.Info($"Full auto update: installing {manifest.Version}");
                 await InstallAsync(manifest);

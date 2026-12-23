@@ -168,11 +168,11 @@ public sealed class RejectedTests : IDisposable
         await TestData.OpenFolderAsync(folder);
         await CatalogService.SetFlagAsync([TestData.Photo("DSC_0815.JPG").Id], PhotoFlag.Reject);
 
-        Assert.Equal(2, await TrashService.TrashRejectedAsync());
+        Assert.Equal(2, (await TrashService.TrashRejectedAsync()).Done);
         Assert.Equal(0, CatalogService.Count(PhotoScope.Rejected));
         Assert.Equal(15, CatalogService.Count(PhotoScope.Everything));
         Assert.Equal(["DSC_0815.JPG", "P1050101.JPG"], (await TrashService.ListAsync()).Select(entry => Path.GetFileName(entry.OriginalPath)).Order(StringComparer.Ordinal));
-        Assert.Equal(0, await TrashService.TrashRejectedAsync());
+        Assert.Equal(0, (await TrashService.TrashRejectedAsync()).Done);
 
         // a library of a newer MatPhoto is only read
         var other = _data.Samples("Neuer");
@@ -302,7 +302,7 @@ public sealed class RejectedTests : IDisposable
         Assert.Null(TestData.Photo("IMG_2041.JPG").Marks.RejectedAt);
 
         // "Alle in den Papierkorb" is MatPhoto's trash
-        Assert.Equal(1, await TrashService.TrashRejectedAsync());
+        Assert.Equal(1, (await TrashService.TrashRejectedAsync()).Done);
         Assert.Contains(server.Requests, request => request.Contains("media/trash", StringComparison.Ordinal));
     }
 

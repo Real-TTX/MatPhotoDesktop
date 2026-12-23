@@ -42,6 +42,9 @@ public sealed partial class ImportPage
     private readonly Dictionary<string, GroupCard> _cards = new(StringComparer.Ordinal);
     private readonly Dictionary<string, Action> _cleanupTiles = new(StringComparer.Ordinal);
     private readonly HashSet<string> _selected = new(StringComparer.Ordinal);
+
+    /// <summary>The albums of the review (their keys) whose "+n" was clicked: built again after an edit, they show all their files.</summary>
+    private readonly HashSet<string> _openCards = new(StringComparer.Ordinal);
     private readonly Border _selectionBar = new() { IsVisible = false, Padding = new Thickness(12, 8), CornerRadius = new CornerRadius(8) };
     private readonly TextBlock _selectionCount = new() { FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 16, 0) };
     private readonly Button _moveSelection = Ui.Button("arrow-right", T("Verschieben nach …", "Move to …"));
@@ -128,6 +131,7 @@ public sealed partial class ImportPage
         }
 
         ApplyEdit(() => ImportService.MoveItems(_groups, keys, groupKey));
+        MarkChanged();
     }
 
     /// <summary>"Neues Album aus Auswahl": a new album of these files right after the album of the first; its title waits to be typed.</summary>
@@ -154,6 +158,7 @@ public sealed partial class ImportPage
         }
 
         ApplyEdit(() => ImportService.NewGroup(_groups, keys, title));
+        MarkChanged();
         FocusNew();
     }
 
@@ -167,15 +172,16 @@ public sealed partial class ImportPage
         }
 
         ApplyEdit(() => ImportService.Merge(_groups, fromKey, intoKey));
+        MarkChanged();
     }
 
-    /// <summary>A click on a photo: alone, Ctrl (Cmd) adds or takes it away, Shift chooses from the last one clicked to it.</summary>
+    /// <summary>A click on a photo: alone, Ctrl (Cmd) adds or takes it away, Shift chooses from the last one clicked to it – of what is shown, never a photo behind "+n".</summary>
     internal void Select(string key, KeyModifiers modifiers)
     {
         var before = _selected.ToList();
         if (modifiers.HasFlag(KeyModifiers.Shift) && _anchor is not null)
         {
-            var order = _groups.SelectMany(group => group.Items).Select(item => item.SourcePath).ToList();
+            var order = _groups.SelectMany(group => _openCards.Contains(group.Key) ? group.Items : group.Items.Take(StripShown)).Select(item => item.SourcePath).ToList();
             var (from, to) = (order.IndexOf(_anchor), order.IndexOf(key));
             if (from >= 0 && to >= 0)
             {
@@ -270,6 +276,7 @@ public sealed partial class ImportPage
         _into.SelectedItem = places.FirstOrDefault(place => place.Path == plan.Into) ?? places.FirstOrDefault();
         _into.IsEnabled = LibraryService.CanWrite && !_serverBusy;
         ShowPlan();
+        _isSorted = false;
     }
 
     /// <summary>Forgets the albums, tiles and choices of a review.</summary>
@@ -281,6 +288,7 @@ public sealed partial class ImportPage
         _cleanupTiles.Clear();
         _cleanupHost.Content = null;
         _selected.Clear();
+        _openCards.Clear();
         _anchor = null;
         _press = null;
         HideViewer();
@@ -460,7 +468,7 @@ public sealed partial class ImportPage
 
         RefreshTiles(wanted);
         ShowSummary();
-        MarkServerChanged();
+        MarkChanged();
         if (cleanupChanged)
         {
             ShowCleanup();
@@ -470,11 +478,15 @@ public sealed partial class ImportPage
     }
 
     /// <summary>An edit of MatPhoto's review it was not sent yet.</summary>
-    private void MarkServerChanged()
+    private void MarkChanged()
     {
         if (_plan?.Token is not null)
         {
             _serverChanged = true;
+        }
+        else
+        {
+            _isSorted = _plan is not null;
         }
     }
 
@@ -513,7 +525,7 @@ public sealed partial class ImportPage
         }
 
         var imports = _groups.Sum(group => group.ImportCount);
-        var bytes = _groups.Sum(group => group.Items.Where(group.Imports).Sum(item => item.Size));
+        var bytes = _groups.Sum(group => group.Items.Where(group.Imports).Sum(item => item.TotalSize));
         var size = _plan.Token is null ? $" ({Formats.Bytes(bytes)})" : ""; // MatPhoto tells no sizes
         var albums = _groups.Count(group => group.ImportCount > 0);
         var rejected = _groups.Sum(group => group.Items.Count(item => group.Imports(item) && group.FateOf(item) == ImportFate.Reject));
@@ -672,7 +684,7 @@ public sealed partial class ImportPage
                 _groups[index] = change(_groups[index]);
                 Update();
                 ShowSummary();
-                MarkServerChanged();
+                MarkChanged();
             }
         }
 
@@ -890,16 +902,17 @@ public sealed partial class ImportPage
         return entry;
     }
 
-    /// <summary>The thumbnails of files: the first <see cref="StripShown"/>, the rest made behind "+n" when it is clicked.</summary>
+    /// <summary>The thumbnails of files: the first <see cref="StripShown"/>, the rest made behind "+n" when it is clicked (an album opened before shows them all).</summary>
     private WrapPanel Strip(IReadOnlyList<ImportItem> items, List<Task>? loads, Dictionary<string, Action>? tiles, string? groupKey = null)
     {
         var strip = new WrapPanel();
-        foreach (var item in items.Take(StripShown))
+        var isOpen = groupKey is not null && _openCards.Contains(groupKey);
+        foreach (var item in isOpen ? items : items.Take(StripShown))
         {
             strip.Children.Add(Tile(item, loads, tiles, groupKey));
         }
 
-        if (items.Count > StripShown)
+        if (items.Count > StripShown && !isOpen)
         {
             var more = new Button { Content = $"+{items.Count - StripShown}", Width = 72, Height = 72, Margin = new Thickness(0, 0, 6, 6), HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
             AutomationProperties.SetName(more, F("Alle {0} Dateien zeigen", "Show all {0} files", items.Count));
@@ -908,6 +921,11 @@ public sealed partial class ImportPage
             {
                 // the other tiles are made only now: a review of thousands of files builds what it shows (a tile's place in the selection is its file's)
                 strip.Children.Remove(more);
+                if (groupKey is not null)
+                {
+                    _openCards.Add(groupKey);
+                }
+
                 var shown = new List<Task>();
                 foreach (var item in items.Skip(StripShown))
                 {
@@ -959,8 +977,23 @@ public sealed partial class ImportPage
                 },
             },
         };
+        if (item.Live is not null)
+        {
+            // its video comes along: one tile, marked
+            ((Panel)holder.Child).Children.Insert(2, new Border
+            {
+                Background = new SolidColorBrush(Color.FromArgb(150, 0, 0, 0)),
+                CornerRadius = new CornerRadius(4),
+                Padding = new Thickness(4, 1),
+                Margin = new Thickness(4),
+                HorizontalAlignment = HorizontalAlignment.Left,
+                VerticalAlignment = VerticalAlignment.Top,
+                Child = new TextBlock { Text = "LIVE", FontSize = 9, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White },
+            });
+        }
+
         holder.Use(Border.BackgroundProperty, "Mat.Surface2");
-        var tip = string.Join(" · ", new[] { item.FileName, item.TakenDate.ToString("g", Formats.Culture), item.SourceFolder, item.CameraModel, item.Place ?? item.Country, item.RuleReason }
+        var tip = string.Join(" · ", new[] { item.FileName, item.Live is null ? null : "Live Photo", item.TakenDate.ToString("g", Formats.Culture), item.SourceFolder, item.CameraModel, item.Place ?? item.Country, item.RuleReason }
             .Where(part => !string.IsNullOrEmpty(part)));
         ToolTip.SetTip(holder, tip);
         AutomationProperties.SetName(holder, item.FileName);

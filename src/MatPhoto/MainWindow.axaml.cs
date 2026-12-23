@@ -23,7 +23,7 @@ namespace MatPhoto;
 /// import and the trash (pages of Alle Fotos), the libraries, the settings with the presets and About in one window. Forms and the develop view open on top of a page and "Zurück" (or Esc) returns to it.
 /// Closing the window ends MatPhoto – or, with "Anwendung ins Tray minimieren" on, only hides it: MatPhoto keeps the library up to date in the tray /
 /// menu bar (TrayBehavior). Keys: Ctrl/Cmd+1 Alle Fotos, +2 Favoriten, +3 Alben,
-/// +4 Sammlungen, +I Importieren, +, Einstellungen, +B fold the menu, F5 read the library again, Esc back.
+/// +4 Sammlungen, +I Importieren, +, Einstellungen, +B fold the menu, +Z the last change of albums back (grid, Alben), F5 read the library again, Esc back.
 /// </summary>
 public partial class MainWindow : MatWindow
 {
@@ -81,7 +81,7 @@ public partial class MainWindow : MatWindow
         Sidebar.AddAlbumRequested += (_, _) => ShowAlbumForm(null);
         Sidebar.AddCollectionRequested += (_, _) => ShowCollectionForm(null);
         Sidebar.PhotosDropped += async (_, drop) => await OnPhotosDroppedAsync(drop.Key, drop.Ids);
-        Sidebar.AlbumDropped += async (_, drop) => await OnAlbumDroppedAsync(drop.Album, drop.Into);
+        Sidebar.AlbumDropped += async (_, drop) => await MoveAlbumToAsync(drop.Album, drop.Into, OpenLibrary);
         Sidebar.FoldChanged += (_, folded) =>
         {
             if (!_isFoldingForPhotoOnly)
@@ -119,6 +119,7 @@ public partial class MainWindow : MatWindow
         WireForms();
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
         LibraryService.CurrentChanged += OnLibrary;
+        LibraryService.CurrentChanged += OnOtherLibrary;
         LibraryService.Changed += OnLibrary;
         LibraryService.ListChanged += OnLibrary;
         LibraryService.StatusChanged += OnStatus;
@@ -133,6 +134,7 @@ public partial class MainWindow : MatWindow
         Closed += (_, _) =>
         {
             LibraryService.CurrentChanged -= OnLibrary;
+            LibraryService.CurrentChanged -= OnOtherLibrary;
             LibraryService.Changed -= OnLibrary;
             LibraryService.ListChanged -= OnLibrary;
             LibraryService.StatusChanged -= OnStatus;
@@ -170,7 +172,7 @@ public partial class MainWindow : MatWindow
     public VideoPage VideoPage => _video.Value;
 
     /// <summary>The photo view, if it was ever shown, still writes a change (the end of a UI test waits for it before the library closes).</summary>
-    internal bool IsSavingForTests => (_develop.IsValueCreated && _develop.Value.IsSaving) || (_video.IsValueCreated && _video.Value.IsSaving);
+    internal bool IsSavingForTests => IsChangingAlbums || (_develop.IsValueCreated && _develop.Value.IsSaving) || (_video.IsValueCreated && _video.Value.IsSaving);
 
     public AlbumsPage AlbumsPage => _albums.Value;
 
@@ -236,12 +238,17 @@ public partial class MainWindow : MatWindow
     /// <summary>
     /// Opens another library (the title bar, the tray, the libraries, the form of a new one); the photo view first drops a crop that was not taken and writes what
     /// is pending – into the library it belongs to – and then goes: its photo and filmstrip are the library's before. The library that is open already, as it is,
-    /// changes nothing: the photo view stays with its crop, zoom and undo (false).
+    /// changes nothing: the photo view stays with its crop, zoom and undo (false). So does the answer that a sorted review of the import stays.
     /// </summary>
     public async Task<bool> OpenLibraryAsync(Guid id)
     {
         // the same check as LibraryService.OpenAsync's: an edited definition of the open library opens it anew
         var changes = LibraryService.Current is not { } open || open != LibraryService.Find(id);
+        if (LibraryService.Current?.Id != id && !await MayDropReviewAsync())
+        {
+            return false;
+        }
+
         if (changes && _develop.IsValueCreated)
         {
             await _develop.Value.LeaveAsync();
@@ -605,15 +612,8 @@ public partial class MainWindow : MatWindow
         _albumForm.Value.Closed = path =>
         {
             GoBack();
-            if (path is not null && PageHost.Content is AlbumsPage albums)
-            {
-                albums.Choose(path);
-                albums.ShowMessage(F("„{0}“ ist gespeichert.", "“{0}” is saved.", Core.Files.LibraryLayout.NameOf(path)), InfoSeverity.Success);
-            }
-            else if (path is null && PageHost.Content is PhotosPage { Query.Scope: PhotoScope.Album })
-            {
-                ShowPhotos(PhotoScope.All);
-            }
+            (PageHost.Content as AlbumsPage)?.Choose(path);
+            ShowInfo(F("„{0}“ ist gespeichert.", "“{0}” is saved.", Core.Files.LibraryLayout.NameOf(path)), InfoSeverity.Success);
         };
         _collectionForm.Value.Closed = collection =>
         {
@@ -665,6 +665,10 @@ public partial class MainWindow : MatWindow
                 ? F("{0} Foto zu „{1}“ hinzugefügt.", "{0} photo added to “{1}”.", ids.Count, CollectionService.Find(collectionId)?.Name)
                 : F("{0} Fotos zu „{1}“ hinzugefügt.", "{0} photos added to “{1}”.", ids.Count, CollectionService.Find(collectionId)?.Name));
         }
+        else if (key == PhotoSidebar.NewAlbumKey)
+        {
+            _photos.NewAlbumFrom(ids);
+        }
         else
         {
             await _photos.MoveToAsync(ids, key);
@@ -672,36 +676,10 @@ public partial class MainWindow : MatWindow
     }
 
     /// <summary>
-    /// An album dragged in the menu onto another album or folder ("" = "Oberste Ebene"): it moves there – or nothing happens and the page says why. The photos of
-    /// the album shown follow it, also under the photo view of one of them (going back shows them at the new place).
-    /// </summary>
-    private async Task OnAlbumDroppedAsync(string album, string into)
-    {
-        try
-        {
-            var moved = await AlbumService.MoveAsync(album, into);
-            if (moved != album)
-            {
-                FollowAlbum(album, moved);
-            }
-
-            ShowInfo(AlbumsPage.MovedText(album, moved), moved == album ? InfoSeverity.Info : InfoSeverity.Success);
-        }
-        catch (BusinessException exception)
-        {
-            ShowInfo(exception.Message, InfoSeverity.Error);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or StorageException)
-        {
-            ShowInfo(F("Das ging nicht: {0}", "That didn’t work: {0}", exception.Message), InfoSeverity.Error);
-        }
-    }
-
-    /// <summary>
     /// An album moved (<paramref name="from"/> → <paramref name="to"/>): the photos page of it or of an album inside it – shown or waiting under another page –
     /// shows it at its new place, and the menu marks it there (now, and when going back to it); the album form open beside the menu goes on with it.
     /// </summary>
-    private void FollowAlbum(string from, string to)
+    internal void FollowAlbum(string from, string to)
     {
         if (_albumForm.IsValueCreated)
         {
@@ -737,30 +715,19 @@ public partial class MainWindow : MatWindow
     /// A short message about what the person just did (an album dragged in the menu) on the page shown: its message bar, over the photo in the photo view –
     /// never as a notification of the desktop, which is only for what the person did not cause (TRAY-04).
     /// </summary>
-    internal void ShowInfo(string message, InfoSeverity severity)
+    internal void ShowInfo(string message, InfoSeverity severity, InfoAction? action = null)
     {
         switch (PageHost.Content)
         {
-            case PhotosPage photos:
-                photos.ShowMessage(message, severity);
-                break;
-            case AlbumsPage albums:
-                albums.ShowMessage(message, severity);
-                break;
             case DevelopPage develop:
                 develop.ShowMessage(message, severity);
                 break;
             case VideoPage video:
                 video.ShowMessage(message, severity);
                 break;
-            case SettingsPage settings:
-                settings.ShowMessage(message, severity);
-                break;
-            case AboutPage about:
-                about.ShowMessage(message, severity);
-                break;
-            case Control page when page.GetLogicalDescendants().OfType<PageFrame>().FirstOrDefault() is { } frame:
-                frame.Message.Show(message, severity);
+            case var _ when MessageLine is { } line:
+                line.Show(message, severity, action);
+                line.BringIntoView();
                 break;
             default:
                 // every page of the window has a place for it (WindowTests.An_album_dragged_beside_the_settings_or_about_says_so_there_and_every_page_has_a_place_…)
@@ -768,6 +735,22 @@ public partial class MainWindow : MatWindow
                 break;
         }
     }
+
+    /// <summary>The message line of the page shown (null: the photo and the video view, whose notes come and go over the picture).</summary>
+    private InfoBar? MessageLine => PageHost.Content switch
+    {
+        SettingsPage settings => settings.PageMessage,
+        AboutPage about => about.PageMessage,
+        Control page => page.GetLogicalDescendants().Prepend(page).OfType<PageFrame>().FirstOrDefault()?.Message,
+        _ => null,
+    };
+
+    /// <summary>"Rückgängig" of a message is about the library of before.</summary>
+    private void OnOtherLibrary(object? sender, EventArgs e) => Ui.Post(() =>
+    {
+        _photos.MessageLine.HideIfActing();
+        MessageLine?.HideIfActing();
+    });
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
@@ -788,12 +771,32 @@ public partial class MainWindow : MatWindow
     /// </summary>
     public event EventHandler? ExitRequested;
 
+    private async Task ExitAsync()
+    {
+        if (await MayEndAsync())
+        {
+            ExitRequested?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    /// <summary>Asks before a sorted review of the import is lost (<see cref="ImportPage.MayDropReviewAsync"/>); when it stays, it is shown.</summary>
+    internal async Task<bool> MayDropReviewAsync()
+    {
+        if (!_import.IsValueCreated || await _import.Value.MayDropReviewAsync())
+        {
+            return true;
+        }
+
+        ShowImport();
+        return false;
+    }
+
     /// <summary>The X, Alt+F4 and Cmd+W: into the tray when "Anwendung ins Tray minimieren" is on (macOS: out of the Dock as well), else MatPhoto ends.</summary>
     public void CloseToTrayOrExit()
     {
         if (!TrayBehavior.MinimizeToTray)
         {
-            ExitRequested?.Invoke(this, EventArgs.Empty);
+            _ = ExitAsync();
             return;
         }
 
@@ -833,6 +836,11 @@ public partial class MainWindow : MatWindow
             case Key.B when withCommand:
                 e.Handled = true;
                 ToggleSidebar();
+                break;
+            case Key.Z when withCommand && (e.KeyModifiers & (KeyModifiers.Shift | KeyModifiers.Alt)) == 0 && e.Source is not TextBox && PageHost.Content is Pages.PhotosPage or Pages.AlbumsPage
+                            && AlbumService.LastStep is { } step:
+                e.Handled = true;
+                _ = UndoAlbumsAsync(step);
                 break;
             case Key.F5:
                 e.Handled = true;
@@ -883,6 +891,7 @@ public partial class MainWindow : MatWindow
         // albums are dragged in the menu only while the library can be changed
         Sidebar.CanMoveAlbum = LibraryService.CanWrite ? AlbumService.CanMove : null;
         Sidebar.CanDragAlbum = AlbumService.CanChange;
+        Sidebar.AlbumMenu = AlbumMenu;
         Sidebar.ShowAlbums(AlbumService.List());
         Sidebar.ShowCollections(CollectionService.List());
     }

@@ -11,10 +11,13 @@ namespace MatPhoto.Core.Business;
 /// is what MatPhoto shows. "Oberste Ebene" is the place of an album's date: its year folder when the library uses them, else the top of the library. In a library
 /// with year folders the top of the library is a place of its own (<see cref="AlbumPlace.LibraryTopPath"/>): an album that lies there stays there.
 /// </summary>
-public static class AlbumService
+public static partial class AlbumService
 {
     /// <summary>The name of the place of an album's date in the lists ("Oberste Ebene").</summary>
     public static string TopLevelName => T("Oberste Ebene", "Top level");
+
+    /// <summary>What stands behind the name of a place where albums go into a folder per year.</summary>
+    public static string YearFolderNote => T(" (Jahresordner)", " (year folder)");
 
     /// <summary>The name of the top of a library with year folders in the lists, where it is not "Oberste Ebene".</summary>
     public static string LibraryTopName => T("Bibliothek (ganz oben)", "Library (very top)");
@@ -109,7 +112,7 @@ public static class AlbumService
             return [];
         }
 
-        var places = new List<AlbumPlace> { new("", session.Library.UsesYearFolders ? TopLevelName + T(" (Jahresordner)", " (year folder)") : TopLevelName, 0) };
+        var places = new List<AlbumPlace> { new("", session.Library.UsesYearFolders ? TopLevelName + YearFolderNote : TopLevelName, 0) };
         if (session.Library.UsesYearFolders)
         {
             places.Add(new AlbumPlace(AlbumPlace.LibraryTopPath, LibraryTopName, 0));
@@ -252,7 +255,7 @@ public static class AlbumService
         var kept = PlannedPath(path, date, title, null);
         var placeChosen = into is not null && !LibraryLayout.ParentOf(newPath).Equals(LibraryLayout.ParentOf(kept), StringComparison.OrdinalIgnoreCase);
         var onlyDate = date != album.Date && AlbumNames.Clean(title).Equals(album.Title, StringComparison.Ordinal);
-        return await RelocateAsync(session, path, newPath, placeChosen ? "Parent" : onlyDate ? "Date" : "Title", cancellationToken);
+        return KeepMove(session, path, await RelocateAsync(session, path, newPath, placeChosen ? "Parent" : onlyDate ? "Date" : "Title", cancellationToken));
     }
 
     /// <summary>
@@ -270,7 +273,18 @@ public static class AlbumService
             await EnsureTargetAsync(session, path, into, cancellationToken);
         }
 
-        return await RelocateAsync(session, path, LibraryLayout.Join(FolderOf(into, DateOf(path)), LibraryLayout.NameOf(path)), "Parent", cancellationToken);
+        return KeepMove(session, path, await RelocateAsync(session, path, LibraryLayout.Join(FolderOf(into, DateOf(path)), LibraryLayout.NameOf(path)), "Parent", cancellationToken));
+    }
+
+    /// <summary>An album has another name or place: "Rückgängig" can take it back.</summary>
+    private static string KeepMove(LibrarySession session, string from, string to)
+    {
+        if (!to.Equals(from, StringComparison.Ordinal))
+        {
+            session.KeepStep(new AlbumStep { Albums = [(from, to)] });
+        }
+
+        return to;
     }
 
     /// <summary>
@@ -322,23 +336,31 @@ public static class AlbumService
         LibraryService.RaiseChanged();
     }
 
-    /// <summary>Moves photos into an album (with their sidecars).</summary>
-    public static async Task MovePhotosAsync(IReadOnlyCollection<long> ids, string albumPath, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// Whether photos can go into a folder of the library (a drop on it in the menu): an album or a folder of albums – never a year folder or the top of the
+    /// library when no photos lie in it directly, they would be in no album; never the import folder or a hidden one.
+    /// </summary>
+    public static bool CanTakePhotos(string path) =>
+        path.Length == 0 || LibraryLayout.IsYearFolder(path) ? List().Any(album => album.PhotoCount > 0 && album.Path.Equals(path, StringComparison.OrdinalIgnoreCase))
+            : path.Split('/').All(MediaFormats.IsScanned) && !LibraryLayout.IsImportsPath(path);
+
+    /// <summary>
+    /// The album photos move into is there now, whatever the index of this computer still knows: another computer may have renamed it or put it into the trash – a
+    /// move would make it again, an album nobody wants with photos nobody finds.
+    /// </summary>
+    private static async Task EnsureTakesPhotosAsync(LibrarySession session, string albumPath, CancellationToken cancellationToken)
     {
-        var session = LibraryService.RequireSession();
-        session.EnsureWritable();
-        var photos = session.Store.FindMany(ids);
-        if (photos.Count == 0)
+        if (!CanTakePhotos(albumPath))
         {
-            return;
+            throw new BusinessException(LibraryLayout.IsYearFolder(albumPath)
+                ? F("„{0}“ ist ein Jahr – bitte ein Album darin wählen.", "“{0}” is a year – please choose an album in it.", albumPath)
+                : T("Dorthin können keine Fotos – bitte ein Album wählen.", "Photos can’t go there – please choose an album."));
         }
 
-        var before = photos.ToDictionary(photo => photo.Id, photo => photo.Path);
-        await session.Source.MovePhotosAsync(session.Store, photos, albumPath, cancellationToken);
-        var after = session.Store.FindMany(ids).ToDictionary(photo => photo.Id, photo => photo.Path);
-        await CollectionService.FollowMovesAsync(before.Where(pair => after.ContainsKey(pair.Key))
-            .ToDictionary(pair => pair.Value, pair => after[pair.Key], StringComparer.OrdinalIgnoreCase), cancellationToken);
-        LibraryService.RaiseChanged();
+        if (albumPath.Length > 0 && !await session.Source.HasFolderAsync(session.Store, albumPath, cancellationToken))
+        {
+            throw new BusinessException(F("Das Album „{0}“ gibt es nicht mehr.", "The album “{0}” no longer exists.", LibraryLayout.NameOf(albumPath)));
+        }
     }
 
     /// <summary>
@@ -362,12 +384,15 @@ public static class AlbumService
                 : F("In „{0}“ liegt schon ein Album „{1}“.", "“{0}” already holds an album “{1}”.", LibraryLayout.NameOf(parent), LibraryLayout.NameOf(newPath)), field);
         }
 
-        await session.Source.RenameAlbumAsync(session.Store, path, newPath, cancellationToken);
-        await CollectionService.FollowAlbumAsync(path, newPath, cancellationToken);
+        // from here to the end: a stop between the folder and the collections would leave them without its photos
+        cancellationToken.ThrowIfCancellationRequested();
+        await session.Source.RenameAlbumAsync(session.Store, path, newPath, CancellationToken.None);
+        FollowTargets(session, path, newPath);
+        await CollectionService.FollowAlbumAsync(path, newPath, CancellationToken.None);
         var left = LibraryLayout.ParentOf(path);
         if (!left.Equals(LibraryLayout.ParentOf(newPath), StringComparison.OrdinalIgnoreCase))
         {
-            await RemoveIfEmptyYearAsync(session, left, cancellationToken);
+            await RemoveIfEmptyYearAsync(session, left, CancellationToken.None);
         }
 
         LibraryService.RaiseChanged();

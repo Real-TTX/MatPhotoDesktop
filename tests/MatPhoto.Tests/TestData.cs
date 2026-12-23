@@ -80,6 +80,18 @@ internal sealed class TestData : IDisposable
         return library;
     }
 
+    /// <summary>Photos moved by a person on the NAS itself (with their sidecars), read by a scan – into a folder MatPhoto itself puts no photos in.</summary>
+    public static async Task PlaceAsync(string library, string folder, params string[] names)
+    {
+        Directory.CreateDirectory(Path.Combine(library, folder));
+        foreach (var file in names.SelectMany(name => new[] { Photo(name).Path, Photo(name).Path + ".xmp" }).Select(path => Path.Combine(library, path)).Where(File.Exists))
+        {
+            File.Move(file, Path.Combine(library, folder, Path.GetFileName(file)));
+        }
+
+        await LibraryService.ScanAsync();
+    }
+
     /// <summary>The photo of a file name in the open library.</summary>
     public static PhotoRecord Photo(string fileName) =>
         CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Everything }).Items.Single(photo => photo.FileName == fileName);

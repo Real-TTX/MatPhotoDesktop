@@ -30,6 +30,7 @@ public sealed class RealMatPhotoImportTests(ITestOutputHelper output) : IDisposa
     public async Task A_waiting_folder_is_sorted_by_the_real_matphoto_as_the_review_of_the_desktop_shows_it()
     {
         ImportService.ServerPollInterval = TimeSpan.FromMilliseconds(500);
+        ImportService.ServerArrivalPatience = TimeSpan.FromSeconds(60); // as the app: the scan of a library with thousands of photos takes its time
         var (library, remote, path) = await OpenAsync();
 
         // "Wartet auf dich": the folder's row, sorted by MatPhoto (a review an earlier run left open is cancelled first)

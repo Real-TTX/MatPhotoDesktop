@@ -28,7 +28,7 @@ internal sealed class TrayIcon : IDisposable
     public TrayIcon(App app)
     {
         _app = app;
-        _menu = new MatTrayMenu(AppInfo.DisplayName, AppInfo.Version, () => _app.ExitApplication())
+        _menu = new MatTrayMenu(AppInfo.DisplayName, AppInfo.Version, () => _ = _app.QuitAsync())
         {
             Open = () => _app.ShowMainWindow(),
             Settings = () => _app.ShowMainWindow(window => window.ShowSettings()),

@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using MatDesktop;
 using MatPhoto.Controls;
 using MatPhoto.Core.Business;
@@ -50,13 +51,16 @@ public sealed class PhotosPage : UserControl
     private readonly Button _develop = Ui.Button("sliders", T("Entwickeln", "Develop"), "MatButton.Primary");
     private readonly Button _export = Ui.Button("export", T("Exportieren …", "Export …"));
     private readonly Button _describe = Ui.Button("sparkles", T("Mit KI beschreiben", "Describe with AI"));
-    private readonly Button _move = Ui.Button("folder", T("Verschieben …", "Move …"));
+    private readonly Button _move = Ui.Button("folder", T("Verschieben nach …", "Move to …"));
     private readonly Button _addToCollection = Ui.Button("layers", T("Zu Sammlung …", "To collection …"));
     private readonly Button _removeFromCollection = Ui.Button("minus", T("Aus Sammlung entfernen", "Remove from collection"));
     private readonly Button _trash = Ui.Button("trash", T("In den Papierkorb", "Move to trash"), "MatButton.Danger");
     private readonly Button _trashRejected = Ui.Button("trash", T("Alle in den Papierkorb", "Move all to trash"), "MatButton.Danger");
     private readonly Button _import = Ui.Button("download", T("Importieren", "Import"), "MatButton.Primary");
     private readonly Button _more = new();
+
+    /// <summary>Above Alle Fotos: how many photos of the import folder (an iPhone's backup) wait to be sorted, and the way there.</summary>
+    private readonly InfoBar _waiting = new();
     private readonly CheckBox _hideRejected;
     private readonly InfoPanel _panel;
     private PhotoQuery _query = new() { Scope = PhotoScope.All };
@@ -75,7 +79,8 @@ public sealed class PhotosPage : UserControl
 
     /// <summary>Counts the copies asked for: one that finishes after a newer one was asked for does not count.</summary>
     private int _copyVersion;
-    private Point? _dragStart;
+    /// <summary>A photo pressed with the left button: a drag of the chosen photos starts after a few pixels.</summary>
+    private (Point Start, long Photo)? _dragStart;
     private CancellationTokenSource? _describing;
     private bool _isAiSearch;
 
@@ -159,12 +164,13 @@ public sealed class PhotosPage : UserControl
         _grid.SelectionChanged += (_, _) => OnSelection();
         _grid.Activated += (_, photo) => OpenDevelop(photo);
         _grid.ContextMenu = BuildContextMenu();
-        _grid.AddHandler(PointerPressedEvent, (_, e) => _dragStart = e.GetCurrentPoint(_grid).Properties.IsLeftButtonPressed ? e.GetPosition(_grid) : null, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        _grid.AddHandler(PointerPressedEvent, (_, e) => _dragStart = e.GetCurrentPoint(_grid).Properties.IsLeftButtonPressed && (e.Source as Visual)?.FindAncestorOfType<PhotoTile>(includeSelf: true) is { } tile
+            ? (e.GetPosition(_grid), tile.Photo.Id) : null, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _grid.AddHandler(PointerMovedEvent, OnGridPointerMoved, Avalonia.Interactivity.RoutingStrategies.Tunnel);
         _grid.AddHandler(PointerReleasedEvent, (_, _) => _dragStart = null, Avalonia.Interactivity.RoutingStrategies.Tunnel);
 
         var body = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
-        body.Children.Add(_gridHost);
+        body.Children.Add(new DockPanel { Children = { Ui.Docked(_waiting, Dock.Top), _gridHost } });
         body.Children.Add(Ui.Cell(_panelHost, 0, 1));
         _frame.SetToolbar(_toolbar);
         _frame.Body = body;
@@ -195,8 +201,6 @@ public sealed class PhotosPage : UserControl
         _more.Content = new MatIcon { Icon = "more-horizontal", Size = 18 };
         _more.Padding = new Thickness(8, 4);
         _more.Themed("MatButton.Icon");
-        AutomationProperties.SetName(_more, T("Weitere Ansichten", "More views"));
-        ToolTip.SetTip(_more, T("Abgelehnt, Papierkorb", "Rejected, trash"));
         _more.Click += (_, _) => MoreMenu().ShowAt(_more);
         _frame.AddHeaderButton(new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 8, 0), Children = { sizeIcon, _size } });
         _frame.AddHeaderButton(_panelToggle);
@@ -229,15 +233,29 @@ public sealed class PhotosPage : UserControl
     /// <summary>"Importieren" beside the title of Alle Fotos.</summary>
     internal Button ImportButton => _import;
 
-    /// <summary>"…" beside the title of Alle Fotos: Abgelehnt and Papierkorb.</summary>
+    /// <summary>"…" beside the title: Abgelehnt and Papierkorb of Alle Fotos, what can be done with the album shown.</summary>
     internal Button MoreButton => _more;
 
     /// <summary>The link back above the title (Abgelehnt: to Alle Fotos; an automatic album: to Entdecken).</summary>
     internal Button BackButton => _frame.BackButton;
 
-    /// <summary>The menu of "…": Abgelehnt and Papierkorb, each opening its page (Alle Fotos stays the item of the menu).</summary>
+    /// <summary>
+    /// The menu of "…": Abgelehnt and Papierkorb, each opening its page (Alle Fotos stays the item of the menu); of an album what its menu in the sidebar has
+    /// (<see cref="MainWindow.AlbumMenu"/>).
+    /// </summary>
     internal MenuFlyout MoreMenu()
     {
+        if (_query.Scope == PhotoScope.Album)
+        {
+            var album = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedRight };
+            foreach (var entry in Ui.MainOf(this)?.AlbumMenu(_query.AlbumPath) ?? [])
+            {
+                album.Items.Add(entry);
+            }
+
+            return album;
+        }
+
         var rejected = new MenuItem { Header = T("Abgelehnt", "Rejected"), Icon = new MatIcon { Icon = "x-circle", Size = 16 } };
         rejected.Click += (_, _) => Ui.MainOf(this)?.ShowRejected();
         var trash = new MenuItem { Header = T("Papierkorb", "Trash"), Icon = new MatIcon { Icon = "trash", Size = 16 } };
@@ -249,6 +267,11 @@ public sealed class PhotosPage : UserControl
 
     /// <summary>What the frame says above the photos (null: nothing).</summary>
     internal string? Message => _frame.Message.IsVisible ? _frame.Message.Text : null;
+
+    internal InfoBar MessageLine => _frame.Message;
+
+    /// <summary>"312 Fotos warten auf dich." with "Einsortieren" (tests).</summary>
+    internal InfoBar WaitingLine => _waiting;
 
     /// <summary>Reads the development of a photo for "Entwicklung kopieren" in place of <see cref="DevelopService.GetToCopyAsync"/> (tests: a read that waits or fails).</summary>
     internal static Func<long, Task<DevelopSettings>>? ReadDevelopForTests { get; set; }
@@ -389,6 +412,7 @@ public sealed class PhotosPage : UserControl
         LibraryService.Changed += OnLibraryChanged;
         LibraryService.CurrentChanged += OnLibraryChanged;
         AiService.DescribedInBackground += OnDescribedInBackground;
+        ImportService.WaitingChanged += OnWaitingChanged;
     }
 
     private void Unsubscribe()
@@ -396,6 +420,22 @@ public sealed class PhotosPage : UserControl
         LibraryService.Changed -= OnLibraryChanged;
         LibraryService.CurrentChanged -= OnLibraryChanged;
         AiService.DescribedInBackground -= OnDescribedInBackground;
+        ImportService.WaitingChanged -= OnWaitingChanged;
+    }
+
+    private void OnWaitingChanged(object? sender, EventArgs e) => Ui.Post(ShowWaiting);
+
+    private void ShowWaiting()
+    {
+        var count = _query.Scope == PhotoScope.All && LibraryService.CanWrite ? ImportService.WaitingCount : 0;
+        if (count == 0)
+        {
+            _waiting.Hide();
+            return;
+        }
+
+        _waiting.Show(count == 1 ? T("1 Foto wartet auf dich.", "1 photo is waiting for you.") : F("{0} Fotos warten auf dich.", "{0} photos are waiting for you.", Formats.Count(count)), InfoSeverity.Info,
+            new InfoAction(T("Einsortieren", "Sort into albums"), "download", () => Ui.MainOf(this)?.ShowImport()));
     }
 
     private void OnLibraryChanged(object? sender, EventArgs e) => Ui.Post(() =>
@@ -432,8 +472,14 @@ public sealed class PhotosPage : UserControl
         _removeFromCollection.IsVisible = _query.Scope == PhotoScope.Collection && CollectionService.Find(_query.CollectionId) is { IsSmart: false };
         _hideRejected.IsVisible = _query.Scope is PhotoScope.Album or PhotoScope.Collection;
 
-        // Importieren and "…" (Abgelehnt, Papierkorb) on Alle Fotos; the view Abgelehnt and an automatic album of Entdecken lead back to their page
-        _import.IsVisible = _more.IsVisible = _query.Scope == PhotoScope.All;
+        // Importieren and "…" (Abgelehnt, Papierkorb) on Alle Fotos, "…" of an album that can be changed; the view Abgelehnt and an automatic album of Entdecken
+        // lead back to their page
+        _import.IsVisible = _query.Scope == PhotoScope.All;
+        _more.IsVisible = _import.IsVisible || (_query.Scope == PhotoScope.Album && AlbumService.CanChange(_query.AlbumPath));
+        var more = _import.IsVisible ? T("Weitere Ansichten", "More views") : T("Album ändern", "Change album");
+        AutomationProperties.SetName(_more, more);
+        ToolTip.SetTip(_more, _import.IsVisible ? T("Abgelehnt, Papierkorb", "Rejected, trash") : more);
+        ShowWaiting();
         switch (_query.Scope)
         {
             case PhotoScope.Rejected:
@@ -510,6 +556,7 @@ public sealed class PhotosPage : UserControl
 
         // nothing to search, filter or act on yet: only the way to a library
         _frame.ShowTools(false);
+        _waiting.Hide();
         _panelHost.IsVisible = false;
         var create = Ui.Button("plus", T("Bibliothek anlegen", "Create library"), "MatButton.Primary");
         create.Click += (_, _) => Ui.MainOf(this)?.ShowLibraryForm(null);
@@ -529,14 +576,20 @@ public sealed class PhotosPage : UserControl
         _export.IsEnabled = count > 0;
         _describe.IsVisible = AiService.CanDescribe || _describing is not null;
         _describe.IsEnabled = _describing is not null || (count > 0 && canWrite);
-        _move.IsEnabled = _addToCollection.IsEnabled = _removeFromCollection.IsEnabled = count > 0 && canWrite;
-        _trash.IsEnabled = count > 0 && canWrite && !AccessPolicy.IsDeleteDisabled;
+        _addToCollection.IsEnabled = _removeFromCollection.IsEnabled = count > 0 && canWrite;
+        _move.IsEnabled = count > 0 && canWrite && !IsMoving;
+        _trash.IsEnabled = count > 0 && canWrite && !AccessPolicy.IsDeleteDisabled && !IsMoving;
 
         // "Alle in den Papierkorb" of the view Abgelehnt (not in a library that is only read)
         _trashRejected.IsVisible = _query.Scope == PhotoScope.Rejected && canWrite && !AccessPolicy.IsDeleteDisabled;
         _trashRejected.IsEnabled = _grid.Photos.Count > 0;
         _panel.Show(_grid.SelectedPhotos, _grid.Current);
     }
+
+    private bool IsMoving => Ui.MainOf(this)?.IsChangingAlbums == true;
+
+    /// <summary>A move of photos began or ended: "Verschieben nach …" and "In den Papierkorb" wait for it.</summary>
+    internal void UpdateActions() => OnSelection();
 
     /// <summary>A photo opens in the photo view, a video in the video view (it says there when this computer cannot play it); both step through every item.</summary>
     private void OpenDevelop(PhotoRecord photo) => Ui.MainOf(this)?.ShowDevelop(photo.Id, [.. _grid.Photos]);
@@ -576,6 +629,27 @@ public sealed class PhotosPage : UserControl
 
         Refresh(ids);
     }
+
+    /// <summary>
+    /// A move or a trash of photos: the message says how many went and, when some stayed, which and why – those stay chosen, so they can be tried again.
+    /// <paramref name="done"/>: the sentence for a number of photos, without its period.
+    /// </summary>
+    private async Task RunChangeAsync(Func<Task<PhotoChange>> action, Func<int, string> done)
+    {
+        PhotoChange? change = null;
+        await RunAsync(async () => change = await action());
+        Reload();
+        if (change is { Done: > 0 } or { Failed.Count: > 0 })
+        {
+            ShowMessage(ChangeText(change, done), change.Failed.Count > 0 || change.Note is not null ? InfoSeverity.Warning : InfoSeverity.Success);
+        }
+    }
+
+    /// <summary>"12 Fotos nach „Harz“ verschoben, 2 nicht: IMG_2041.JPG ist in einem anderen Programm geöffnet."</summary>
+    internal static string ChangeText(PhotoChange change, Func<int, string> done) =>
+        done(change.Done) + (change.Failed.Count > 0 ? F(", {0} nicht: {1}.", ", {0} not: {1}.", Formats.Count(change.Failed.Count), change.Reasons)
+            : change.IsStopped ? T(" – der Rest blieb, wo er war.", " – the rest stayed where it was.")
+            : change.Note is { } note ? F(" – {0}.", " – {0}.", note) : ".");
 
     /// <summary>A change of the people of the photo (the info panel): the message says what it did, or why not.</summary>
     internal async Task RunPeopleAsync(Func<Task> change, string done)
@@ -687,19 +761,68 @@ public sealed class PhotosPage : UserControl
         }
     }
 
+    /// <summary>
+    /// "Verschieben nach …": the albums used last, those of the days of the photos, then all, newest first – and a new one, named by what is typed (without a
+    /// name: its form).
+    /// </summary>
     private async Task MoveAsync()
     {
-        var entries = AlbumService.List().Select(album => new ChoiceEntry(album.Path, "folder", album.Name, F("{0} · {1} Fotos", "{0} · {1} photos", album.Path, Formats.Count(album.PhotoCount)))).ToList();
-        if (await ChooseDialog.ShowAsync(Ui.WindowOf(this), T("In welches Album?", "Into which album?"), T("Verschieben", "Move"), entries) is { } path)
+        if (_grid.SelectedIds.Count == 0 || IsMoving || _shownLibrary is not { } library || Ui.MainOf(this) is not { } window)
         {
-            await MoveToAsync([.. _grid.SelectedIds], path);
+            return;
+        }
+
+        IReadOnlyList<long> ids = [.. _grid.SelectedIds];
+        var choices = AlbumService.ChoicesFor(ids);
+        var entries = choices.Select(choice => AlbumsPage.EntryOf(choice.Album, choice.Group switch
+        {
+            AlbumChoiceGroup.Recent => T("Zuletzt verwendet", "Used last"),
+            AlbumChoiceGroup.SameDays => T("Von denselben Tagen", "From the same days"),
+            _ => T("Alle Alben", "All albums"),
+        })).ToList();
+        var date = AlbumService.SuggestFor(ids).Date;
+        ChoiceEntry New(string name) => new(NewAlbumKey + name, "plus", name.Length == 0 ? T("Neues Album …", "New album …") : F("Neues Album „{0}“", "New album “{0}”", name),
+            name.Length == 0 ? "" : AlbumService.PlannedPath(null, date, name, null));
+        var chosen = await ChooseDialog.ShowAsync(window, ids.Count == 1 ? T("1 Foto verschieben nach …", "Move 1 photo to …") : F("{0} Fotos verschieben nach …", "Move {0} photos to …", Formats.Count(ids.Count)),
+            T("Verschieben", "Move"), entries, choices.FirstOrDefault(choice => choice.Group != AlbumChoiceGroup.All)?.Album.Path ?? "", New);
+        if (chosen is null)
+        {
+            return;
+        }
+
+        if (!chosen.StartsWith(NewAlbumKey, StringComparison.Ordinal))
+        {
+            await window.MovePhotosAsync(library, ids, chosen);
+        }
+        else if (chosen[NewAlbumKey.Length..] is { Length: > 0 } name)
+        {
+            await window.CreateAlbumFromPickerAsync(library, ids, date, name);
+        }
+        else
+        {
+            window.ShowNewAlbumForm(library, ids);
         }
     }
 
+    /// <summary>The key of the new album in the chooser (no path of an album has a line break), followed by its name.</summary>
+    internal const string NewAlbumKey = "\n";
+
+    /// <summary>Photos of the grid into an album (a drop in the menu).</summary>
     internal async Task MoveToAsync(IReadOnlyList<long> ids, string albumPath)
     {
-        await RunAsync(() => AlbumService.MovePhotosAsync(ids, albumPath), ids.Count == 1 ? F("1 Foto nach „{0}“ verschoben.", "Moved 1 photo to “{0}”.", Core.Files.LibraryLayout.NameOf(albumPath)) : F("{0} Fotos nach „{1}“ verschoben.", "Moved {0} photos to “{1}”.", ids.Count, Core.Files.LibraryLayout.NameOf(albumPath)));
-        Reload();
+        if (_shownLibrary is { } library && Ui.MainOf(this) is { } window)
+        {
+            await window.MovePhotosAsync(library, ids, albumPath);
+        }
+    }
+
+    /// <summary>"Neues Album aus Auswahl", photos dropped on "Alben".</summary>
+    internal void NewAlbumFrom(IReadOnlyList<long> ids)
+    {
+        if (ids.Count > 0 && !IsMoving && _shownLibrary is { } library)
+        {
+            Ui.MainOf(this)?.ShowNewAlbumForm(library, ids);
+        }
     }
 
     private async Task AddToCollectionAsync()
@@ -721,16 +844,18 @@ public sealed class PhotosPage : UserControl
     private async Task TrashAsync()
     {
         var count = _grid.SelectedIds.Count;
-        if (count == 0 || !await ConfirmDialog.AskAsync(Ui.WindowOf(this), count == 1 ? T("Foto in den Papierkorb?", "Move photo to trash?") : F("{0} Fotos in den Papierkorb?", "Move {0} photos to trash?", count),
+        if (count == 0 || IsMoving || !await ConfirmDialog.AskAsync(Ui.WindowOf(this), count == 1 ? T("Foto in den Papierkorb?", "Move photo to trash?") : F("{0} Fotos in den Papierkorb?", "Move {0} photos to trash?", count),
                 T("Die Dateien kommen in den Papierkorb der Bibliothek (Ordner .thixphoto/trash) – von dort holst du sie zurück, bis er geleert wird. Andere Computer sehen das sofort.", "The files go into the library’s trash (folder .thixphoto/trash) – you can get them back from there until it is emptied. Other computers see it right away."),
                 T("In den Papierkorb", "Move to trash"), isDestructive: true))
         {
             return;
         }
 
-        await RunAsync(() => TrashService.TrashPhotosAsync([.. _grid.SelectedIds]), count == 1 ? T("1 Foto ist im Papierkorb.", "1 photo is in the trash.") : F("{0} Fotos sind im Papierkorb.", "{0} photos are in the trash.", count));
-        Reload();
+        await RunChangeAsync(() => TrashService.TrashPhotosAsync([.. _grid.SelectedIds]), TrashedText);
     }
+
+    private static string TrashedText(int count) =>
+        count == 1 ? T("1 Foto ist im Papierkorb", "1 photo is in the trash") : F("{0} Fotos sind im Papierkorb", "{0} photos are in the trash", Formats.Count(count));
 
     /// <summary>"Alle in den Papierkorb" of the view Abgelehnt: asks first, then every rejected photo of the library goes into its trash.</summary>
     private async Task TrashRejectedAsync()
@@ -743,14 +868,7 @@ public sealed class PhotosPage : UserControl
             return;
         }
 
-        var trashed = 0;
-        await RunAsync(async () => trashed = await TrashService.TrashRejectedAsync());
-        if (trashed > 0)
-        {
-            ShowMessage(trashed == 1 ? T("1 Foto ist im Papierkorb.", "1 photo is in the trash.") : F("{0} Fotos sind im Papierkorb.", "{0} photos are in the trash.", trashed), InfoSeverity.Success);
-        }
-
-        Reload();
+        await RunChangeAsync(() => TrashService.TrashRejectedAsync(), TrashedText);
     }
 
     /// <summary>"Entwicklung kopieren": reads the development of the current photo (a moment on a share); the copy asked for last is the one that counts.</summary>
@@ -878,7 +996,8 @@ public sealed class PhotosPage : UserControl
         var describe = Item(T("Mit KI beschreiben", "Describe with AI"), "sparkles", () => _ = DescribeAsync());
         menu.Items.Add(describe);
         menu.Items.Add(Item(T("Exportieren …", "Export …"), "export", () => _ = ExportAsync(), $"{command}+E"));
-        menu.Items.Add(Item(T("In Album verschieben …", "Move to album …"), "folder", () => _ = MoveAsync()));
+        menu.Items.Add(Item(T("Verschieben nach …", "Move to …"), "folder", () => _ = MoveAsync()));
+        menu.Items.Add(Item(T("Neues Album aus Auswahl", "New album from selection"), "plus", () => NewAlbumFrom([.. _grid.SelectedIds])));
         menu.Items.Add(Item(T("Zu Sammlung hinzufügen …", "Add to collection …"), "layers", () => _ = AddToCollectionAsync()));
         menu.Items.Add(Item(T("Im Ordner zeigen", "Show in folder"), "folder-open", ShowInFolder));
         menu.Items.Add(new Separator());
@@ -908,22 +1027,29 @@ public sealed class PhotosPage : UserControl
 
     private async void OnGridPointerMoved(object? sender, PointerEventArgs e)
     {
-        if (_dragStart is not { } start || _grid.SelectedIds.Count == 0 || !LibraryService.CanWrite)
+        if (_dragStart is not { } press || !_grid.SelectedIds.Contains(press.Photo) || !LibraryService.CanWrite || TopLevel.GetTopLevel(this) is not { } window)
         {
             return;
         }
 
         var position = e.GetPosition(_grid);
-        if (Math.Abs(position.X - start.X) < 8 && Math.Abs(position.Y - start.Y) < 8)
+        if (Math.Abs(position.X - press.Start.X) < 8 && Math.Abs(position.Y - press.Start.Y) < 8)
         {
             return;
         }
 
         _dragStart = null;
+        _grid.KeepSelection();
+        var ids = _grid.SelectedIds.ToList();
         var data = new DataTransfer();
-        data.Add(DataTransferItem.Create(PhotoSidebar.PhotoIdsFormat, string.Join(',', _grid.SelectedIds)));
+        data.Add(DataTransferItem.Create(PhotoSidebar.PhotoIdsFormat, string.Join(',', ids)));
+        using var badge = new DragBadge(window, ids.Count == 1 ? T("1 Foto", "1 photo") : F("{0} Fotos", "{0} photos", Formats.Count(ids.Count)), e.GetPosition(window));
+        LastDrag = (ids, badge.Text);
         await DragDrop.DoDragDropAsync(e, data, DragDropEffects.Move | DragDropEffects.Copy);
     }
+
+    /// <summary>Tests: the photos of the last drag and what it said it carries.</summary>
+    internal (IReadOnlyList<long> Ids, string Text)? LastDrag { get; private set; }
 
     private void OnKeyDown(object? sender, KeyEventArgs e)
     {

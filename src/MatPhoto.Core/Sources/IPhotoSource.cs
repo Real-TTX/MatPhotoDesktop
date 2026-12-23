@@ -19,6 +19,15 @@ internal sealed record ServerPicture(byte[] Jpeg, bool IsUndeveloped);
 internal sealed record PhotoAnswer(DevelopSettings Develop, bool IsDevelopRead, bool IsIndexed);
 
 /// <summary>
+/// What a move, a trash or a restore did in a library: how many of the photos asked for (<see cref="PhotoChange.Done"/>), every file that is somewhere else now
+/// (paths of the library; also the video of a Live Photo that went along) and the photos that stayed.
+/// </summary>
+internal sealed record SourceChange(int Done, IReadOnlyList<(string From, string To)> Files, IReadOnlyList<PhotoFailure> Failed)
+{
+    public PhotoChange Result => new(Done, Failed);
+}
+
+/// <summary>
 /// Where the photos of a library live and how MatPhoto reaches them: a folder (this computer, a drive, a NAS share) or a MatPhoto server. The business layer
 /// talks only to this; it never knows whether a photo is a file or a record on a server.
 /// </summary>
@@ -138,11 +147,27 @@ internal interface IPhotoSource : IDisposable
     /// </summary>
     Task RemoveEmptyFolderAsync(CatalogStore store, string folderPath, CancellationToken cancellationToken);
 
-    /// <summary>Moves photos into another album (with their sidecars); a name that is taken there gets " (2)".</summary>
-    Task MovePhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, string albumPath, CancellationToken cancellationToken);
+    /// <summary>
+    /// An album that holds nothing any more (its photos went into another one) goes: a folder library as <see cref="RemoveEmptyFolderAsync"/>; MatPhoto, which
+    /// lists an empty album, puts it into its trash – only while it has no photo in it or in an album inside.
+    /// </summary>
+    Task RemoveEmptyAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken);
 
-    /// <summary>Moves photos into the trash of the library.</summary>
-    Task TrashPhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, CancellationToken cancellationToken);
+    /// <summary>
+    /// Moves photos into another album that is there (with their sidecars; a Live Photo with its video, both under one name); a name that is taken there gets
+    /// " (2)". A photo that cannot move now stays and is named in the answer, the others move. <paramref name="progress"/>: how many are done; a cancelled move
+    /// throws nothing, it stops and answers what moved until then.
+    /// </summary>
+    Task<SourceChange> MovePhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, string albumPath, IProgress<int>? progress, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Puts moved photos back to where they were (<c>Path</c>: that path of the library; its album is there), as <see cref="MovePhotosAsync"/>: a folder library
+    /// gives each its old name back when it is free, MatPhoto only its album.
+    /// </summary>
+    Task<SourceChange> PutBackAsync(CatalogStore store, IReadOnlyList<(PhotoRecord Photo, string Path)> photos, IProgress<int>? progress, CancellationToken cancellationToken);
+
+    /// <summary>Moves photos into the trash of the library (a Live Photo with its video); one that cannot go now stays and is named in the answer.</summary>
+    Task<SourceChange> TrashPhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, CancellationToken cancellationToken);
 
     /// <summary>
     /// "Abgelehnte nach … Tagen in den Papierkorb" as the library has it now: a folder library reads its manifest (another computer may have changed it; a manifest
@@ -168,7 +193,8 @@ internal interface IPhotoSource : IDisposable
 
     Task<IReadOnlyList<TrashEntry>> ListTrashAsync(CancellationToken cancellationToken);
 
-    Task RestoreAsync(CatalogStore store, IReadOnlyList<TrashEntry> entries, CancellationToken cancellationToken);
+    /// <summary>Brings photos back out of the trash (a Live Photo with its video); one that cannot come now stays there and is named in the answer.</summary>
+    Task<SourceChange> RestoreAsync(CatalogStore store, IReadOnlyList<TrashEntry> entries, CancellationToken cancellationToken);
 
     /// <summary>Deletes what is in the trash for good.</summary>
     Task EmptyTrashAsync(CancellationToken cancellationToken);
@@ -177,9 +203,11 @@ internal interface IPhotoSource : IDisposable
     /// Puts a file into an album (copy or move) with its sidecar (<c>IMG.JPG.xmp</c>, else Adobe's <c>IMG.xmp</c>, beside it) and its file time; returns its path in
     /// the library. Moving takes the file and its sidecar out of the source. A library that keeps one copy of a file (MatPhoto) may answer the photo it has
     /// already (<see cref="ImportedFile.AlreadyThere"/>; nothing written, the source stays) unless <paramref name="keepDuplicate"/> – the person chose a file the
-    /// library has.
+    /// library has. The halves of a Live Photo get one name: <paramref name="isLivePhoto"/> – the photo of one: only a name no other file of the album has, whatever
+    /// its ending –, then its video with <paramref name="name"/>, the name the photo got.
     /// </summary>
-    Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken);
+    Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken,
+        bool isLivePhoto = false, string? name = null);
 
     /// <summary>
     /// Puts a file an import discards (with its sidecar) into the trash of the library under <paramref name="trashPath"/> – a path of the import folder, so

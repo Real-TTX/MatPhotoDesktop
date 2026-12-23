@@ -1,5 +1,6 @@
 using MatPhoto.Core.Infrastructure;
 using MatPhoto.Core.Models;
+using MatPhoto.Core.Platform;
 
 namespace MatPhoto.Core.Business;
 
@@ -95,19 +96,34 @@ public static class CollectionService
         await StoreAsync(session, collection with { Items = [.. collection.Items.Where(item => !keys.Contains(item))], UpdateDate = AppClock.Now }, cancellationToken);
     }
 
-    /// <summary>Photos moved: the collections follow them (folder libraries address photos by path).</summary>
-    internal static async Task FollowMovesAsync(IReadOnlyDictionary<string, string> moves, CancellationToken cancellationToken)
+    /// <summary>
+    /// Photos moved: the collections follow them (folder libraries address photos by path) – all of them, whatever stopped the move, also in a library closed
+    /// meanwhile: nothing else would tell the collections later. Answers a sentence when one could not be saved.
+    /// </summary>
+    internal static async Task<string?> FollowMovesAsync(LibrarySession session, IReadOnlyList<(string From, string To)> files)
     {
-        var session = LibraryService.Session;
-        if (session is null || moves.Count == 0)
+        var moves = files.ToDictionary(file => file.From, file => file.To, StringComparer.OrdinalIgnoreCase);
+        return await ChangeAllAsync(session, item => moves.ContainsKey(item), items => items.Select(item => moves.GetValueOrDefault(item, item)));
+    }
+
+    /// <summary>Changes every collection that has one of the items; one that cannot be saved does not stop the others.</summary>
+    private static async Task<string?> ChangeAllAsync(LibrarySession session, Func<string, bool> concerns, Func<IReadOnlyList<string>, IEnumerable<string>> change)
+    {
+        string? note = null;
+        foreach (var collection in session.Collections.Where(collection => collection.Items.Any(concerns)).ToList())
         {
-            return;
+            try
+            {
+                await StoreAsync(session, collection with { Items = [.. change(collection.Items)] }, CancellationToken.None);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or StorageException or BusinessException)
+            {
+                Log.Warning($"Collection {collection.Id} could not follow its photos ({ex.GetType().Name})");
+                note = F("die Sammlung „{0}“ ließ sich nicht speichern", "the collection “{0}” could not be saved", collection.Name);
+            }
         }
 
-        foreach (var collection in session.Collections.Where(collection => collection.Items.Any(moves.ContainsKey)).ToList())
-        {
-            await StoreAsync(session, collection with { Items = [.. collection.Items.Select(item => moves.GetValueOrDefault(item, item))] }, cancellationToken);
-        }
+        return note;
     }
 
     /// <summary>An album was renamed: its photos in collections follow.</summary>
@@ -129,20 +145,15 @@ public static class CollectionService
         }
     }
 
-    /// <summary>Photos went into the trash: they leave the collections.</summary>
-    internal static async Task ForgetAsync(IReadOnlyList<PhotoRecord> photos, CancellationToken cancellationToken)
+    /// <summary>
+    /// Photos went into the trash: those that really went leave the collections (<paramref name="files"/>: also the video of a Live Photo). Answers a sentence when
+    /// one could not be saved.
+    /// </summary>
+    internal static async Task<string?> ForgetAsync(LibrarySession session, IReadOnlyList<PhotoRecord> photos, IReadOnlyList<(string From, string To)> files)
     {
-        var session = LibraryService.Session;
-        if (session is null)
-        {
-            return;
-        }
-
-        var keys = photos.SelectMany(photo => new[] { photo.Path, KeyOf(photo) }).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var collection in session.Collections.Where(collection => collection.Items.Any(keys.Contains)).ToList())
-        {
-            await StoreAsync(session, collection with { Items = [.. collection.Items.Where(item => !keys.Contains(item))] }, cancellationToken);
-        }
+        var keys = files.Select(file => file.From).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        keys.UnionWith(photos.Where(photo => keys.Contains(photo.Path)).Select(KeyOf).ToList());
+        return await ChangeAllAsync(session, keys.Contains, items => items.Where(item => !keys.Contains(item)));
     }
 
     private static string KeyOf(PhotoRecord photo) => photo.RemoteId is { } remote ? "matphoto:" + remote : photo.Path;

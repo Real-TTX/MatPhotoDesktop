@@ -152,6 +152,43 @@ public sealed class MatPhotoImportTests : IDisposable
     }
 
     [Fact]
+    public void A_folder_per_year_stays_with_the_target_of_matphotos_review()
+    {
+        var library = new Library { Name = "Familie", Kind = LibraryKind.MatPhoto, RemoteLibraryId = "7", UsesYearFolders = true };
+        MatPhotoImportDto Import(string folder, bool? years, string more = "") => JsonSerializer.Deserialize<MatPhotoImportDto>($$"""
+            { "token": "abc", "state": "review", "target": { "library": "7", "folder": "{{folder}}"{{(years is { } on ? $", \"yearFolders\": {(on ? "true" : "false")}" : "")}} }, "canSkip": true{{more}},
+              "groups": [ { "id": "5", "position": 1, "name": "2025.05.10 Berlin", "include": true, "items": [ { "id": "21", "fileName": "A.JPG", "state": "imported" } ] } ] }
+            """, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
+
+        // the place of "Neue Alben in" as MatPhoto writes it, and what goes back to it
+        foreach (var (folder, years, into) in new[] { ("", true, "{year}"), ("Fotos", true, "Fotos/{year}"), ("", false, AlbumPlace.LibraryTopPath), ("Fotos", false, "Fotos") })
+        {
+            var plan = MatPhotoImports.ToImport(Import(folder, years), library).Plan;
+            Assert.Equal((into, true), (plan.Into, plan.ServerYears));
+            var target = MatPhotoImports.ToDecision(plan, plan, library, start: false).Target!;
+            Assert.Equal((folder, years), (target.Folder, target.YearFolders));
+        }
+
+        // an older MatPhoto makes none and is sent none
+        var older = MatPhotoImports.ToImport(Import("", null), library).Plan;
+        Assert.Equal((AlbumPlace.LibraryTopPath, false), (older.Into, older.ServerYears));
+        Assert.DoesNotContain("yearFolders", JsonSerializer.Serialize(MatPhotoImports.ToDecision(older, older, library, start: false), new JsonSerializerOptions(JsonSerializerDefaults.Web)), StringComparison.Ordinal);
+
+        // the path of a new album, as MatPhoto makes it: the year of its date, else the one its name begins with, else none
+        var berlin = older.Groups[0];
+        Assert.Equal("2025/2025.05.10 Berlin", ImportService.ServerAlbumPath(berlin, "{year}"));
+        Assert.Equal("Fotos/2025/2025.05.10 Berlin", ImportService.ServerAlbumPath(berlin, "Fotos/{year}"));
+        Assert.Equal("2025.05.10 Berlin", ImportService.ServerAlbumPath(berlin, AlbumPlace.LibraryTopPath));
+        Assert.Equal("2024/2024 Bildschirmfotos", ImportService.ServerAlbumPath(berlin with { Date = null, Title = "2024 Bildschirmfotos" }, "{year}"));
+        Assert.Equal("Ohne Datum", ImportService.ServerAlbumPath(berlin with { Date = null, Title = "Ohne Datum" }, "{year}"));
+
+        // where the files went: as MatPhoto says it (of this library), an older one says nothing
+        var made = Import("", true, """, "albums": [ { "library": "7", "path": "2025/2025.05.10 Berlin", "name": "2025.05.10 Berlin", "count": 1, "cover": "9" }, { "library": "8", "path": "2025/Bei Oma" } ]""");
+        Assert.Equal(["2025/2025.05.10 Berlin"], MatPhotoImports.ToImport(made with { State = "done" }, library).Albums);
+        Assert.Equal(["2025.05.10 Berlin"], MatPhotoImports.ToImport(Import("", null) with { State = "done" }, library).Albums);
+    }
+
+    [Fact]
     public async Task A_waiting_folder_is_sorted_by_matphoto_with_moves_a_new_album_a_merge_and_a_skipped_file_that_waits_on()
     {
         var server = await OpenAsync();

@@ -20,6 +20,12 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     private const string RevisionKey = "matphoto-revision";
     private const int PageSize = 500;
 
+    /// <summary>So many photos go into one trash (<see cref="ChangeInBlocksAsync"/>).</summary>
+    internal const int ChangeBlock = 200;
+
+    /// <summary>So many photos go into one move: "Abbrechen" stops between two of them.</summary>
+    internal static int MoveBlock { get; set; } = 50;
+
     /// <summary>The longest album path MatPhoto takes.</summary>
     private const int MaxPathLength = 1000;
 
@@ -143,9 +149,10 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
 
         // the feed names the albums that are new, renamed, moved or counted again – not the paths an album left, never an album put into the trash: an album the
         // index does not know (one made, renamed or moved into another album elsewhere), photos that left (an album put into the trash takes its photos) or a
-        // change the feed names nothing of (an empty album put into the trash) bring the server's list of albums, so no album gone elsewhere stays here
+        // change the feed names nothing of (an empty album put into the trash) bring the server's list of albums, so no album gone elsewhere stays here. A MatPhoto
+        // that tells albumsChanged names every such change by it; the other signs are for an older one
         var folders = store.Folders();
-        if (changes.Albums.Any(album => !folders.Contains(album)) || changes.Deleted.Count > 0
+        if (changes.AlbumsChanged == true || changes.Albums.Any(album => !folders.Contains(album)) || changes.Deleted.Count > 0
             || (changes.Items.Count == 0 && changes.Albums.Count == 0 && !changes.CollectionsChanged))
         {
             var albums = await _client.GetAlbumsAsync(RemoteId, cancellationToken);
@@ -565,20 +572,152 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         return Task.CompletedTask;
     }
 
-    public async Task MovePhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, string albumPath, CancellationToken cancellationToken)
+    /// <summary>MatPhoto lists its albums with their photos: one it still has a photo of stays, whatever the index knows.</summary>
+    public async Task RemoveEmptyAlbumAsync(CatalogStore store, string albumPath, CancellationToken cancellationToken)
     {
         EnsureWritable();
-        var moved = await _client.MoveMediaAsync(RemoteId, [.. photos.Select(photo => photo.RemoteId!)], albumPath, cancellationToken);
-        store.Delete(photos.Select(photo => photo.Path));
-        store.Upsert([.. moved.Select(ToRecord)]);
-        store.AddFolder(albumPath);
+        var inside = (await _client.GetAlbumsAsync(RemoteId, cancellationToken)).Where(album => LibraryLayout.IsSameOrInside(album.Path, albumPath)).ToList();
+        if (inside.Any(album => album.PhotoCount > 0 || !album.Path.Equals(albumPath, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        if (inside.Count > 0)
+        {
+            await _client.TrashAlbumAsync(RemoteId, albumPath, cancellationToken);
+        }
+
+        store.RemoveFolder(albumPath);
     }
 
-    public async Task TrashPhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, CancellationToken cancellationToken)
+    public async Task<SourceChange> PutBackAsync(CatalogStore store, IReadOnlyList<(PhotoRecord Photo, string Path)> photos, IProgress<int>? progress, CancellationToken cancellationToken)
+    {
+        // each into the album it came from; MatPhoto gives the names itself
+        var (done, files, failed) = (0, new List<(string From, string To)>(), new List<PhotoFailure>());
+        foreach (var album in photos.GroupBy(item => LibraryLayout.ParentOf(item.Path), StringComparer.OrdinalIgnoreCase))
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            var before = done + failed.Count;
+            var change = await MovePhotosAsync(store, [.. album.Select(item => item.Photo)], album.Key, progress is null ? null : new Progress(count => progress.Report(before + count)), cancellationToken);
+            done += change.Done;
+            files.AddRange(change.Files);
+            failed.AddRange(change.Failed);
+        }
+
+        return new SourceChange(done, files, failed);
+    }
+
+    private sealed class Progress(Action<int> report) : IProgress<int>
+    {
+        public void Report(int value) => report(value);
+    }
+
+    public Task<SourceChange> MovePhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, string albumPath, IProgress<int>? progress, CancellationToken cancellationToken) =>
+        ChangeInBlocksAsync(store, [.. photos.Where(photo => !photo.AlbumPath.Equals(albumPath, StringComparison.OrdinalIgnoreCase))], MoveBlock, async ids =>
+        {
+            // never cut off: MatPhoto moves them all the same, and the index would not know
+            var moved = await _client.MoveMediaAsync(RemoteId, ids, albumPath, CancellationToken.None);
+            store.ApplyRemoteChanges([], [.. moved.Select(ToRecord)]);
+            store.AddFolder(albumPath);
+        }, photo => photo?.AlbumPath.Equals(albumPath, StringComparison.OrdinalIgnoreCase) == true, isGoneDone: false, progress, cancellationToken);
+
+    public Task<SourceChange> TrashPhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, CancellationToken cancellationToken) =>
+        ChangeInBlocksAsync(store, photos, ChangeBlock, async ids =>
+        {
+            await _client.TrashMediaAsync(RemoteId, ids, CancellationToken.None);
+            store.ApplyRemoteChanges(ids, []);
+        }, photo => photo is null, isGoneDone: true, progress: null, cancellationToken);
+
+    /// <summary>
+    /// Sends a change of photos in blocks: an answer that does not come in time stands for one block, never for all. MatPhoto goes on with the others when one photo
+    /// fails, but then answers only the error – so its change feed is asked what became of each (<paramref name="isDone"/> on its row), and a block it refused
+    /// because of a photo that is gone goes once more without it. What it cannot be asked about, and everything after it, counts as stayed. A cancel stops before
+    /// the next block and answers what is done.
+    /// </summary>
+    private async Task<SourceChange> ChangeInBlocksAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, int blockSize, Func<IReadOnlyList<string>, Task> send, Func<PhotoRecord?, bool> isDone,
+        bool isGoneDone, IProgress<int>? progress, CancellationToken cancellationToken)
     {
         EnsureWritable();
-        await _client.TrashMediaAsync(RemoteId, [.. photos.Select(photo => photo.RemoteId!)], cancellationToken);
-        store.Delete(photos.Select(photo => photo.Path));
+        var files = new List<(string From, string To)>();
+        var failed = new List<PhotoFailure>();
+        string? stopped = null;
+        foreach (var block in photos.Chunk(blockSize))
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            var error = stopped;
+            IReadOnlyList<PhotoRecord> waiting = block;
+            for (var attempt = 0; attempt < 2 && waiting.Count > 0 && stopped is null; attempt++)
+            {
+                try
+                {
+                    await send([.. waiting.Select(photo => photo.RemoteId!)]);
+                    break;
+                }
+                catch (Exception ex) when (ex is StorageException or BusinessException)
+                {
+                    error = ex.Message;
+                    if (!await TakeFeedAsync(store, CancellationToken.None))
+                    {
+                        stopped = error;
+                        break;
+                    }
+
+                    var left = waiting.Where(photo => store.Find(photo.Id) is { } now && !isDone(now)).ToList();
+                    if (left.Count == waiting.Count)
+                    {
+                        // it refused all of them: it would refuse the next ones too
+                        stopped = error;
+                    }
+
+                    waiting = left;
+                }
+            }
+
+            foreach (var photo in block)
+            {
+                var now = store.Find(photo.Id);
+                if (isDone(now))
+                {
+                    files.Add((photo.Path, now?.Path ?? ""));
+                }
+                else
+                {
+                    failed.Add(new PhotoFailure(photo.Id, now is null && !isGoneDone ? F("{0} gibt es nicht mehr", "{0} no longer exists", photo.FileName)
+                        : error?.TrimEnd('.', ' ') ?? F("{0} blieb, wo es ist", "{0} stayed where it is", photo.FileName)));
+                }
+            }
+
+            progress?.Report(files.Count + failed.Count);
+        }
+
+        return new SourceChange(files.Count, files, failed);
+    }
+
+    /// <summary>
+    /// Puts what MatPhoto's change feed says into the index without counting it as read (the next poll takes the same changes with everything that hangs on them:
+    /// albums, collections). False when MatPhoto does not answer.
+    /// </summary>
+    private async Task<bool> TakeFeedAsync(CatalogStore store, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var since = long.TryParse(store.GetState(RevisionKey), NumberStyles.Integer, CultureInfo.InvariantCulture, out var known) ? known : 0;
+            var changes = await _client.GetChangesAsync(RemoteId, since, cancellationToken);
+            store.ApplyRemoteChanges(changes.Deleted, [.. changes.Items.Select(ToRecord)]);
+            return true;
+        }
+        catch (Exception ex) when (ex is StorageException or BusinessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>MatPhoto's own setting of the library (<c>rejectedTrashDays</c> of <c>GET libraries</c> at the opening): its server trashes them, MatPhoto never.</summary>
@@ -629,11 +768,27 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
             Kind = item.Kind == "video" ? MediaKind.Video : MediaKind.Photo,
         })];
 
-    public async Task RestoreAsync(CatalogStore store, IReadOnlyList<TrashEntry> entries, CancellationToken cancellationToken)
+    public async Task<SourceChange> RestoreAsync(CatalogStore store, IReadOnlyList<TrashEntry> entries, CancellationToken cancellationToken)
     {
         EnsureWritable();
-        var restored = await _client.RestoreAsync(RemoteId, [.. entries.Select(entry => entry.Id)], cancellationToken);
-        store.Upsert([.. restored.Select(ToRecord)]);
+        try
+        {
+            var restored = await _client.RestoreAsync(RemoteId, [.. entries.Select(entry => entry.Id)], cancellationToken);
+            store.ApplyRemoteChanges([], [.. restored.Select(ToRecord)]);
+            return new SourceChange(entries.Count, [], []);
+        }
+        catch (Exception ex) when ((ex is StorageException or BusinessException) && entries.Count > 1)
+        {
+            // one of them failed: MatPhoto brought the others back and answers only the error – what is still in its trash stayed
+            if (!await TakeFeedAsync(store, cancellationToken))
+            {
+                throw;
+            }
+
+            var inTrash = (await ListTrashAsync(cancellationToken)).Select(entry => entry.Id).ToHashSet(StringComparer.Ordinal);
+            var failed = entries.Where(entry => inTrash.Contains(entry.Id)).Select(_ => new PhotoFailure(0, ex.Message.TrimEnd('.', ' '))).ToList();
+            return new SourceChange(entries.Count - failed.Count, [], failed);
+        }
     }
 
     public Task EmptyTrashAsync(CancellationToken cancellationToken)
@@ -753,11 +908,27 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         return import;
     }
 
-    public async Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken)
+    public async Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken,
+        bool isLivePhoto = false, string? name = null)
     {
         EnsureWritable();
         var sidecars = FolderSource.SourceSidecars(sourcePath);
-        var upload = await _client.UploadAsync(RemoteId, albumPath, sourcePath, sidecars.FirstOrDefault(), keepDuplicate, cancellationToken);
+        if (isLivePhoto)
+        {
+            // MatPhoto gives a file a free name one by one: a name no photo of the album has with any ending keeps the video from a stranger's photo
+            var taken = store.PhotoPathsIn(albumPath).Where(path => LibraryLayout.ParentOf(path).Equals(albumPath, StringComparison.OrdinalIgnoreCase))
+                .Select(Path.GetFileNameWithoutExtension).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var stem = Path.GetFileNameWithoutExtension(sourcePath);
+            var free = stem;
+            for (var number = 2; taken.Contains(free); number++)
+            {
+                free = $"{stem} ({number})";
+            }
+
+            name = free + Path.GetExtension(sourcePath);
+        }
+
+        var upload = await _client.UploadAsync(RemoteId, albumPath, sourcePath, sidecars.FirstOrDefault(), keepDuplicate, cancellationToken, name);
         var record = ToRecord(upload.Media);
         store.Upsert([record]);
         if (upload.AlreadyThere)

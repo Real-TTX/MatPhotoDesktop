@@ -117,7 +117,7 @@ public static partial class ImportService
 
             // twice on the card comes in once, always; what the library has stays out unless the settings say to import it again
             var leftOut = readable.Where(item => item.TwinOf.Length > 0 || (skipDuplicates && item.IsDuplicate)).ToList();
-            var grouped = readable.Where(item => !(item.TwinOf.Length > 0 || (skipDuplicates && item.IsDuplicate))).ToList();
+            var grouped = JoinLivePhotos([.. readable.Where(item => !(item.TwinOf.Length > 0 || (skipDuplicates && item.IsDuplicate)))]);
             // step 4: the image model looks at the photos of the import when a rule asks for it (and it works on this computer)
             InboxContext? context = null;
             if (rules.Any(rule => rule.Enabled && rule.NeedsImageModel) && ImageModelService.IsEnabled && ImageModelService.ModelsThere)
@@ -145,6 +145,25 @@ public static partial class ImportService
                 Rules = rules,
             };
         }, cancellationToken);
+    }
+
+    /// <summary>
+    /// The video of a Live Photo goes onto its photo (<see cref="ImportItem.Live"/>; the rule: <see cref="LivePhotos"/>): the review shows one file, and nothing –
+    /// a rule for videos, a drag into another album – takes the two apart. Only when both come in: a video the library has already stays out by itself.
+    /// </summary>
+    private static List<ImportItem> JoinLivePhotos(List<ImportItem> items)
+    {
+        var videos = new Dictionary<string, ImportItem>(StringComparer.Ordinal);
+        foreach (var namesakes in items.GroupBy(item => (item.SourceFolder, Stem: Path.GetFileNameWithoutExtension(item.FileName).ToUpperInvariant())).Where(group => group.Count() > 1))
+        {
+            if (LivePhotos.PairOf(namesakes, item => item.FileName, item => item.DurationMs) is { } pair)
+            {
+                videos[pair.Still.SourcePath] = pair.Video;
+            }
+        }
+
+        var joined = videos.Values.Select(video => video.SourcePath).ToHashSet(StringComparer.Ordinal);
+        return [.. items.Where(item => !joined.Contains(item.SourcePath)).Select(item => videos.TryGetValue(item.SourcePath, out var video) ? item with { Live = video } : item)];
     }
 
     /// <summary>
@@ -357,6 +376,9 @@ public static partial class ImportService
         var cleaned = 0;
         var alreadyThere = 0;
         var failed = 0;
+
+        // videos of Live Photos that did not follow their photo: told as failed, no file of the review of their own
+        var videosFailed = 0;
         var errors = new List<string>();
         var albums = new List<string>();
         var photoIds = new List<long>();
@@ -379,6 +401,23 @@ public static partial class ImportService
 
                     discarded++;
                     handled?.Add(item.SourcePath);
+                    if (item.Live is { } live)
+                    {
+                        try
+                        {
+                            if (move)
+                            {
+                                await DiscardAsync(session, plan, live, CancellationToken.None);
+                            }
+
+                            handled?.Add(live.SourcePath);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            videosFailed++;
+                            errors.Add($"{live.FileName}: {ex.Message}");
+                        }
+                    }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
                 {
@@ -408,16 +447,35 @@ public static partial class ImportService
 
                 var importedHere = 0;
                 var rejectHere = new List<long>();
+
+                // the names Live Photos got here, for the RAW of the same name (it comes after them): the three stay together
+                var liveNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
                 try
                 {
-                    foreach (var item in group.Items.Where(group.Imports))
+                    foreach (var item in group.Items.Where(group.Imports).OrderByDescending(item => item.Live is not null))
                     {
                         cancellationToken.ThrowIfCancellationRequested();
                         progress?.Report(new WorkProgress(done, total, item.FileName));
                         try
                         {
-                            var file = await session.Source.ImportFileAsync(session.Store, item.SourcePath, albumPath, move, item.IsDuplicate || item.TwinOf.Length > 0, cancellationToken);
+                            var stem = Path.ChangeExtension(item.SourcePath, null);
+                            var file = await session.Source.ImportFileAsync(session.Store, item.SourcePath, albumPath, move, item.IsDuplicate || item.TwinOf.Length > 0, cancellationToken,
+                                isLivePhoto: item.Live is not null, name: liveNames.GetValueOrDefault(stem) is { } liveName ? liveName + Path.GetExtension(item.SourcePath) : null);
                             handled?.Add(item.SourcePath);
+                            if (item.Live is { } live)
+                            {
+                                liveNames[stem] = Path.GetFileNameWithoutExtension(file.Path);
+                                if (await ImportLiveVideoAsync(session, live, file.Path, move, errors))
+                                {
+                                    handled?.Add(live.SourcePath);
+                                    cameIn.Add(live.SourcePath);
+                                }
+                                else
+                                {
+                                    videosFailed++;
+                                }
+                            }
+
                             if (file.AlreadyThere)
                             {
                                 alreadyThere++;
@@ -532,7 +590,7 @@ public static partial class ImportService
                     Moved = move,
                     Imported = imported,
                     Skipped = plan.FileCount - plan.Unreadable.Count - imported - failed - discarded,
-                    Failed = failed + plan.Unreadable.Count,
+                    Failed = failed + videosFailed + plan.Unreadable.Count,
                     Albums = [.. albums.Distinct(StringComparer.OrdinalIgnoreCase)],
                     Cancelled = cancelled,
                 }, HistoryKept);
@@ -549,7 +607,7 @@ public static partial class ImportService
         }
 
         errors.AddRange(plan.Unreadable.Select(item => $"{item.FileName}: {item.Error}"));
-        return new ImportResult(imported, plan.FileCount - plan.Unreadable.Count - imported - failed - discarded, failed + plan.Unreadable.Count,
+        return new ImportResult(imported, plan.FileCount - plan.Unreadable.Count - imported - failed - discarded, failed + videosFailed + plan.Unreadable.Count,
             [.. albums.Distinct(StringComparer.OrdinalIgnoreCase)], errors, describedLater, alreadyThere)
         {
             Rejected = rejected,
@@ -560,15 +618,42 @@ public static partial class ImportService
     }
 
     /// <summary>
-    /// What is left of a review after a run that stopped halfway (cancelled, failed): the files <paramref name="handled"/> names are gone from their groups, groups
-    /// left empty go – a second run imports nothing twice.
+    /// The video of a Live Photo after its photo came in at <paramref name="photoPath"/>: into the same album under the photo's name. It is not stopped halfway (the
+    /// photo is there already); one that cannot come stays in the source, and the errors say so.
     /// </summary>
-    public static ImportPlan Remaining(ImportPlan plan, IReadOnlySet<string> handled) => handled.Count == 0 ? plan : plan with
+    private static async Task<bool> ImportLiveVideoAsync(LibrarySession session, ImportItem video, string photoPath, bool move, List<string> errors)
     {
-        Groups = [.. plan.Groups
-            .Select(group => group.Items.Any(item => handled.Contains(item.SourcePath)) ? group with { Items = [.. group.Items.Where(item => !handled.Contains(item.SourcePath))] } : group)
-            .Where(group => group.Items.Count > 0)],
-    };
+        try
+        {
+            await session.Source.ImportFileAsync(session.Store, video.SourcePath, LibraryLayout.ParentOf(photoPath), move, video.IsDuplicate || video.TwinOf.Length > 0,
+                CancellationToken.None, name: Path.GetFileNameWithoutExtension(photoPath) + Path.GetExtension(video.FileName));
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or HttpRequestException or BusinessException)
+        {
+            errors.Add($"{video.FileName}: {ex.Message}");
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// What is left of a review after a run that stopped halfway (cancelled, failed): the files <paramref name="handled"/> names are gone from their groups, groups
+    /// left empty go – a second run imports nothing twice. The video of a Live Photo that did not come in with its photo is a file of its own then.
+    /// </summary>
+    public static ImportPlan Remaining(ImportPlan plan, IReadOnlySet<string> handled)
+    {
+        return handled.Count == 0 ? plan : plan with
+        {
+            Groups = [.. plan.Groups
+                .Select(group => group.Items.Any(item => handled.Contains(item.SourcePath)) ? group with { Items = [.. group.Items.SelectMany(LeftOf)] } : group)
+                .Where(group => group.Items.Count > 0)],
+        };
+
+        IEnumerable<ImportItem> LeftOf(ImportItem item) =>
+            !handled.Contains(item.SourcePath) ? [item]
+            : item.Live is { } live && !handled.Contains(live.SourcePath) ? [live with { Fate = item.Fate, FateChosen = item.FateChosen }]
+            : [];
+    }
 
     /// <summary>
     /// A file discarded by a moving import goes into a trash, never deleted for good: the library's own (a folder library – brought back it waits in the import
@@ -656,23 +741,51 @@ public static partial class ImportService
     public static bool ImportsLeftIndex => LibraryService.Session?.ImportsLeftIndex == true;
 
     /// <summary>"Wartet auf dich": what waits to be sorted in the open library (<see cref="Sources.IPhotoSource.ListWaitingAsync"/>); nothing when it cannot tell now.</summary>
-    public static async Task<IReadOnlyList<WaitingImport>> WaitingAsync(CancellationToken cancellationToken = default)
-    {
-        if (LibraryService.Session is not { } session)
-        {
-            return [];
-        }
+    public static async Task<IReadOnlyList<WaitingImport>> WaitingAsync(CancellationToken cancellationToken = default) => await ReadWaitingAsync(cancellationToken) ?? [];
 
+    /// <summary>"Wartet auf dich" as <see cref="WaitingAsync"/>, null when the library cannot tell now (a share away, MatPhoto not reachable).</summary>
+    public static async Task<IReadOnlyList<WaitingImport>?> ReadWaitingAsync(CancellationToken cancellationToken = default) =>
+        LibraryService.Session is { } session ? await ReadWaitingAsync(session, cancellationToken) : [];
+
+    internal static async Task<IReadOnlyList<WaitingImport>?> ReadWaitingAsync(LibrarySession session, CancellationToken cancellationToken)
+    {
         try
         {
-            return await session.Source.ListWaitingAsync(cancellationToken);
+            var rows = await session.Source.ListWaitingAsync(cancellationToken);
+            var count = rows.Sum(row => row.Count);
+            if (session.WaitingCount != count)
+            {
+                session.WaitingCount = count;
+                WaitingChanged?.Invoke(null, EventArgs.Empty);
+            }
+
+            return rows;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Platform.StorageException or HttpRequestException)
         {
             Log.Info($"Import: what waits could not be read ({ex.GetType().Name})");
-            return [];
+            return null;
         }
     }
+
+    /// <summary>Counts what waits again, in the background (an import just took some of it).</summary>
+    public static void CountWaiting() => _ = Task.Run(async () =>
+    {
+        try
+        {
+            await ReadWaitingAsync();
+        }
+        catch (Exception ex)
+        {
+            Log.Info($"Import: what waits could not be counted ({ex.GetType().Name})");
+        }
+    });
+
+    /// <summary>How many photos and videos waited in the open library when it was looked at last (at the opening, then every minute): the line above Alle Fotos.</summary>
+    public static int WaitingCount => LibraryService.Session?.WaitingCount ?? 0;
+
+    /// <summary><see cref="WaitingCount"/> changed (on any thread).</summary>
+    public static event EventHandler? WaitingChanged;
 
     /// <summary>
     /// Moves files of the review into another group (<paramref name="targetKey"/>). Every group touched is described again – its date, place and why – while a
@@ -908,6 +1021,7 @@ public static partial class ImportService
             Width = width,
             Height = height,
             DateSource = dateSource,
+            DurationMs = metadata.DurationMs,
             ContentHash = hash,
             Latitude = metadata.Latitude,
             Longitude = metadata.Longitude,

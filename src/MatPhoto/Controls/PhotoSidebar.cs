@@ -4,7 +4,9 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Threading;
 using MatDesktop;
+using MatPhoto.Core.Business;
 using MatPhoto.Core.Models;
 
 namespace MatPhoto.Controls;
@@ -13,7 +15,7 @@ namespace MatPhoto.Controls;
 /// The menu of MatPhoto in MatDesktop's look (the items are MatNavItems), like the sidebar of Fotos and MatPhoto: the views of the library (Alle Fotos, Favoriten,
 /// Bearbeitet, Entdecken), the albums as a tree of their folders (years, then the albums of a year), the collections; below the line Bibliotheken and Einstellungen
 /// (Importieren, Papierkorb and Abgelehnt are reached from Alle Fotos, Personen from Entdecken, the presets in the settings); at the foot the state, the version (About) and the fold to a rail. Photos dragged from the grid onto an album move there, onto a
-/// collection they are added to it. An album dragged onto another album or folder moves into it, onto "Alben" to "Oberste Ebene" – only where it can go
+/// collection they are added to it, onto "Alben" or its + they make a new album. An album dragged onto another album or folder moves into it, onto "Alben" to "Oberste Ebene" – only where it can go
 /// (<see cref="CanMoveAlbum"/>: not into itself, not inside itself, not where it lies, not in a library that is only read); a year folder is not dragged
 /// (<see cref="CanDragAlbum"/>).
 /// </summary>
@@ -29,6 +31,9 @@ public sealed class PhotoSidebar : Border
     public const string SettingsKey = "settings";
     public const string AlbumPrefix = "album:";
     public const string CollectionPrefix = "collection:";
+
+    /// <summary>The key photos dropped on "Alben" or its + come with: they go into a new album.</summary>
+    public const string NewAlbumKey = "new:";
 
     /// <summary>The format of dragged photos (their ids, comma separated).</summary>
     public static readonly DataFormat<string> PhotoIdsFormat = DataFormat.CreateStringApplicationFormat("MatPhotoPhotoIds");
@@ -63,6 +68,13 @@ public sealed class PhotoSidebar : Border
     /// <summary>The album being dragged from this menu (also when a drop target cannot read the data of the drag).</summary>
     private string? _draggedAlbum;
 
+    /// <summary>A closed folder the mouse rests on while something is dragged opens after a moment, so the album inside it can be reached.</summary>
+    private readonly DispatcherTimer _openWhileDragging = new() { Interval = TimeSpan.FromMilliseconds(700) };
+
+    private readonly ScrollViewer _scroll = new();
+
+    private string? _dragOver;
+
     /// <summary>True right after a drag: the click the release makes does not open the album.</summary>
     private bool _justDragged;
 
@@ -80,7 +92,8 @@ public sealed class PhotoSidebar : Border
         _main.Children.Add(Item(EditedKey, "sliders", T("Bearbeitet", "Edited")));
         _main.Children.Add(Item(ExploreKey, "compass", T("Entdecken", "Explore")));
         var albumsItem = Item(AlbumsKey, "folder", T("Alben", "Albums"), $"{command}+3");
-        AcceptDrop(albumsItem, null, "");
+        AcceptDrop(albumsItem, NewAlbumKey, "");
+        AcceptDrop(_addAlbum, NewAlbumKey, null);
         _albumsHeader = Header(albumsItem, _addAlbum);
         _collectionsHeader = Header(Item(CollectionsKey, "layers", T("Sammlungen", "Collections"), $"{command}+4"), _addCollection);
         _addAlbum.Click += (_, _) => AddAlbumRequested?.Invoke(this, EventArgs.Empty);
@@ -93,7 +106,12 @@ public sealed class PhotoSidebar : Border
         {
             Children = { _main, Line(), _albumsHeader, _albums, new Border { Height = 8 }, _collectionsHeader, _collections },
         };
-        var scroll = new ScrollViewer { Content = scrolled, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled, Margin = new Thickness(0, 0, -8, 0), Padding = new Thickness(0, 0, 8, 0) };
+        _scroll.Content = scrolled;
+        _scroll.HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
+        _scroll.Margin = new Thickness(0, 0, -8, 0);
+        _scroll.Padding = new Thickness(0, 0, 8, 0);
+        _scroll.AddHandler(DragDrop.DragOverEvent, (_, e) => ScrollWhileDragging(e.GetPosition(_scroll).Y), Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
+        _openWhileDragging.Tick += (_, _) => OpenDraggedOver();
 
         _version.Themed("MatButton.Link");
         _version.Content = _versionText;
@@ -110,7 +128,7 @@ public sealed class PhotoSidebar : Border
         // state and the version – never between Sammlungen and Bibliotheken; a long one scrolls and they stay on screen
         var dock = new DockPanel { Margin = new Thickness(12, 14, 12, 12) };
         dock.Children.Add(Ui.Docked(foot, Dock.Bottom));
-        dock.Children.Add(new MenuPanel { Children = { scroll, new StackPanel { Children = { Line(), _bottom } } } });
+        dock.Children.Add(new MenuPanel { Children = { _scroll, new StackPanel { Children = { Line(), _bottom } } } });
         Child = dock;
         AutomationProperties.SetName(this, T("Menü", "Menu"));
         Refresh();
@@ -138,6 +156,9 @@ public sealed class PhotoSidebar : Border
 
     /// <summary>Whether an album (its path) can be dragged at all – not a year folder, which keeps its place; null: every album while albums can be moved.</summary>
     public Func<string, bool>? CanDragAlbum { get; set; }
+
+    /// <summary>The menu of an album (its path): Umbenennen, Verschieben nach … – empty: it has none.</summary>
+    internal Func<string, IReadOnlyList<Control>>? AlbumMenu { get; set; }
 
     public event EventHandler<bool>? FoldChanged;
 
@@ -359,6 +380,7 @@ public sealed class PhotoSidebar : Border
             if (node.Album is not null)
             {
                 AllowAlbumDrag(item, node.Path);
+                item.ContextMenu = MenuOf(node.Path);
             }
 
             _albums.Children.Add(item);
@@ -367,6 +389,22 @@ public sealed class PhotoSidebar : Border
                 AddNodes(node, depth + 1);
             }
         }
+    }
+
+    private ContextMenu MenuOf(string path)
+    {
+        var menu = new ContextMenu();
+        menu.Opening += (_, e) =>
+        {
+            menu.Items.Clear();
+            foreach (var entry in AlbumMenu?.Invoke(path) ?? [])
+            {
+                menu.Items.Add(entry);
+            }
+
+            e.Cancel = menu.Items.Count == 0;
+        };
+        return menu;
     }
 
     private MatNavItem Item(string key, string icon, string label, string? shortcut = null, bool isSmall = false)
@@ -394,13 +432,15 @@ public sealed class PhotoSidebar : Border
 
     /// <summary>
     /// What a drag may do over an item: photos move onto an album (and are added to a collection), an album moves into a folder it can go to
-    /// (<paramref name="albumTarget"/>, "" = "Oberste Ebene") – nothing elsewhere.
+    /// (<paramref name="albumTarget"/>, "" = "Oberste Ebene") – nothing elsewhere: no photos on a year folder that has none itself, they would be in no album.
     /// </summary>
     internal DragDropEffects DropEffect(IDataTransfer data, string? photoKey, string? albumTarget)
     {
         if (photoKey is not null && data.Contains(PhotoIdsFormat))
         {
-            return photoKey.StartsWith(CollectionPrefix, StringComparison.Ordinal) ? DragDropEffects.Copy : DragDropEffects.Move;
+            return photoKey.StartsWith(CollectionPrefix, StringComparison.Ordinal) ? DragDropEffects.Copy
+                : photoKey == NewAlbumKey ? (LibraryService.CanWrite ? DragDropEffects.Move : DragDropEffects.None)
+                : AlbumService.CanTakePhotos(photoKey) ? DragDropEffects.Move : DragDropEffects.None;
         }
 
         return albumTarget is not null && DraggedAlbum(data) is { } album && CanMoveAlbum?.Invoke(album, albumTarget) == true ? DragDropEffects.Move : DragDropEffects.None;
@@ -410,7 +450,7 @@ public sealed class PhotoSidebar : Border
     private string? DraggedAlbum(IDataTransfer data) => data.Contains(AlbumPathFormat) ? data.TryGetValue(AlbumPathFormat) ?? _draggedAlbum : null;
 
     /// <summary>
-    /// What an item takes: photos (<paramref name="photoKey"/>: the album they move to, a collection they are added to) and albums (<paramref name="albumTarget"/>:
+    /// What an item takes: photos (<paramref name="photoKey"/>: the album they move to, a collection they are added to, <see cref="NewAlbumKey"/>) and albums (<paramref name="albumTarget"/>:
     /// the folder they move into, "" = "Oberste Ebene") – an album only where it can go, so nothing shows a drop that would not happen.
     /// </summary>
     private void AcceptDrop(Control item, string? photoKey, string? albumTarget)
@@ -421,11 +461,30 @@ public sealed class PhotoSidebar : Border
             e.DragEffects = DropEffect(e.DataTransfer, photoKey, albumTarget);
             e.Handled = true;
         });
+        item.AddHandler(DragDrop.DragEnterEvent, (_, e) =>
+        {
+            // the row it would go to is marked
+            if (DropEffect(e.DataTransfer, photoKey, albumTarget) != DragDropEffects.None)
+            {
+                item.Use(BackgroundProperty, "Mat.AccentSoftStrong");
+            }
+
+            _dragOver = albumTarget;
+            _openWhileDragging.Stop();
+            _openWhileDragging.Start();
+        });
+        item.AddHandler(DragDrop.DragLeaveEvent, (_, _) => EndDragOver(item));
         item.AddHandler(DragDrop.DropEvent, (_, e) =>
         {
+            EndDragOver(item);
             e.Handled = true;
             if (photoKey is not null && e.DataTransfer.TryGetValue(PhotoIdsFormat) is { } text)
             {
+                if (DropEffect(e.DataTransfer, photoKey, null) == DragDropEffects.None)
+                {
+                    return;
+                }
+
                 var ids = text.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(long.Parse).ToList();
                 PhotosDropped?.Invoke(this, (photoKey, ids));
             }
@@ -434,6 +493,34 @@ public sealed class PhotoSidebar : Border
                 AlbumDropped?.Invoke(this, (album, albumTarget));
             }
         });
+    }
+
+    private void EndDragOver(Control item)
+    {
+        item.ClearValue(BackgroundProperty);
+        _openWhileDragging.Stop();
+        _dragOver = null;
+    }
+
+    /// <summary>The mouse rested on an item during a drag: a closed folder opens (the tests do not wait for the timer).</summary>
+    internal void OpenDraggedOver()
+    {
+        _openWhileDragging.Stop();
+        if (_dragOver is { Length: > 0 } path && _albumRecords.Any(album => album.Path.StartsWith(path + "/", StringComparison.OrdinalIgnoreCase)) && _expanded.Add(path))
+        {
+            BuildAlbums();
+        }
+    }
+
+    /// <summary>Near its upper and lower edge the menu scrolls under a drag: an album out of sight can be reached.</summary>
+    private void ScrollWhileDragging(double y)
+    {
+        const double edge = 28;
+        var step = y < edge ? -edge : y > _scroll.Bounds.Height - edge ? edge : 0;
+        if (step != 0)
+        {
+            _scroll.Offset = _scroll.Offset.WithY(Math.Clamp(_scroll.Offset.Y + step, 0, Math.Max(0, _scroll.Extent.Height - _scroll.Viewport.Height)));
+        }
     }
 
     /// <summary>Whether a drag of this album node starts: while albums can be moved, and not for one that keeps its place (<see cref="CanDragAlbum"/>).</summary>

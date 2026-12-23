@@ -208,22 +208,29 @@ public sealed class InboxWindowTests : IDisposable
         await page.PicturesLoaded;
         await TestData.SettleAsync();
 
-        // 14 tiles and "+4"; the files behind it can be chosen all the same
+        // 14 tiles and "+4"; Shift chooses what is shown, never a photo nobody sees
         var strip = Assert.Single(page.Cards).Strip;
         Assert.Equal(ImportPage.StripShown + 1, strip.Children.Count);
         var more = Assert.IsType<Button>(strip.Children[^1]);
         Assert.Equal("+4", more.Content);
         var files = page.Groups[0].Items.Select(item => item.SourcePath).ToList();
         page.Select(files[0], KeyModifiers.None);
-        page.Select(files[^1], KeyModifiers.Shift);
-        Assert.Equal(18, page.Selection.Count);
+        page.Select(files[ImportPage.StripShown - 1], KeyModifiers.Shift);
+        Assert.Equal(ImportPage.StripShown, page.Selection.Count);
 
         more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         await page.PicturesLoaded;
+        page.Select(files[^1], KeyModifiers.Shift);
+        Assert.Equal(18, page.Selection.Count);
         await TestData.SettleAsync();
         Assert.Equal(files.Select(Path.GetFileName), strip.Children.Select(tile => AutomationProperties.GetName(tile)));
         page.SetFates([files[^1]], ImportFate.Skip);
         Assert.Equal("wird übersprungen", AutomationProperties.GetHelpText(strip.Children[^1]));
+
+        // an edit builds the card again: it stays unfolded
+        page.NewAlbumFrom([files[0]]);
+        await page.PicturesLoaded;
+        Assert.Equal(17, page.Cards.Max(fields => fields.Strip.Children.Count));
         window.IsExiting = true;
         window.Close();
     }
@@ -630,6 +637,89 @@ public sealed class InboxWindowTests : IDisposable
         Assert.Null(page.Plan);
         Assert.Equal("cancelled", server.Import(server.TokenOf("Backup Anna iPhone")!).State);
         Assert.Equal(2, Assert.Single(page.Waiting).Count);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_sorted_review_is_not_dropped_without_a_question()
+    {
+        await _data.OpenSamplesAsync();
+        var other = AnotherLibrary();
+        var card = MatPhoto.Tests.InboxCard.Write(Path.Combine(_data.Folder, "Telefon"));
+        var window = await TestData.WindowAsync();
+        var exits = 0;
+        window.ExitRequested += (_, _) => exits++;
+        window.ShowImport();
+        var page = window.ImportPage;
+        await page.AnalyzeAsync(card);
+        await TestData.SettleAsync();
+        void OtherSource() => page.GetVisualDescendants().OfType<Button>().Single(button => Shows(button, "Andere Quelle")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        async Task AnswerAsync(bool drop)
+        {
+            await TestData.UntilAsync(() => Dialogs.ConfirmDialog.Current is not null, "the question");
+            Dialogs.ConfirmDialog.Current!.Answer(drop);
+            await TestData.UntilAsync(() => Dialogs.ConfirmDialog.Current is null, "the question is gone");
+            await TestData.SettleAsync();
+        }
+
+        // nothing sorted yet: nothing is asked
+        OtherSource();
+        await TestData.SettleAsync();
+        Assert.Null(page.Plan);
+
+        await page.AnalyzeAsync(card);
+        await TestData.SettleAsync();
+        page.SetFate(page.Groups[0].Items[0].SourcePath, ImportFate.Skip);
+        var groups = page.Groups.Count;
+
+        OtherSource();
+        await AnswerAsync(drop: false);
+        Assert.Equal(groups, page.Groups.Count);
+
+        // neither by another library nor by the end of MatPhoto
+        var opened = window.OpenLibraryAsync(other.Id);
+        await AnswerAsync(drop: false);
+        Assert.False(await opened);
+        Assert.NotEqual(other.Id, LibraryService.Current!.Id);
+        window.CloseToTrayOrExit();
+        await AnswerAsync(drop: false);
+        Assert.Equal((0, true), (exits, window.CurrentPage is Pages.ImportPage));
+
+        window.CloseToTrayOrExit();
+        await AnswerAsync(drop: true);
+        Assert.Equal(1, exits);
+        OtherSource();
+        await AnswerAsync(drop: true);
+        Assert.Null(page.Plan);
+        window.IsExiting = true;
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_review_given_up_for_another_library_is_not_asked_about_again()
+    {
+        await _data.OpenSamplesAsync();
+        var other = AnotherLibrary();
+        var card = MatPhoto.Tests.InboxCard.Write(Path.Combine(_data.Folder, "Telefon"));
+        var window = await TestData.WindowAsync();
+        window.ShowImport();
+        await window.ImportPage.AnalyzeAsync(card);
+        await TestData.SettleAsync();
+        window.ImportPage.SetFate(window.ImportPage.Groups[0].Items[0].SourcePath, ImportFate.Skip);
+        window.ShowPhotos(PhotoScope.All);
+        Assert.True(window.IsAtWork);
+
+        var opened = window.OpenLibraryAsync(other.Id);
+        await TestData.UntilAsync(() => Dialogs.ConfirmDialog.Current is not null, "the question");
+        Dialogs.ConfirmDialog.Current!.Answer(true);
+        Assert.True(await opened);
+
+        Assert.False(window.IsAtWork);
+        var end = window.MayEndAsync();
+        await TestData.SettleAsync();
+        Assert.Null(Dialogs.ConfirmDialog.Current);
+        Assert.True(await end);
         window.IsExiting = true;
         window.Close();
     }

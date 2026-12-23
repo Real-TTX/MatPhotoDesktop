@@ -14,11 +14,14 @@ namespace MatPhoto.Core.Sources;
 /// folders, their marks and development XMP sidecars beside them, collections, journals, shared thumbnails and the trash in <c>.thixphoto/</c> (docs/FORMAT.md).
 /// Several computers open the same folder: each writes only its own journal and the sidecars of what it changed.
 /// </summary>
-internal sealed class FolderSource(Library library, Guid deviceId, string deviceName, bool shareThumbnails, string? password) : IPhotoSource
+internal sealed partial class FolderSource(Library library, Guid deviceId, string deviceName, bool shareThumbnails, string? password) : IPhotoSource
 {
     private const string JournalOffsetsKey = "journal-offsets";
     private const int BatchSize = 100;
     private const string TrashStampFormat = "yyyy-MM-dd HHmmss";
+
+    /// <summary>Lines of the journal that could not be written yet (<see cref="Journal"/>).</summary>
+    private readonly List<JournalEntry> _unwritten = [];
 
     private string? _root;
 
@@ -438,6 +441,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     public Task<bool> PollChangesAsync(CatalogStore store, CancellationToken cancellationToken) => Task.Run(() =>
     {
         var root = RootOrThrow;
+        Journal([]);
         var offsets = DeserializeOffsets(store.GetState(JournalOffsetsKey));
         var (entries, newOffsets) = LibraryJournal.ReadNew(root, deviceId, offsets);
         JournalReadForTests?.Invoke();
@@ -650,7 +654,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     // ---- Albums ----------------------------------------------------------------------------------------------------
 
     public Task<bool> HasFolderAsync(CatalogStore store, string folderPath, CancellationToken cancellationToken) =>
-        Task.Run(() => Directory.Exists(LibraryLayout.ToLocal(RootOrThrow, folderPath)), cancellationToken);
+        Task.Run(() => HasFolder(LibraryLayout.ToLocal(RootOrThrow, folderPath)), cancellationToken);
 
     public string? RefusedFolderName(string albumPath) => null;
 
@@ -808,47 +812,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         }
     }
 
-    public Task MovePhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, string albumPath, CancellationToken cancellationToken) => Task.Run(() =>
-    {
-        EnsureWritable();
-        var root = RootOrThrow;
-        var targetFolder = LibraryLayout.ToLocal(root, albumPath);
-        Directory.CreateDirectory(targetFolder);
-        var entries = new List<JournalEntry>();
-        foreach (var photo in photos.Where(photo => !photo.AlbumPath.Equals(albumPath, StringComparison.OrdinalIgnoreCase)))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var source = LibraryLayout.ToLocal(root, photo.Path);
-            var target = UniquePath(Path.Combine(targetFolder, photo.FileName));
-            MoveWithSidecars(source, target, photo.IsRaw);
-            var newPath = LibraryLayout.ToLibrary(root, target);
-            store.Move(photo.Path, newPath, albumPath, Path.GetFileName(target));
-            entries.Add(Entry(JournalChange.Moved, newPath, photo.Path));
-        }
-
-        store.AddFolder(albumPath);
-        Journal(entries);
-    }, cancellationToken);
-
     // ---- Trash -----------------------------------------------------------------------------------------------------
-
-    public Task TrashPhotosAsync(CatalogStore store, IReadOnlyList<PhotoRecord> photos, CancellationToken cancellationToken) => Task.Run(() =>
-    {
-        EnsureWritable();
-        var root = RootOrThrow;
-        var trash = NewTrashFolder(root);
-        var entries = new List<JournalEntry>();
-        foreach (var photo in photos)
-        {
-            var target = Path.Combine(trash, photo.Path.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            MoveWithSidecars(LibraryLayout.ToLocal(root, photo.Path), target, photo.IsRaw);
-            entries.Add(Entry(JournalChange.Trashed, photo.Path));
-        }
-
-        store.Delete(photos.Select(photo => photo.Path));
-        Journal(entries);
-    }, cancellationToken);
 
     public Task<RejectedTrash> ReadRejectedTrashAsync(CancellationToken cancellationToken) => Task.Run(() =>
         new RejectedTrash(LibraryFiles.ReadManifest(RootOrThrow)?.RejectedTrashDays ?? 0, IsSetInMatPhoto: false, CanChange: CanWrite), cancellationToken);
@@ -973,39 +937,6 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
         return entries.OrderByDescending(entry => entry.DeletedDate).ThenBy(entry => entry.OriginalPath, StringComparer.OrdinalIgnoreCase).ToList();
     }, cancellationToken);
 
-    public Task RestoreAsync(CatalogStore store, IReadOnlyList<TrashEntry> entries, CancellationToken cancellationToken) => Task.Run(() =>
-    {
-        EnsureWritable();
-        var root = RootOrThrow;
-        var trash = LibraryLayout.TrashDirectory(root);
-        var restored = new List<string>();
-        foreach (var entry in entries)
-        {
-            var source = Path.GetFullPath(Path.Combine(trash, entry.Id.Replace('/', Path.DirectorySeparatorChar)));
-            if (!source.StartsWith(Path.GetFullPath(trash), StringComparison.OrdinalIgnoreCase) || !File.Exists(source))
-            {
-                continue;
-            }
-
-            var target = UniquePath(LibraryLayout.ToLocal(root, entry.OriginalPath));
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            MoveWithSidecars(source, target, MediaFormats.Of(source)?.IsRaw == true);
-            var path = LibraryLayout.ToLibrary(root, target);
-            if (LibraryLayout.IsImportsPath(path))
-            {
-                // a file an import discarded goes back into the import folder, where it waits again
-                continue;
-            }
-
-            restored.Add(path);
-            store.AddFolder(LibraryLayout.ParentOf(path));
-        }
-
-        RemoveEmptyFolders(trash);
-        Reindex(store, restored);
-        Journal(restored.Select(path => Entry(JournalChange.Restored, path)));
-    }, cancellationToken);
-
     public Task EmptyTrashAsync(CancellationToken cancellationToken) => Task.Run(() =>
     {
         EnsureWritable();
@@ -1021,7 +952,8 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 
     // ---- Import ----------------------------------------------------------------------------------------------------
 
-    public Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken) => Task.Run(() =>
+    public Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken,
+        bool isLivePhoto = false, string? name = null) => Task.Run(() =>
     {
         EnsureWritable();
         var root = RootOrThrow;
@@ -1032,7 +964,7 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
 
         var folder = LibraryLayout.ToLocal(root, albumPath);
         Directory.CreateDirectory(folder);
-        var target = UniquePath(Path.Combine(folder, Path.GetFileName(sourcePath)));
+        var target = isLivePhoto ? FreePaths(folder, [sourcePath], isLivePhoto: true)[0] : UniquePath(Path.Combine(folder, name ?? Path.GetFileName(sourcePath)));
         if (LibraryLayout.IsSameOrInsideLocal(sourcePath, root))
         {
             return SortIntoAlbum(store, root, sourcePath, target, albumPath);
@@ -1269,15 +1201,29 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     private JournalEntry Entry(JournalChange change, string path, string? from = null) =>
         new() { Time = AppClock.UtcNow, Change = change, Path = path, From = from, Device = deviceName };
 
+    /// <summary>
+    /// Writes lines into the journal of this computer. Lines that cannot be written now (a share that dropped in the middle of a move) wait and go before the
+    /// next ones, at the latest with the next look into the journals – the other computers learn of what moved.
+    /// </summary>
     private void Journal(IEnumerable<JournalEntry> entries)
     {
-        try
+        lock (_unwritten)
         {
-            LibraryJournal.Append(RootOrThrow, deviceId, entries);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            Log.Warning($"Journal of {Library.Id} could not be written ({ex.GetType().Name})");
+            _unwritten.AddRange(entries);
+            if (_unwritten.Count == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                LibraryJournal.Append(RootOrThrow, deviceId, _unwritten);
+                _unwritten.Clear();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                Log.Warning($"Journal of {Library.Id} could not be written ({ex.GetType().Name}); {_unwritten.Count} line(s) wait");
+            }
         }
     }
 
@@ -1347,21 +1293,6 @@ internal sealed class FolderSource(Library library, Guid deviceId, string device
     }
 
     private static long Milliseconds(DateTime utc) => new DateTimeOffset(DateTime.SpecifyKind(utc, DateTimeKind.Utc)).ToUnixTimeMilliseconds();
-
-    /// <summary>Moves a photo with its sidecar (and Adobe's sidecar of a RAW).</summary>
-    private static void MoveWithSidecars(string source, string target, bool isRaw)
-    {
-        File.Move(source, target);
-        if (File.Exists(LibraryLayout.SidecarOf(source)))
-        {
-            FileSwap.Move(LibraryLayout.SidecarOf(source), LibraryLayout.SidecarOf(target), overwrite: true);
-        }
-
-        if (isRaw && File.Exists(LibraryLayout.AdobeSidecarOf(source)) && !File.Exists(LibraryLayout.AdobeSidecarOf(target)))
-        {
-            FileSwap.Move(LibraryLayout.AdobeSidecarOf(source), LibraryLayout.AdobeSidecarOf(target));
-        }
-    }
 
     /// <summary>A free name in the folder: <c>IMG_0001.JPG</c>, else <c>IMG_0001 (2).JPG</c> …</summary>
     internal static string UniquePath(string path)

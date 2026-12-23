@@ -61,7 +61,7 @@ public partial class SettingsPage : UserControl
             @"Administrators can restrict MatPhoto by policy (LockConfiguration, DisableCloud, DisableUpdates, DisableDelete, DisableMatPhoto, DisableAi) – on Windows in HKLM\SOFTWARE\Policies\MatPhoto, on macOS with the configuration profile info.schmoldt.matphoto.desktop.");
         TraySwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { MinimizeToTray = TraySwitch.IsChecked == true }));
         LanguageRow.LanguageChanged += (_, language) => Apply(() => SettingsService.Update(settings => settings with { Language = language }));
-        LanguageRow.RestartRequested += (_, _) => App.Instance.Restart();
+        LanguageRow.RestartRequested += (_, _) => _ = App.Instance.RestartAsync();
         ThemeChoice.SelectionChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { Theme = (ThemeChoice)Math.Max(0, ThemeChoice.SelectedIndex) }));
         ScanOnStartSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { ScanOnStart = ScanOnStartSwitch.IsChecked == true }));
         WatchIntervalBox.ValueChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { WatchIntervalSeconds = Whole(WatchIntervalBox) }));
@@ -776,7 +776,7 @@ public partial class SettingsPage : UserControl
 
     private async void OnInstallUpdateClick(object? sender, RoutedEventArgs e)
     {
-        if (_availableUpdate is null)
+        if (_availableUpdate is null || (Ui.MainOf(this) is { } window && !await window.MayDropReviewAsync()))
         {
             return;
         }

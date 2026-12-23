@@ -155,6 +155,112 @@ public sealed class MatPhotoTests : IDisposable
     }
 
     [Fact]
+    public async Task A_photo_matphoto_cannot_move_stays_and_the_others_keep_their_ids_at_the_new_place()
+    {
+        await OpenAsync();
+        var (stays, goes) = (TestData.Photo("IMG_2041.JPG"), TestData.Photo("IMG_2047.JPG"));
+        _server.Stuck.Add("1");
+
+        var change = await AlbumService.MovePhotosAsync([stays.Id, goes.Id], "2025/2025.05.03 Wanderung im Harz");
+
+        // MatPhoto answers only the error: its change feed says what moved
+        Assert.Equal((1, stays.Id, "IMG_2041.JPG: Die Datei ist gesperrt"), (change.Done, Assert.Single(change.Failed).Id, change.Failed[0].Text));
+        Assert.Equal(stays.AlbumPath, CatalogService.Find(stays.Id)!.AlbumPath);
+        Assert.Equal("2025/2025.05.03 Wanderung im Harz", CatalogService.Find(goes.Id)!.AlbumPath);
+
+        change = await TrashService.TrashPhotosAsync([stays.Id, goes.Id]);
+        Assert.Equal((1, stays.Id), (change.Done, Assert.Single(change.Failed).Id));
+        Assert.NotNull(CatalogService.Find(stays.Id));
+        Assert.Null(CatalogService.Find(goes.Id));
+
+        // and nothing goes into an album another device put into the trash
+        _server.Stuck.Clear();
+        _server.TrashAlbumFromElsewhere("2025/2025.05.03 Wanderung im Harz");
+        await Assert.ThrowsAsync<BusinessException>(() => AlbumService.MovePhotosAsync([stays.Id], "2025/2025.05.03 Wanderung im Harz"));
+    }
+
+    [Fact]
+    public async Task A_move_into_matphoto_that_is_stopped_tells_what_moved_until_then()
+    {
+        await OpenAsync();
+        var (first, second) = (TestData.Photo("IMG_2041.JPG"), TestData.Photo("IMG_2047.JPG"));
+        using var stop = new CancellationTokenSource();
+        _server.MediaMoved = stop.Cancel;
+
+        var change = await AlbumService.MovePhotosAsync([first.Id, second.Id], "2025/2025.05.03 Wanderung im Harz", cancellationToken: stop.Token);
+
+        // MatPhoto has moved them: the index knows it, and so does the person
+        Assert.Equal((2, 0), (change.Done, change.Failed.Count));
+        Assert.Equal("2025/2025.05.03 Wanderung im Harz", CatalogService.Find(first.Id)!.AlbumPath);
+        Assert.Equal("2025/2025.05.03 Wanderung im Harz", CatalogService.Find(second.Id)!.AlbumPath);
+    }
+
+    [Fact]
+    public async Task A_big_move_goes_to_matphoto_in_blocks_can_be_stopped_between_them_and_is_taken_back()
+    {
+        await OpenAsync();
+        var before = MatPhotoSource.MoveBlock;
+        MatPhotoSource.MoveBlock = 1;
+        try
+        {
+            var photos = CatalogService.Query(new PhotoQuery { Scope = PhotoScope.Album, AlbumPath = "2024/2024.07.14 Sommer am See" }).Items;
+            Assert.True(photos.Count >= 2);
+            using var stop = new CancellationTokenSource();
+            _server.MediaMoved = stop.Cancel;
+
+            var change = await AlbumService.MovePhotosAsync([.. photos.Select(photo => photo.Id)], "2025/2025.05.03 Wanderung im Harz", cancellationToken: stop.Token);
+
+            // the block under way counts, the next ones never leave
+            Assert.Equal((1, 0, true), (change.Done, change.Failed.Count, change.IsStopped));
+            Assert.Equal(photos.Count - 1, photos.Count(photo => CatalogService.Find(photo.Id)!.AlbumPath == photo.AlbumPath));
+
+            _server.MediaMoved = null;
+            var back = await AlbumService.UndoAsync(change.Undo!);
+            Assert.Equal((1, 0), (back.Done, back.Failed.Count));
+            Assert.All(photos, photo => Assert.Equal(photo.Path, CatalogService.Find(photo.Id)!.Path));
+        }
+        finally
+        {
+            MatPhotoSource.MoveBlock = before;
+        }
+    }
+
+    [Fact]
+    public async Task A_live_photo_is_uploaded_under_a_name_no_photo_of_the_album_has()
+    {
+        await OpenAsync();
+        var card = Directory.CreateDirectory(Path.Combine(_data.Folder, "Karte")).FullName;
+        SamplePhotos.Write(Path.Combine(_data.Folder, "Muster"), 320);
+        File.Copy(Path.Combine(_data.Folder, "Muster", "2024", "2024.07.14 Sommer am See", "IMG_2041.JPG"), Path.Combine(card, "IMG_2041.JPG"));
+        SamplePhotos.WriteVideo(Path.Combine(card, "IMG_2041.MOV"));
+
+        var plan = await ImportService.AnalyzeAsync(card);
+        var result = await ImportService.RunAsync(plan with { Groups = [Assert.Single(plan.Groups) with { ExistingAlbumPath = "2024/2024.07.14 Sommer am See" }] }, move: false);
+
+        Assert.Equal((1, 0), (result.Imported, result.Failed));
+        Assert.Equal(["IMG_2041 (2).JPG", "IMG_2041 (2).MOV"], _server.Uploads.Select(upload => upload.FileName));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_empty_album_gone_elsewhere_goes_here_too_when_the_feed_says_albums_changed(bool tells)
+    {
+        _server.TellsAlbumsChanged = tells;
+        _server.AlbumFoundByScan("2024/2024.09.01 Leer");
+        await OpenAsync();
+        Assert.Contains(AlbumService.List(), album => album.Path == "2024/2024.09.01 Leer");
+
+        // no name tells of an album that is gone, and the changed photo is the only news
+        _server.TrashAlbumFromElsewhere("2024/2024.09.01 Leer");
+        _server.ChangeFromElsewhere("3", 5);
+        Assert.True(await LibraryService.PollAsync());
+
+        // an older MatPhoto does not say it: the album stays until the next scan
+        Assert.Equal(!tells, AlbumService.List().Any(album => album.Path == "2024/2024.09.01 Leer"));
+    }
+
+    [Fact]
     public async Task A_library_that_may_only_be_read_refuses_changes()
     {
         _server.CanWrite = false;
