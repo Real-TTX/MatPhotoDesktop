@@ -16,7 +16,7 @@ every device. **Local AI** (like IMatch's AutoTagger): a model in Ollama / LM St
 (MatDesign docs/LANGUAGES.md): the system decides, the setting Sprache/Language (Allgemein) overrides it at the next start; code, comments and identifiers English.
 The sign-in at MatCloud starts with `https://matcloud.info` (`CloudSyncService.DefaultServerUrl`) while no cloud was used yet; the address used before stays, also after signing out.
 
-Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.6.3** (the desktop toolkit of MatDesign, branch `matdesktop-0.6`: German and English of 0.6 – MatLanguage –, the ribbon line, the window placement, the macOS fixes of 0.5, MatLegacyInstall of 0.5.2 and the short socket path of MatSingleInstance of 0.5.3), SQLite
+Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop 0.6.4** (the desktop toolkit of MatDesign, branch `matdesktop-0.6`: German and English of 0.6 – MatLanguage –, the ribbon line, the window placement, the macOS fixes of 0.5, MatLegacyInstall of 0.5.2 and the short socket path of MatSingleInstance of 0.5.3), SQLite
 (Microsoft.Data.Sqlite), **SkiaSharp 2.88** (decode, develop, encode – use the 2.88 APIs), **Magick.NET-Q8** (HEIC, TIFF, RAW via
 LibRaw, EXIF writing; optional at run time: `MagickSupport.IsAvailable` – Magick.NET 15 has no native library for Intel Macs, there
 MatPhoto reads only what Skia reads, the sample photos have no EXIF and `[MagickFact]` tests are skipped), **MetadataExtractor** (EXIF, XMP, QuickTime),
