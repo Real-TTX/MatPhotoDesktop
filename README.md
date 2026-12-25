@@ -37,7 +37,10 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   das Foto oder die Bibliothek wechselt, bricht ab; ein Wechsel der Bibliothek schließt die Fotoansicht) direkt in der Leiste; Filmstreifen und das Panel „Bearbeiten“ lassen sich
   ausblenden (E, F: nur das Foto – dann klappt auch das Menü ein). Was passiert (eine Kopie, ein Fehler, der Assistent), steht kurz
   über dem Foto, auch ohne Panel.
-- **Entwickeln** (nicht-destruktiv) in Gruppen wie bei Luminar: **Wesentliches** (**Verstärken** – ein Regler für Licht, Farbe und
+- **Verbessern** – der erste Reiter der Fotoansicht, für die meisten Fotos genug: **Verstärken**, Himmel, Goldene Stunde, Dunst, Laub und
+  Grün, Belichtung und Vignette, darunter **Zurücksetzen**; unter dem Foto (dort, wo sonst der Filmstreifen steht) acht Vorschauen, ein
+  Klick wendet den Look an. Es sind dieselben Werte wie unter „Bearbeiten“.
+- **Bearbeiten** (nicht-destruktiv): alle Regler in Gruppen wie bei Luminar: **Wesentliches** (**Verstärken** – ein Regler für Licht, Farbe und
   Details nach dem, was das Foto braucht –, Belichtung, Kontrast, Lichter, Tiefen, Weiß, Schwarz), **Farbe**, **Landschaft** (**Himmel**,
   **Goldene Stunde**, **Laub und Grün**, Dunst), **Kreativ** (**Farbstimmung** der Tiefen und Lichter, **Leuchten**, **Filmkorn**, Vignette),
   **Details** (**Struktur**, Klarheit, Schärfen, **Rauschen entfernen**), Geometrie; Histogramm, Rückgängig (Strg+Z), Entwicklung
@@ -50,7 +53,7 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - **Wo wird gespeichert?** Sofort und automatisch in der XMP-Datei neben dem Foto (in MatPhoto auf dem Server); die Anzeige
   „Gespeichert · Original unverändert“ oben und die Zeile über den Werkzeugen sagen es. Das **Original bleibt immer unverändert**;
   MatPhoto und MatPhoto auf den anderen Computern sehen die Entwicklung. Ein entwickeltes Bild machen **Exportieren** oder
-  **Kopie speichern** (ein JPEG „… (bearbeitet).jpg“ neben dem Original im Album) – beide unten im Panel „Bearbeiten“.
+  **Kopie speichern** (ein JPEG „… (bearbeitet).jpg“ neben dem Original im Album) – beide unten im Panel (die Kopie nicht unter „Verbessern“).
 - **RAW** (DNG, CR2/CR3, NEF, ARW, RAF, ORF, RW2 …), HEIC, AVIF, TIFF, JPEG XL, Videos. Auf Macs mit Intel-Prozessor liest MatPhoto
   JPEG, PNG, WebP, GIF und BMP; RAW, HEIC und TIFF brauchen dort ImageMagick, das es für Intel-Macs nicht mehr gibt.
 - **Importieren** von Speicherkarte oder Ordner wie in MatPhoto: MatPhoto schlägt die Alben vor – Fotos, die zeitlich und
@@ -92,9 +95,11 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
   Dock. Startet auf Wunsch mit der Anmeldung (mit der Tray-Option still im Infobereich); **Updates** kommen von selbst (OTA), auf Wunsch
   vollautomatisch.
 
-| Entwickeln | Looks |
+| Verbessern | Verbessern, dunkel |
 |---|---|
-| ![Entwickeln](docs/images/main-develop-light.png) | ![Looks](docs/images/main-develop-looks-light.png) |
+| ![Verbessern](docs/images/main-develop-enhance-light.png) | ![Verbessern dunkel](docs/images/main-develop-enhance-dark.png) |
+| **Bearbeiten** | **Looks** |
+| ![Bearbeiten](docs/images/main-develop-light.png) | ![Looks](docs/images/main-develop-looks-light.png) |
 | **Vorher \| Nachher** | **Zuschneiden am Foto** |
 | ![Vergleichen](docs/images/main-develop-compare-light.png) | ![Zuschneiden](docs/images/main-develop-crop-light.png) |
 | **Entdecken** | **Dunkel** |

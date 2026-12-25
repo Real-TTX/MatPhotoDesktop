@@ -57,7 +57,7 @@ internal static class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-video", "main-albums", "main-album-form", "main-explore", "main-people", "main-person", "main-collections", "main-collection-form",
+        "main-photos", "main-album", "main-favorites", "main-develop", "main-develop-enhance", "main-develop-looks", "main-develop-compare", "main-develop-crop", "main-viewer", "main-video", "main-albums", "main-album-form", "main-explore", "main-people", "main-person", "main-collections", "main-collection-form",
         "main-import", "main-import-review", "main-import-sort", "main-import-viewer", "main-import-cleanup", "main-libraries", "main-library-form", "main-library-connection", "main-library-import", "main-preset-form",
         "main-export-preset-form", "main-trash", "main-rejected",
         .. SettingsTabs.Select(tab => $"main-settings-{tab}"),
@@ -398,6 +398,26 @@ internal static class Snapshot
         File.WriteAllBytes(path, data.ToArray());
     }
 
+    /// <summary>The tab "Verbessern" of a photo with a look of the row below it, compared with the photo before; the photo is left as it was.</summary>
+    private static void RenderEnhance(MainWindow window, PhotoRecord photo, string folder, string theme, SnapshotReport report)
+    {
+        window.ShowDevelop(photo.Id, window.PhotosPage.Grid.Photos);
+        Settle(window, waitLonger: true);
+        var page = window.DevelopPage;
+        Wait(page.Showing);
+        var before = page.Settings;
+        page.LookStrip.Tiles.First(tile => tile.Choice.Key == "look:golden-hour").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        page.CompareToggle.IsChecked = true;
+        Settle(window, waitLonger: true);
+        Wait(page.Rendering);
+        Wait(page.FlushAsync());
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-develop-enhance-{theme}.png", report);
+        page.CompareToggle.IsChecked = false;
+        Wait(DevelopService.SaveAsync(photo.Id, before, page.Settings));
+        window.GoBack();
+    }
+
     private static void RenderMainWindow(string folder, string theme, SnapshotReport report)
     {
         var settings = SettingsService.Get();
@@ -428,23 +448,29 @@ internal static class Snapshot
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-rejected-{theme}.png", report);
 
-        // Entwickeln: the sunset of the Harz, developed
+        // Verbessern: the lake with the look "Goldene Stunde", before | after
         window.ShowPhotos(PhotoScope.All);
         Settle(window, waitLonger: true);
+        var develop = window.DevelopPage;
+        RenderEnhance(window, window.PhotosPage.Grid.Photos.First(photo => photo.FileName == "IMG_2047.JPG"), folder, theme, report);
+
+        // Entwickeln: the sunset of the Harz, developed, with all tools
+        window.ShowPhotos(PhotoScope.All);
+        Settle(window, waitLonger: true);
+        develop.Tabs.SelectedItem = develop.EditTab;
         window.ShowDevelop(chosen.Id, window.PhotosPage.Grid.Photos);
         Settle(window, waitLonger: true);
-        Wait(window.DevelopPage.Rendering);
+        Wait(develop.Rendering);
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-develop-{theme}.png", report);
 
         // the looks drawn on the photo, the ones for this photo first
-        var develop = window.DevelopPage;
         develop.Tabs.SelectedItem = develop.LooksTab;
         Settle(window, waitLonger: true);
         Wait(develop.LooksShown);
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-develop-looks-{theme}.png", report);
-        develop.Tabs.SelectedIndex = 0;
+        develop.Tabs.SelectedItem = develop.EditTab;
 
         // before | after
         develop.CompareToggle.IsChecked = true;

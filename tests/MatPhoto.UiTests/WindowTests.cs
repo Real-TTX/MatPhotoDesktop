@@ -1007,6 +1007,8 @@ public sealed class WindowTests : IDisposable
         var settings = page.Settings;
 
         // while the frame is on the photo only the crop bar works: no slider, no look, no turn, no other photo
+        page.Tabs.SelectedItem = page.EditTab;
+        await TestData.SettleAsync();
         page.StartCrop();
         await page.Rendering;
         await TestData.SettleAsync();
@@ -1478,8 +1480,10 @@ public sealed class WindowTests : IDisposable
         Press(page, Key.F);
         Assert.False(window.IsSidebarCollapsed);
 
-        // "Kopie speichern" sits with Exportieren, not beside the chip that says the development is saved; a copy says where it is, over the photo, and shows in
-        // the filmstrip
+        // "Kopie speichern" sits with Exportieren, not beside the chip that says the development is saved (Verbessern has only Exportieren); a copy says where it
+        // is, over the photo, and shows in the filmstrip
+        Assert.False(page.CopyButton.IsEffectivelyVisible);
+        page.Tabs.SelectedItem = page.EditTab;
         var chip = page.GetVisualDescendants().OfType<Border>().First(border => AutomationProperties.GetName(border) == "Gespeichert");
         Assert.DoesNotContain(page.CopyButton, ((Panel)chip.Parent!).Children);
         Assert.Equal("Kopie speichern", Assert.IsType<IconLabel>(page.CopyButton.Content).Text);

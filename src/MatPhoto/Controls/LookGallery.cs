@@ -12,9 +12,6 @@ using MatPhoto.Core.Models;
 
 namespace MatPhoto.Controls;
 
-/// <summary>A look to choose in the gallery: one of MatPhoto's or a develop preset of the person (its tone only).</summary>
-internal sealed record LookChoice(string Key, string Name, string Group, string Description, DevelopSettings Settings);
-
 /// <summary>
 /// The looks of the photo view (like Luminar's presets): the photo itself with every look – first the ones for this photo (by its words and by what the analysis
 /// finds), then MatPhoto's groups, then the person's own presets – and, for the look put on last, its strength. A click puts a look on; the strength fades it.
@@ -33,7 +30,7 @@ internal sealed class LookGallery : DockPanel
     private readonly TextBlock _status = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4) };
     private readonly StackPanel _list = new() { Spacing = 10 };
     private readonly ContentControl _footer = new();
-    private readonly Dictionary<string, Border> _frames = [];
+    private readonly List<LookTile> _tiles = [];
     private bool _isShowingStrength;
     private bool _canApply = true;
     private int _version;
@@ -109,9 +106,9 @@ internal sealed class LookGallery : DockPanel
     public void ShowActive(LookChoice? choice, double strength = 1)
     {
         ActiveKey = choice?.Key;
-        foreach (var (key, frame) in _frames)
+        foreach (var tile in _tiles)
         {
-            frame.Use(Border.BorderBrushProperty, ActiveKey is not null && (key == ActiveKey || key == ActiveKey + "#for") ? "Mat.Accent" : "Mat.Border");
+            tile.IsActive = tile.Choice.Key == ActiveKey;
         }
 
         _isShowingStrength = true;
@@ -132,7 +129,7 @@ internal sealed class LookGallery : DockPanel
     {
         var version = ++_version;
         var choices = new List<LookChoice>();
-        choices.AddRange(LookService.All.Select(look => new LookChoice("look:" + look.Key, look.Name, look.Group, look.Description, look.Settings)));
+        choices.AddRange(LookService.All.Select(LookChoice.Of));
         choices.AddRange(PresetService.ListDevelop().Select(preset =>
             new LookChoice("preset:" + preset.Id.ToString("N"), preset.Name, OwnGroup, preset.Group, preset.Settings.ToneOnly())));
         _status.Text = T("Die Looks werden auf dieses Foto gerechnet …", "Rendering the looks on this photo …");
@@ -167,16 +164,16 @@ internal sealed class LookGallery : DockPanel
 
         Choices = choices;
         Recommended = [.. LookService.Recommend(photo, previews.Statistics).Select(look => "look:" + look.Key)];
-        _frames.Clear();
+        _tiles.Clear();
         _sections.Children.Clear();
         var byKey = choices.Select((choice, index) => (choice, bitmap: bitmaps[index])).ToDictionary(item => item.choice.Key);
-        AddSection(LookService.ForThisPhoto, "sparkles", [.. Recommended.Select(key => byKey[key])], recommended: true);
+        AddSection(LookService.ForThisPhoto, "sparkles", [.. Recommended.Select(key => byKey[key])]);
         foreach (var group in LookService.Groups.Append(OwnGroup))
         {
             var items = byKey.Values.Where(item => item.choice.Group == group).ToList();
             if (items.Count > 0)
             {
-                AddSection(group, null, items, recommended: false);
+                AddSection(group, null, items);
             }
         }
 
@@ -184,7 +181,7 @@ internal sealed class LookGallery : DockPanel
         ShowActive(choices.FirstOrDefault(choice => choice.Key == ActiveKey), _strength.Value / 100);
     }
 
-    private void AddSection(string title, string? icon, IReadOnlyList<(LookChoice Choice, WriteableBitmap Bitmap)> items, bool recommended)
+    private void AddSection(string title, string? icon, IReadOnlyList<(LookChoice Choice, WriteableBitmap Bitmap)> items)
     {
         var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 8, 0, 2) };
         if (icon is not null)
@@ -196,45 +193,13 @@ internal sealed class LookGallery : DockPanel
         var grid = new UniformGrid { Columns = 2 };
         foreach (var (choice, bitmap) in items)
         {
-            grid.Children.Add(Tile(choice, bitmap, recommended));
+            var tile = new LookTile(choice) { Picture = bitmap, PictureHeight = 88, Margin = new Thickness(0, 0, 6, 6) };
+            tile.Click += (_, _) => Chosen?.Invoke(this, choice);
+            _tiles.Add(tile);
+            grid.Children.Add(tile);
         }
 
         _sections.Children.Add(header);
         _sections.Children.Add(grid);
-    }
-
-    private Control Tile(LookChoice choice, WriteableBitmap bitmap, bool recommended)
-    {
-        var frame = new Border
-        {
-            CornerRadius = new CornerRadius(8),
-            BorderThickness = new Thickness(2),
-            ClipToBounds = true,
-            Height = 88,
-            Child = new Image { Source = bitmap, Stretch = Stretch.UniformToFill },
-        };
-        frame.Use(Border.BorderBrushProperty, "Mat.Border");
-        if (!recommended)
-        {
-            _frames[choice.Key] = frame;
-        }
-        else if (!_frames.ContainsKey(choice.Key + "#for"))
-        {
-            _frames[choice.Key + "#for"] = frame;
-        }
-
-        var name = new TextBlock { Text = choice.Name, FontSize = MatTokens.Type.FsSm, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 4, 2, 0) };
-        var button = new Button
-        {
-            Padding = new Thickness(4),
-            Margin = new Thickness(0, 0, 6, 6),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-            HorizontalContentAlignment = HorizontalAlignment.Stretch,
-            Content = new StackPanel { Children = { frame, name } },
-        }.Themed("MatButton.Ghost");
-        AutomationProperties.SetName(button, $"Look {choice.Name}");
-        ToolTip.SetTip(button, choice.Description.Length > 0 ? $"{choice.Name}: {choice.Description}" : choice.Name);
-        button.Click += (_, _) => Chosen?.Invoke(this, choice);
-        return button;
     }
 }

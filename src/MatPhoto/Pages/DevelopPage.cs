@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using MatDesktop;
 using MatPhoto.Controls;
@@ -22,7 +23,8 @@ namespace MatPhoto.Pages;
 /// The photo view (viewer and editor in one, like Luminar's and Fotos'): the photo as large as the window allows – zoomed with the wheel, a double click or Z,
 /// moved by dragging –, a slim bar above it with undo, turning, mirroring and cropping on the photo, comparing before | after and where the development is
 /// saved, a slim bar below with the marks and the zoom, the filmstrip of the view (it can go), and the panel "Bearbeiten" at the right (it can go too: then it is
-/// a viewer) with the tools in groups, the looks and the AI assistant. Every change shows at once and is written to the XMP file beside the photo a moment later
+/// a viewer) with "Verbessern" – the few sliders most photos need, and a row of looks below the photo in place of the filmstrip –, all tools in groups, the looks
+/// and the AI assistant. Every change shows at once and is written to the XMP file beside the photo a moment later
 /// (non-destructive: the original stays as it is; Exportieren and "Kopie speichern" make developed pictures); what happens shows over the photo as well, also
 /// without the panel. Cropping is a mode of its own: only the crop bar works, nothing is saved before "Fertig", and leaving the view or the photo drops it.
 /// Keys: ← → photos, V or \ before while held, Y compare, Z zoom, + − zoom, R crop (in it: Enter Fertig, Esc Abbrechen, X Hoch/Quer), E panel, F photo only,
@@ -56,9 +58,13 @@ public sealed class DevelopPage : UserControl
     private readonly ListBox _filmstrip = new() { Height = 78 };
     private readonly Border _filmstripHost = new() { Margin = new Thickness(12, 0, 12, 10) };
     private readonly HistogramView _histogram = new() { Height = 76 };
+    private readonly StackPanel _filmstripGroup = new() { Orientation = Orientation.Horizontal, Spacing = 4 };
+    private readonly EnhancePanel _enhance = new();
     private readonly DevelopPanel _panel = new(withGeometry: true);
     private readonly LookGallery _looks = new();
+    private readonly LookStrip _lookStrip = new() { Margin = new Thickness(12, 0, 12, 8) };
     private readonly TabControl _tabs = new() { Padding = new Thickness(0, 8, 0, 0) };
+    private readonly TabItem _enhanceTab = new() { Header = T("Verbessern", "Improve") };
     private readonly TabItem _editTab = new() { Header = T("Bearbeiten", "Edit") };
     private readonly TabItem _looksTab = new() { Header = "Looks" };
     private readonly TabItem _assistantTab = new() { Header = T("Assistent", "Assistant") };
@@ -82,6 +88,7 @@ public sealed class DevelopPage : UserControl
     private readonly TextBlock _saveText = new() { FontSize = MatTokens.Type.FsSm };
     private readonly Border _side = new() { Width = 340, BorderThickness = new Thickness(1, 0, 0, 0) };
     private readonly Button _reset = Ui.Button("restore", T("Zurücksetzen", "Reset"));
+    private readonly Button _export = Ui.Button("export", T("Exportieren …", "Export …"));
     private readonly Button _savePreset = Ui.Button("save", T("Als Vorgabe speichern …", "Save as preset …"));
     private readonly TextBlock _saveWhere = new() { FontSize = MatTokens.Type.FsSm, TextWrapping = TextWrapping.Wrap };
     private readonly Border _toast = new() { IsVisible = false, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(16, 14, 16, 0), Padding = new Thickness(14, 10), CornerRadius = new CornerRadius(10), BorderThickness = new Thickness(1), MaxWidth = 560 };
@@ -161,6 +168,7 @@ public sealed class DevelopPage : UserControl
     private bool _isCopying;
     private bool _isShowingFlip;
     private bool _looksStale = true;
+    private bool _lookStripStale = true;
     private bool _isHoldingBefore;
     private bool _toastIsSaveError;
 
@@ -189,9 +197,21 @@ public sealed class DevelopPage : UserControl
         Content = BuildLayout();
         Focusable = true;
 
-        _panel.Changed += (_, change) => OnChanged(change.Settings, immediate: change.Slider is null, mergeKey: change.Slider);
+        _enhance.Changed += (_, change) => OnPanelChanged(_enhance, change);
+        _panel.Changed += (_, change) => OnPanelChanged(_panel, change);
         _panel.CropRequested += (_, _) => StartCrop();
         _looks.Chosen += (_, choice) => PutOnLook(choice);
+        _lookStrip.Chosen += (_, choice) =>
+        {
+            if (choice.Key == LookStrip.OriginalKey)
+            {
+                ResetTone();
+            }
+            else
+            {
+                PutOnLook(choice);
+            }
+        };
         _looks.StrengthChanged += (_, strength) => StrengthOfLook(strength);
         _compare.IsCheckedChanged += (_, _) =>
         {
@@ -202,13 +222,7 @@ public sealed class DevelopPage : UserControl
         _panelToggle.IsCheckedChanged += (_, _) => ShowPanels(_panelToggle.IsChecked == true, _isFilmstripOpen);
         _filmstripToggle.IsChecked = _isFilmstripOpen;
         _filmstripToggle.IsCheckedChanged += (_, _) => ShowPanels(_isPanelOpen, _filmstripToggle.IsChecked == true);
-        _tabs.SelectionChanged += (_, _) =>
-        {
-            if (_tabs.SelectedItem == _looksTab && _looksStale)
-            {
-                _ = ShowLooksAsync();
-            }
-        };
+        _tabs.SelectionChanged += (_, _) => ShowPanels(_isPanelOpen, _isFilmstripOpen);
         _stage.ZoomChanged += (_, _) => OnZoomChanged();
         _rating.Changed += (_, rating) => _ = MarkAsync(ids => CatalogService.SetRatingAsync(ids, rating));
         _flag.Changed += (_, flag) => _ = MarkAsync(ids => CatalogService.SetFlagAsync(ids, flag));
@@ -226,10 +240,7 @@ public sealed class DevelopPage : UserControl
         _looksTimer.Tick += (_, _) =>
         {
             _looksTimer.Stop();
-            if (_looksStale && IsLooksShown)
-            {
-                _ = ShowLooksAsync();
-            }
+            _ = ShowLooksAsync();
         };
         _toastTimer.Tick += (_, _) =>
         {
@@ -285,15 +296,24 @@ public sealed class DevelopPage : UserControl
     /// <summary>The crop frame is on the photo (Esc leaves it instead of the view).</summary>
     public bool IsCropping => _stage.IsCropping;
 
+    internal EnhancePanel Enhance => _enhance;
+
     internal DevelopPanel Panel => _panel;
 
     internal LookGallery Looks => _looks;
+
+    /// <summary>The looks below the photo ("Verbessern").</summary>
+    internal LookStrip LookStrip => _lookStrip;
 
     internal PhotoStage Stage => _stage;
 
     internal ListBox Filmstrip => _filmstrip;
 
     internal TabControl Tabs => _tabs;
+
+    internal TabItem EnhanceTab => _enhanceTab;
+
+    internal TabItem EditTab => _editTab;
 
     internal TabItem LooksTab => _looksTab;
 
@@ -314,6 +334,10 @@ public sealed class DevelopPage : UserControl
     internal Button RotateRightButton => _rotateRight;
 
     internal Button CopyButton => _copy;
+
+    internal Button ResetButton => _reset;
+
+    internal Button ExportButton => _export;
 
     /// <summary>"Als Vorgabe speichern …" below the looks.</summary>
     internal Button SavePresetButton => _savePreset;
@@ -377,6 +401,9 @@ public sealed class DevelopPage : UserControl
     private bool IsOwnLibrary => _photoLibrary is not null && LibraryService.Current?.Id == _photoLibrary;
 
     private bool IsLooksShown => _photo is not null && _isPanelOpen && _tabs.SelectedItem == _looksTab;
+
+    /// <summary>"Verbessern" is open: its looks take the place of the filmstrip.</summary>
+    private bool IsEnhanceOpen => _isPanelOpen && _tabs.SelectedItem == _enhanceTab;
 
     private bool IsAssistantShown => _isPanelOpen && _tabs.SelectedItem == _assistantTab;
 
@@ -534,8 +561,10 @@ public sealed class DevelopPage : UserControl
         ToolTip.SetTip(_zoomText, T("Einpassen oder 100 % (Z, Doppelklick aufs Foto)", "Fit or 100% (Z, double-click the photo)"));
         AutomationProperties.SetName(_zoomText, "Zoom");
         _zoomText.Click += (_, _) => _stage.ToggleZoom();
+        _filmstripGroup.Children.Add(_filmstripToggle);
+        _filmstripGroup.Children.Add(Separator());
         var bottom = _bottom;
-        bottom.Children.Add(Ui.Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { _filmstripToggle, Separator(), zoomOut, _zoomText, zoomIn } }, Dock.Right));
+        bottom.Children.Add(Ui.Docked(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Children = { _filmstripGroup, zoomOut, _zoomText, zoomIn } }, Dock.Right));
         bottom.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14, VerticalAlignment = VerticalAlignment.Center, Children = { _rating, _flag, _label } });
 
         _filmstrip.Themed("MatList");
@@ -555,6 +584,7 @@ public sealed class DevelopPage : UserControl
 
         var left = new DockPanel();
         left.Children.Add(Ui.Docked(_filmstripHost, Dock.Bottom));
+        left.Children.Add(Ui.Docked(_lookStrip, Dock.Bottom));
         left.Children.Add(Ui.Docked(_bottom, Dock.Bottom));
         left.Children.Add(Ui.Docked(_cropBar, Dock.Bottom));
         left.Children.Add(stageFrame);
@@ -573,9 +603,8 @@ public sealed class DevelopPage : UserControl
     private void BuildSide()
     {
         ToolTip.SetTip(_reset, T("Die ganze Entwicklung zurücksetzen (Zuschnitt und Drehung bleiben)", "Reset the whole development (crop and rotation stay)"));
-        _reset.Click += (_, _) => ChangeNow(_settings.WithToneOf(DevelopSettings.Default));
-        var export = Ui.Button("export", T("Exportieren …", "Export …"));
-        export.Click += async (_, _) =>
+        _reset.Click += (_, _) => ResetTone();
+        _export.Click += async (_, _) =>
         {
             await FlushAsync();
             if (_photo is not null && Ui.WindowOf(this) is { } window)
@@ -589,6 +618,7 @@ public sealed class DevelopPage : UserControl
             "MatText.Muted", MatTokens.Type.FsSm);
         hint.TextWrapping = TextWrapping.Wrap;
         hint.Margin = new Thickness(6, 12, 6, 16);
+        _enhanceTab.Content = Scroll(_enhance);
         _editTab.Content = Scroll(new StackPanel { Children = { _panel, hint } });
 
         _savePreset.Margin = new Thickness(0, 4, 0, 12);
@@ -605,10 +635,14 @@ public sealed class DevelopPage : UserControl
         _looksTab.Content = _looks;
 
         BuildAssistant();
+        _tabs.Items.Add(_enhanceTab);
         _tabs.Items.Add(_editTab);
         _tabs.Items.Add(_looksTab);
         _tabs.Items.Add(_assistantTab);
-        _tabs.SelectedItem = _editTab;
+
+        // the space a tab leaves for the next one is of no use behind the last: without it the four names stand in one line
+        _assistantTab.Margin = new Thickness(0, 0, -20, 0);
+        _tabs.SelectedItem = _enhanceTab;
 
         // where it is saved, in words – not only in the tool tip of the chip
         _saveWhere.Use(TextBlock.ForegroundProperty, "Mat.TextMuted");
@@ -618,7 +652,7 @@ public sealed class DevelopPage : UserControl
         // "Kopie speichern" makes another photo – down here with Exportieren, not beside the chip that says the development is saved
         ToolTip.SetTip(_copy, T("Das entwickelte Foto als JPEG neben das Original ins Album legen – für Programme, die die Entwicklung nicht lesen", "Put the developed photo as a JPEG beside the original into the album – for programs that do not read the development"));
         var foot = new WrapPanel { Margin = new Thickness(14, 8, 10, 10) };
-        foreach (var button in new[] { _reset, _copy, export })
+        foreach (var button in new[] { _reset, _copy, _export })
         {
             button.Margin = new Thickness(0, 0, 6, 6);
             foot.Children.Add(button);
@@ -786,20 +820,33 @@ public sealed class DevelopPage : UserControl
         _fullLoading.Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { new Controls.Spinner { Width = 14, Height = 14 }, loading } };
     }
 
-    /// <summary>Shows or hides the panel "Bearbeiten" and the filmstrip (both hidden: the photo only, and the menu of the app folds for the moment).</summary>
+    /// <summary>
+    /// Shows or hides the panel "Bearbeiten" and the filmstrip (both hidden: the photo only, and the menu of the app folds for the moment). While "Verbessern" is
+    /// open its looks stand where the filmstrip is, and the foot of the panel has only what that simple page needs.
+    /// </summary>
     internal void ShowPanels(bool panel, bool filmstrip)
     {
         _isPanelOpen = panel;
         _isFilmstripOpen = filmstrip;
         _side.IsVisible = panel;
-        _filmstripHost.IsVisible = filmstrip;
+        var enhance = IsEnhanceOpen;
+        var filmstripReturns = filmstrip && !enhance && !_filmstripHost.IsVisible;
+        _lookStrip.IsVisible = enhance;
+        _filmstripGroup.IsVisible = !enhance;
+        _filmstripHost.IsVisible = filmstrip && !enhance;
+        _copy.IsVisible = !enhance;
+        // the plain look by its name: a cleared theme keeps the colours of the one before
+        _export.Theme = enhance ? Ui.Theme("MatButton.Primary") : Application.Current!.FindResource(typeof(Button)) as ControlTheme;
         _panelToggle.IsChecked = panel;
         _filmstripToggle.IsChecked = filmstrip;
         _main?.SetPhotoOnly(!panel && !filmstrip);
-        if (panel && _tabs.SelectedItem == _looksTab && _looksStale)
+        if (filmstripReturns)
         {
-            _ = ShowLooksAsync();
+            // photos were changed while it was away
+            Dispatcher.UIThread.Post(ScrollFilmstrip, DispatcherPriority.Loaded);
         }
+
+        _ = ShowLooksAsync();
     }
 
     // ---------------------------------------------------------------------------------------------------------------- photos
@@ -869,7 +916,8 @@ public sealed class DevelopPage : UserControl
         _mergeKey = null;
         _look = null;
         _looks.ShowActive(null);
-        _looksStale = true;
+        _looksStale = _lookStripStale = true;
+        _lookStrip.Clear();
         _beforeSettings = null;
         _stage.ShowBefore(null);
         _histogram.Show(null);
@@ -882,7 +930,7 @@ public sealed class DevelopPage : UserControl
         CancelOutdatedFull(photoChanged: true);
         _fullLoading.IsVisible = false;
         _assistantMessage.Hide();
-        _panel.Settings = _settings;
+        ShowSettings();
         _assistantTab.IsVisible = AiService.CanDescribe && LibraryService.CanWrite;
         if (!_assistantTab.IsVisible && _tabs.SelectedItem == _assistantTab)
         {
@@ -908,11 +956,7 @@ public sealed class DevelopPage : UserControl
 
         _isSelecting = true;
         _filmstrip.SelectedItem = _photos.FirstOrDefault(each => each.Id == record.Id);
-        if (_filmstrip.SelectedItem is not null)
-        {
-            _filmstrip.ScrollIntoView(_filmstrip.SelectedItem);
-        }
-
+        ScrollFilmstrip();
         _isSelecting = false;
 
         // the preview of the cache comes first; the size of the original's pixels and its develop follow
@@ -940,9 +984,18 @@ public sealed class DevelopPage : UserControl
         // the true shape of the photo: the develop shows it, and a crop started meanwhile measures its ratio in it (FollowPhotoShape)
         _pixelSize = pixelSize;
         await RenderAsync();
-        if (load == _loadVersion && IsLooksShown)
+        if (load == _loadVersion)
         {
             await ShowLooksAsync();
+        }
+    }
+
+    /// <summary>The photo shown is in sight in the filmstrip.</summary>
+    private void ScrollFilmstrip()
+    {
+        if (_filmstripHost.IsVisible && _filmstrip.SelectedItem is { } photo)
+        {
+            _filmstrip.ScrollIntoView(photo);
         }
     }
 
@@ -1033,8 +1086,9 @@ public sealed class DevelopPage : UserControl
         var canWrite = LibraryService.CanWrite && _photo is not null && IsOwnLibrary;
         var cropping = _stage.IsCropping;
         _side.IsEnabled = !cropping;
-        _panel.IsEnabled = canWrite;
+        _enhance.IsEnabled = _panel.IsEnabled = canWrite;
         _looks.CanApply = canWrite;
+        _lookStrip.IsEnabled = canWrite && !cropping;
         _reset.IsEnabled = canWrite;
         _copy.IsEnabled = canWrite && !cropping && !_isCopying && _photo?.Kind == MediaKind.Photo;
         _rotateLeft.IsEnabled = _rotateRight.IsEnabled = _flip.IsEnabled = _crop.IsEnabled = canWrite && !cropping;
@@ -1158,7 +1212,7 @@ public sealed class DevelopPage : UserControl
                 _history.Add(_settings);
                 _historyIndex = 0;
                 _mergeKey = null;
-                _panel.Settings = _settings;
+                ShowSettings();
                 ShowFlip();
                 ShowSaveState();
                 ShowEditing();
@@ -1173,6 +1227,35 @@ public sealed class DevelopPage : UserControl
     }
 
     // ---------------------------------------------------------------------------------------------------------------- changes
+
+    /// <summary>The settings of the photo in both panels, and the look they are in the row below the photo.</summary>
+    private void ShowSettings()
+    {
+        _enhance.Settings = _settings;
+        _panel.Settings = _settings;
+        _lookStrip.ShowActive(_look, _settings);
+    }
+
+    /// <summary>
+    /// A change in "Verbessern" or "Bearbeiten" shows in the other one too – and in the panel it came from, unless a slider is being dragged there (it stays under
+    /// the pointer).
+    /// </summary>
+    private void OnPanelChanged(SliderPanel panel, DevelopChange change)
+    {
+        OnChanged(change.Settings, immediate: change.Slider is null, mergeKey: change.Slider);
+        if (change.Slider is null)
+        {
+            ShowSettings();
+            return;
+        }
+
+        SliderPanel other = panel == _enhance ? _panel : _enhance;
+        other.Settings = _settings;
+        _lookStrip.ShowActive(_look, _settings);
+    }
+
+    /// <summary>"Zurücksetzen": the photo without its development (crop and turn stay).</summary>
+    private void ResetTone() => ChangeNow(_settings.WithToneOf(DevelopSettings.Default));
 
     /// <summary>
     /// A change of the settings: shown at once, written a moment later (<paramref name="immediate"/>: at once). Consecutive steps of the same slider
@@ -1245,7 +1328,7 @@ public sealed class DevelopPage : UserControl
         }
 
         OnChanged(settings, immediate: true);
-        _panel.Settings = _settings;
+        ShowSettings();
     }
 
     /// <summary>Turns the photo as it is seen; the crop stays on the same part of it.</summary>
@@ -1271,7 +1354,7 @@ public sealed class DevelopPage : UserControl
 
         _look = choice;
         OnChanged(LookService.Apply(_lookBase, choice.Settings, 1), immediate: true, keepsLook: true);
-        _panel.Settings = _settings;
+        ShowSettings();
         _looks.ShowActive(choice);
     }
 
@@ -1283,7 +1366,7 @@ public sealed class DevelopPage : UserControl
         }
 
         OnChanged(LookService.Apply(_lookBase, _look.Settings, strength), keepsLook: true, mergeKey: "look-strength");
-        _panel.Settings = _settings;
+        ShowSettings();
     }
 
     private void Undo(int delta)
@@ -1300,7 +1383,7 @@ public sealed class DevelopPage : UserControl
         _mergeKey = null;
         _look = null;
         _looks.ShowActive(null);
-        _panel.Settings = _settings;
+        ShowSettings();
         if (!SameGeometry(before, _settings))
         {
             LooksChanged();
@@ -1654,6 +1737,7 @@ public sealed class DevelopPage : UserControl
         _fullDeveloping = null;
     }
 
+    /// <summary>Draws the looks that show – the gallery of their tab or the row below the photo – unless they are drawn already.</summary>
     private async Task ShowLooksAsync()
     {
         if (_photo is not { } photo || !IsOwnLibrary)
@@ -1661,17 +1745,25 @@ public sealed class DevelopPage : UserControl
             return;
         }
 
-        _looksStale = false;
-        var shown = _looks.ShowAsync(photo, _settings);
-        LooksShown = shown;
-        await shown;
+        if (IsLooksShown && _looksStale)
+        {
+            _looksStale = false;
+            LooksShown = _looks.ShowAsync(photo, _settings);
+        }
+        else if (IsEnhanceOpen && _lookStripStale)
+        {
+            _lookStripStale = false;
+            LooksShown = _lookStrip.ShowAsync(photo, _settings);
+        }
+
+        await LooksShown;
     }
 
     /// <summary>The looks need drawing again (another turn or crop, the own presets changed): a moment later when they show, else when their tab opens.</summary>
     private void LooksChanged()
     {
-        _looksStale = true;
-        if (IsLooksShown)
+        _looksStale = _lookStripStale = true;
+        if (IsLooksShown || IsEnhanceOpen)
         {
             _looksTimer.Stop();
             _looksTimer.Start();
