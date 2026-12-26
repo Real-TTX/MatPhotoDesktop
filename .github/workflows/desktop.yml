@@ -52,8 +52,10 @@ on:
         type: boolean
         default: false
 
+# Every job reads only: a package or a test of a build must not be able to replace what installed versions update themselves from (the channel has no
+# signature of its own). The job that publishes, which runs no code of the solution, gets the right to write.
 permissions:
-  contents: write
+  contents: read
 
 # One run per branch at a time: two quick pushes must not upload to the same release channel at once (queued, not cancelled).
 concurrency:
@@ -78,6 +80,8 @@ jobs:
       props: ${{ steps.ver.outputs.props }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       # One version for every platform of this run (the jobs may run across midnight).
       - name: Determine version metadata
@@ -132,6 +136,8 @@ jobs:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -207,6 +213,8 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v4
         with:
@@ -323,10 +331,13 @@ jobs:
     # macos-arm64 is skipped outside a release unless asked for; a release needs it
     if: ${{ !cancelled() && needs.windows.result == 'success' && needs.macos.result == 'success' && (needs.macos-arm64.result == 'success' || needs.version.outputs.channel != 'release') }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # the releases of the update channels
     steps:
       # installer.json: the install options (SETUP-08) go into the manifest as "installer" (MatLauncher, ThixInstall)
       - uses: actions/checkout@v4
         with:
+          persist-credentials: false
           path: source
           sparse-checkout: src/MatPhoto.Core/installer.json
           sparse-checkout-cone-mode: false
