@@ -28,6 +28,21 @@ internal sealed record SourceChange(int Done, IReadOnlyList<(string From, string
 }
 
 /// <summary>
+/// A picture another program made of a photo (MatPixel), for the library: <see cref="File"/> – on this computer, named as the copy shall be, with the facts of the
+/// original in it and the marks it takes over in the sidecar beside it –, <see cref="Bare"/> the bytes the program wrote.
+/// <see cref="Original"/>: the photo it was made of (null: gone); <see cref="Copy"/>: the photo an earlier picture became, as MatPhoto left it (null: none, gone, or
+/// written by somebody else since); <see cref="AlbumPath"/>: where a new one goes; <see cref="MayTrash"/>: photos may go into the trash here (a library that cannot
+/// replace a photo then leaves only the new copy).
+/// </summary>
+internal sealed record EditedPicture(string File, byte[] Bare, PhotoRecord? Original, PhotoRecord? Copy, string AlbumPath, bool MayTrash);
+
+/// <summary>Where the picture is now; <see cref="IsNew"/> false when it took the place of the copy – under another ending: <see cref="MovedFrom"/>, its path before.</summary>
+internal sealed record EditedSaved(string Path, bool IsNew)
+{
+    public string? MovedFrom { get; init; }
+}
+
+/// <summary>
 /// Where the photos of a library live and how MatPhoto reaches them: a folder (this computer, a drive, a NAS share) or a MatPhoto server. The business layer
 /// talks only to this; it never knows whether a photo is a file or a record on a server.
 /// </summary>
@@ -208,6 +223,13 @@ internal interface IPhotoSource : IDisposable
     /// </summary>
     Task<ImportedFile> ImportFileAsync(CatalogStore store, string sourcePath, string albumPath, bool move, bool keepDuplicate, CancellationToken cancellationToken,
         bool isLivePhoto = false, string? name = null);
+
+    /// <summary>
+    /// Puts a picture another program made of a photo into the library: a new photo in the album (a name that is taken gets " (2)"), or in the place of the copy an
+    /// earlier picture became – that keeps its marks. MatPhoto does it itself (<c>POST …/media/{id}/edited</c>: it names the copy and takes over the facts from its
+    /// original); an older one without that call gets an upload. An <see cref="IOException"/>, a <see cref="Platform.StorageException"/>: not now, later.
+    /// </summary>
+    Task<EditedSaved> SaveEditedAsync(CatalogStore store, EditedPicture picture, CancellationToken cancellationToken);
 
     /// <summary>
     /// Puts a file an import discards (with its sidecar) into the trash of the library under <paramref name="trashPath"/> – a path of the import folder, so

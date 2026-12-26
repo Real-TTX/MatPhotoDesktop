@@ -466,6 +466,19 @@ internal sealed partial class CatalogStore : IDisposable
         }
     }
 
+    /// <summary>The photo of a server's library by its id there.</summary>
+    public PhotoRecord? FindByRemoteId(string remoteId)
+    {
+        lock (_gate)
+        {
+            using var command = Connection.CreateCommand();
+            command.CommandText = $"SELECT {PhotoColumns} FROM Photo WHERE RemoteId = $id LIMIT 1";
+            command.Parameters.AddWithValue("$id", remoteId);
+            using var reader = command.ExecuteReader();
+            return reader.Read() ? ReadPhoto(reader) : null;
+        }
+    }
+
     public List<PhotoRecord> FindMany(IReadOnlyCollection<long> ids)
     {
         if (ids.Count == 0)

@@ -39,6 +39,7 @@ internal sealed class TestData : IDisposable
         FaceService.ResetForTests();
         FileSystemActions.ForTests = (action, path) => Actions.Add((action, path));
         CloudSyncService.ResetForTests();
+        UseMatPixel();
         UseComputer("anna-pc");
     }
 
@@ -46,6 +47,35 @@ internal sealed class TestData : IDisposable
 
     /// <summary>What the system would have done (open, reveal, trash) with which path.</summary>
     public List<(string Action, string Path)> Actions { get; } = [];
+
+    /// <summary>The MatPixel and the MatLauncher of this computer – never those of the person –; null: not installed.</summary>
+    public Version? MatPixel { get; set; } = MatPixelProgram.FirstVersion;
+
+    public string? MatLauncher { get; set; }
+
+    /// <summary>The orders MatPixel was started with (their files), and what MatLauncher was asked for.</summary>
+    public List<string> Orders { get; } = [];
+
+    public List<string> AskedLauncher { get; } = [];
+
+    private void UseMatPixel()
+    {
+        MatPixelService.ForgetForTests();
+        MatPixelProgram.FindForTests = () => MatPixel is { } version ? new MatPixelProgram.Installed(Path.Combine(Folder, "MatPixel.exe"), version) : null;
+        MatPixelProgram.StartForTests = Orders.Add;
+        MatPixelProgram.FindLauncherForTests = () => MatLauncher;
+        MatPixelProgram.StartLauncherForTests = (_, arguments) => AskedLauncher.Add(string.Join(' ', arguments));
+    }
+
+    /// <summary>What still ends after the test finds no MatPixel and no MatLauncher, never those of the person.</summary>
+    private static void ForgetMatPixel()
+    {
+        MatPixelService.ForgetForTests();
+        MatPixelProgram.FindForTests = () => null;
+        MatPixelProgram.StartForTests = _ => { };
+        MatPixelProgram.FindLauncherForTests = () => null;
+        MatPixelProgram.StartLauncherForTests = (_, _) => { };
+    }
 
     /// <summary>
     /// Switches to another computer: its own data folder (settings, device id, the list of libraries, the indexes), the open library closed. Libraries in
@@ -123,6 +153,7 @@ internal sealed class TestData : IDisposable
         AiClient.HandlerFactory = () => null;
         AiService.ResetForTests();
         FileSystemActions.ForTests = null;
+        ForgetMatPixel();
         AccessPolicy.UsePolicyReaderForTests(null);
         // what still ends after the test finds a token store in memory and a data folder of the tests, never the Keychain or the real data
         TokenStore.UseMemoryForTests(true);

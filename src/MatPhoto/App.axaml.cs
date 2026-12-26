@@ -142,6 +142,7 @@ public partial class App : Application
         SettingsService.Changed += (_, _) => Ui.Post(TrayBehavior.ApplyTrayIcon);
 
         CloudSyncService.Start();
+        MatPixelService.Start();
         _ = OpenLibraryAsync();
         _ = ConnectFromLauncherAsync();
 
@@ -304,6 +305,7 @@ public partial class App : Application
             Step("main window", _mainWindow.Close);
         }
 
+        Step("MatPixel", MatPixelService.Stop);
         Step("library", Database.Close);
         Core.Video.VideoCrashGuard.CleanExit();
         _instance?.Dispose();

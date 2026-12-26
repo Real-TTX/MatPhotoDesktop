@@ -809,6 +809,44 @@ internal sealed class MatPhotoClient : IDisposable
         return new MatPhotoUpload((await response.Content.ReadFromJsonAsync<MatPhotoMediaDto>(Json, cancellationToken))!, duplicate);
     }
 
+    /// <summary>How long MatPhoto may take for a picture another program made of a photo (a PNG of a full-size photo over a slow line).</summary>
+    private static readonly TimeSpan EditedPatience = TimeSpan.FromMinutes(20);
+
+    /// <summary>
+    /// A finished picture of a photo (JPEG or PNG, the raw bytes as the body): MatPhoto names the copy, puts it beside the original and takes over its facts –
+    /// or, with <paramref name="copy"/>, puts it in the place of that copy. Answers the copy; null from a MatPhoto older than the call (404 or 405, 401 without JSON). A photo that is
+    /// gone is a <see cref="StorageException"/> with <see cref="StorageException.IsAnswered"/>.
+    /// </summary>
+    public async Task<MatPhotoMediaDto?> PostEditedAsync(string library, string mediaId, string? copy, byte[] picture, bool isPng, CancellationToken cancellationToken)
+    {
+        using var patience = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        patience.CancelAfter(EditedPatience);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"libraries/{Esc(library)}/media/{Esc(mediaId)}/edited{(copy is null ? "" : $"?copy={Esc(copy)}")}")
+        {
+            Content = new ByteArrayContent(picture) { Headers = { ContentType = new(isPng ? "image/png" : "image/jpeg") } },
+        };
+        try
+        {
+            using var response = await _streaming.SendAsync(request, patience.Token);
+            var json = response.Content.Headers.ContentType?.MediaType?.EndsWith("json", StringComparison.OrdinalIgnoreCase) == true;
+            if (!json && (response.IsSuccessStatusCode || response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed or HttpStatusCode.Unauthorized))
+            {
+                return null;
+            }
+
+            await EnsureSuccessAsync(response, patience.Token);
+            return await response.Content.ReadFromJsonAsync<MatPhotoMediaDto>(Json, patience.Token) is { Id.Length: > 0 } media ? media : null;
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new StorageException(StorageErrorKind.Unreachable, F("MatPhoto ist nicht erreichbar ({0}).", "MatPhoto cannot be reached ({0}).", exception.Message), exception);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new StorageException(StorageErrorKind.Unreachable, T("MatPhoto antwortet nicht.", "MatPhoto does not answer."), exception);
+        }
+    }
+
     public Task<IReadOnlyList<MatPhotoCollectionDto>> GetCollectionsAsync(string library, CancellationToken cancellationToken) =>
         SendAsync<IReadOnlyList<MatPhotoCollectionDto>>(HttpMethod.Get, $"libraries/{Esc(library)}/collections", null, cancellationToken);
 

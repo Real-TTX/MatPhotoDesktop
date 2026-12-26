@@ -28,10 +28,7 @@ public static class StillMetadata
             exif.SetValue(ExifTag.Software, $"{AppInfo.ProductName} {AppInfo.Version}");
             if (latitude is { } lat && longitude is { } lon)
             {
-                exif.SetValue(ExifTag.GPSLatitudeRef, lat < 0 ? "S" : "N");
-                exif.SetValue(ExifTag.GPSLatitude, Degrees(Math.Abs(lat)));
-                exif.SetValue(ExifTag.GPSLongitudeRef, lon < 0 ? "W" : "E");
-                exif.SetValue(ExifTag.GPSLongitude, Degrees(Math.Abs(lon)));
+                SetPlace(exif, lat, lon);
             }
 
             return ExportService.InsertExif(jpeg, exif.ToByteArray()) ?? jpeg;
@@ -41,6 +38,14 @@ public static class StillMetadata
             Log.Warning($"Still: no EXIF ({exception.Message})");
             return jpeg;
         }
+    }
+
+    internal static void SetPlace(ExifProfile exif, double latitude, double longitude)
+    {
+        exif.SetValue(ExifTag.GPSLatitudeRef, latitude < 0 ? "S" : "N");
+        exif.SetValue(ExifTag.GPSLatitude, Degrees(Math.Abs(latitude)));
+        exif.SetValue(ExifTag.GPSLongitudeRef, longitude < 0 ? "W" : "E");
+        exif.SetValue(ExifTag.GPSLongitude, Degrees(Math.Abs(longitude)));
     }
 
     private static Rational[] Degrees(double value)

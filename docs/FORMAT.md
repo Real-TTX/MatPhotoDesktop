@@ -349,6 +349,16 @@ Die **Vektoren der Suche nach Bedeutung** (KI) stehen im Index (Tabelle `Embeddi
 sind ein Zwischenspeicher wie der Rest des Index: MatPhoto macht sie aus Titel, Beschreibung, Stichwörtern und Album neu, sobald sich
 der Text eines Fotos ändert oder ein anderes Textmodell gewählt ist. In die Bibliothek kommt nur, was die KI schreibt (XMP, s. o.).
 
+Die **Aufträge an MatPixel** („In MatPixel öffnen“) liegen unter `matpixel/<zufälliger Name>/` im Datenordner, nie in der Bibliothek: `photo.jpg` oder
+`photo.png` (das Foto entwickelt, in voller Größe, aufrecht, sRGB), `order.mpedit`, was MatPixel antwortet (`result.jpg` oder `result.png`, danach
+`result.json` – MatPixels `docs/EDIT.md`, „On one computer: an order file“) und `matphoto.json`, MatPhotos eigene Notiz: Bibliothek, Foto und Album, was die
+Kopie übernimmt, das zuletzt übernommene Ergebnis und die Kopie, die daraus wurde. Ein Auftrag geht nach 30 Tagen – einer, dessen Ergebnis noch auf seine
+Bibliothek wartet, erst danach. Die **Kopie** in der Bibliothek ist ein Foto wie jedes andere, `IMG_2041 (bearbeitet).jpg` neben dem Original: im
+EXIF dessen Aufnahmezeit, Kamera und Ort (Ausrichtung 1, ohne die kleine Vorschau), in ihrer XMP-Datei dessen `dc:title`, `dc:description`, Stichwörter,
+`dc:creator` und `dc:rights` – nicht seine Sterne, Markierung, Farbe, Gesichter und Entwicklung. Das nächste Ergebnis desselben Auftrags ersetzt die Datei der Kopie
+(ihre XMP-Datei bleibt; wird aus dem JPEG ein PNG, wechseln beide den Namen: Journal `Moved`), aber nie eine, die inzwischen jemand anders geschrieben hat: Dann
+entsteht eine weitere Kopie mit Nummer.
+
 Die **Gesichter** (Tabellen `Face`, `Person`, `FaceRejection`, `FaceLook`) stehen ebenfalls nur im Index: wo ein Gesicht ist, seine
 **Merkmale** (128 Zahlen des Modells SFace – biometrische Daten, die den Computer nie verlassen), seine Person und wer es nicht ist. Die
 Erkennung ist aus, bis jemand sie in den Einstellungen (Tab Personen) einschaltet; dann lädt MatPhoto einmal die beiden Modelle

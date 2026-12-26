@@ -189,6 +189,26 @@ An upload (`POST …/media`) sends `file` before `sidecar` (an older MatPhoto ta
   `keep`: the person chose a file the library has (Einstellungen › Duplikate nicht importieren off) – it is written as before, beside a
   file of the same name as `IMG_1 (2).jpg`.
 
+## A copy made in an editor
+
+"In MatPixel öffnen": MatPhoto Desktop develops the photo itself (the original from `GET …/original`, the development of its sidecar) and hands it to MatPixel on
+the same computer; what a person saves there comes back with one call.
+
+| Call | Answer |
+| --- | --- |
+| `POST libraries/{lib}/media/{id}/edited?copy=<id>`, the raw picture as the body (`image/jpeg` or `image/png`) | the Media of the copy |
+
+- `{id}` is the original. MatPhoto names the copy (`IMG_2041 (bearbeitet).jpg`, "(edited)" in English by `Accept-Language`; a taken name gets a number), puts it into the
+  album the original lies in now and takes over its date, camera, place, title, caption, keywords, creator and copyright – not the development, the rating, the
+  flag and the colour. The original never changes.
+- `copy` (optional) names the copy an earlier picture of the same photo became: its file is replaced – with another ending when the kind changes –, its id and its marks
+  stay. A copy that is gone, or that somebody else wrote since, is not replaced: a new one is made, and the answer has its id.
+- 404 with MatPhoto's JSON: the original is gone. MatPhoto Desktop then uploads the picture into the album it remembers.
+- A MatPhoto without the call (404, or 401 without JSON): the usual upload with `duplicates=keep`, the facts written into the picture's EXIF and the words into the
+  `sidecar`. An upload cannot replace a photo: a later picture takes the marks and the development of the copy before with it, which goes into the trash after it (with
+  `DisableDelete` both stay).
+- MatPhoto cannot be reached: the picture waits on the computer and is sent when it is back.
+
 ## Videos
 
 A video is a Media of `kind: "video"`. Its edit is the one of FORMAT.md ("Videos": `thixphoto:TrimStart`, `TrimEnd`, `PosterTime`,
