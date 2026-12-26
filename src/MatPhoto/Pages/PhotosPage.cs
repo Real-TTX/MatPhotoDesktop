@@ -67,6 +67,9 @@ public sealed class PhotosPage : UserControl
     private bool _isLoading;
     private int _loadVersion;
 
+    /// <summary>The photo the view chooses once it is read again (<see cref="ShowCopy"/>).</summary>
+    private long? _toChoose;
+
     /// <summary>The library the grid's photos are of: their ids mean other photos in another library, so a change of them runs only in this one.</summary>
     private Guid? _shownLibrary;
     private DevelopSettings? _copied;
@@ -345,6 +348,17 @@ public sealed class PhotosPage : UserControl
         return _query.AlbumPath;
     }
 
+    /// <summary>A copy came into the library: the view of its album shows and chooses it.</summary>
+    internal void ShowCopy(MatPixelCopy copy)
+    {
+        if (_query.Scope == PhotoScope.Album && (copy.AlbumPath.Equals(_query.AlbumPath, StringComparison.OrdinalIgnoreCase)
+                                                 || (_query.IncludeSubAlbums && Core.Files.LibraryLayout.IsSameOrInside(copy.AlbumPath, _query.AlbumPath))))
+        {
+            _toChoose = copy.PhotoId;
+            Reload();
+        }
+    }
+
     /// <summary>Reads the view again (after a change of the library; keeps the chosen photos).</summary>
     public void Reload()
     {
@@ -535,8 +549,13 @@ public sealed class PhotosPage : UserControl
             _gridHost.Content = _grid;
             _grid.DimsRejected = _query.Scope != PhotoScope.Rejected && FilterFromToolbar().Flag != PhotoFlag.Reject;
             _grid.SetPhotos(photos);
+            if (_toChoose is { } copy)
+            {
+                _grid.Select(copy);
+            }
         }
 
+        _toChoose = null;
         var first = photos.Count > 0 ? photos.Min(photo => photo.TakenDate) : (DateTime?)null;
         var last = photos.Count > 0 ? photos.Max(photo => photo.TakenDate) : (DateTime?)null;
         if (_query.Scope == PhotoScope.All && first is { } from && last is { } to)
@@ -996,6 +1015,8 @@ public sealed class PhotosPage : UserControl
         var describe = Item(T("Mit KI beschreiben", "Describe with AI"), "sparkles", () => _ = DescribeAsync());
         menu.Items.Add(describe);
         menu.Items.Add(Item(T("Exportieren …", "Export …"), "export", () => _ = ExportAsync(), $"{command}+E"));
+        var openInMatPixel = Item(T("In MatPixel öffnen", "Open in MatPixel"), "palette", OpenInMatPixel);
+        menu.Items.Add(openInMatPixel);
         menu.Items.Add(Item(T("Verschieben nach …", "Move to …"), "folder", () => _ = MoveAsync()));
         menu.Items.Add(Item(T("Neues Album aus Auswahl", "New album from selection"), "plus", () => NewAlbumFrom([.. _grid.SelectedIds])));
         menu.Items.Add(Item(T("Zu Sammlung hinzufügen …", "Add to collection …"), "layers", () => _ = AddToCollectionAsync()));
@@ -1010,10 +1031,20 @@ public sealed class PhotosPage : UserControl
                 item.IsEnabled = _grid.SelectedIds.Count > 0 && (canWrite || item.Header is string header && (header == T("Exportieren …", "Export …") || header == T("Im Ordner zeigen", "Show in folder") || header == T("Entwicklung kopieren", "Copy develop settings")));
             }
 
+            openInMatPixel.IsVisible = _grid.SelectedPhotos.Any(MatPixelService.CanOpen);
             describe.IsVisible = AiService.CanDescribe;
             describe.IsEnabled = describe.IsEnabled && _describing is null;
         };
         return menu;
+    }
+
+    /// <summary>Each chosen photo in MatPixel; the videos among them stay out of it.</summary>
+    private void OpenInMatPixel()
+    {
+        if (_shownLibrary is { } library)
+        {
+            _ = Ui.MainOf(this)?.OpenInMatPixelAsync(library, [.. _grid.SelectedPhotos.Where(MatPixelService.CanOpen).Select(photo => photo.Id)]);
+        }
     }
 
     private void ShowInFolder()

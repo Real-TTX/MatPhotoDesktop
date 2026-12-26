@@ -129,6 +129,8 @@ public partial class MainWindow : MatWindow
         UpdateCoordinator.Checked += onUpdate;
         CloudSyncService.StatusChanged += onCloud;
         SettingsService.Changed += onSettings;
+        MatPixelService.CopyTaken += OnCopyTaken;
+        MatPixelService.CopyRefused += OnCopyRefused;
 
         // every handler on a static event goes with the window: a closed window must not stay reachable and work on (a UI test closes one per test)
         Closed += (_, _) =>
@@ -141,6 +143,8 @@ public partial class MainWindow : MatWindow
             UpdateCoordinator.Checked -= onUpdate;
             CloudSyncService.StatusChanged -= onCloud;
             SettingsService.Changed -= onSettings;
+            MatPixelService.CopyTaken -= OnCopyTaken;
+            MatPixelService.CopyRefused -= OnCopyRefused;
         };
         ApplySidebar();
         RefreshSidebar();

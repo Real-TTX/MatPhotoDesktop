@@ -161,6 +161,13 @@ the value reads it as off, an autostart already set up stays).
     stops, a stop from its own event, a stop while a read hangs, no sound device, sound only, OpenAL through its `null` driver – `ALSOFT_DRIVERS=null`);
     the sound itself (`SoundTests`: what the player hands its output recorded and its tone measured – the 3GPs of phones with AMR-NB and AAC, mono at
     8 and 22 kHz, `h263-aac.3gp` and `mpeg4-amr.3gp` beside the others; a missing decoder or a resampler making silence or noise fails there);
+    "In MatPixel öffnen" (`MatPixelTests`, MatPixel itself a fake that writes `result.jpg|png` and `result.json`: the order field by field, an untouched JPEG or PNG as its very
+    file, a developed, a turned and a lossless one rendered, ten at most and no video, a library only read; the copy with the EXIF of the original – JPEG and PNG, read back
+    by MatPhoto, the compressed picture byte for byte –, its words, never its stars; the next picture in its place with its marks, its thumbnail and its collections, also as a
+    PNG; a restart in between, an index made anew, a deleted copy, one another program wrote, taken names, a moved and a trashed original, an undated one, a library closed, away
+    or another one open, a file that is no picture and names that are paths, orders of 31 days; the program found from a folder and a bundle; `MatPixelServerTests` against
+    `FakeMatPhoto`: `POST …/edited` with and without `copy`, a server down, a Viewer, an older MatPhoto – `WithoutEdited` – with the upload; the fake answers as MatPhoto's
+    `EditedCopies`);
     `VideoSyncReport` only with `MATPHOTO_VIDEO_SYNC=<folder>` and alone (OpenAL's `wave` driver records what is played; the report compares the
     flash frames of `h263-amr.3gp` handed to the view with its beeps – run it after changing the player; `MATPHOTO_VIDEO_SAMPLE=<file>` plays one more; `MATPHOTO_VIDEO_DEVICE=<file>` plays a file through this computer's real sound device and
     writes `<file>.device-report.txt`). The **shared video fixtures** are in `tests/MatPhoto.Tests/Fixtures/Video` with
@@ -221,13 +228,15 @@ the value reads it as off, an autostart already set up stays).
     `EnhanceWindowTests`: "Verbessern", the first tab of the photo view – its seven sliders, the same values in "Bearbeiten" and in the XMP file, a look clicked in the
     row below the photo, marked again after another photo, "Zurücksetzen" and undo, a double click on a name, the row in place of the filmstrip and turned with the
     photo, light/dark (`MATPHOTO_SCREENSHOTS=<folder>` keeps the pictures), a library only read;
+    `MatPixelWindowTests`: "In MatPixel öffnen" in the menu of the grid (light/dark; no video, not in a library only read) and in the bar of the photo view (what a slider just
+    changed goes along), the question without a MatPixel that takes orders – the download or MatLauncher –, the copy said, chosen in its album and in the filmstrip;
     `AlbumWindowTests`: a drag taking every chosen photo and saying how many, a click choosing one; the message of a move with "Rückgängig" and Ctrl/Cmd+Z;
     "Verschieben nach …" with its headings, the search and a new album named by what is typed; photos dropped on "Alben" opening the form with date and town;
     an album renamed, merged and trashed from "…" beside its title; the progress with "Abbrechen", nothing else moving meanwhile; "2 Fotos warten auf dich." above
     Alle Fotos.
   `MATPHOTO_LOOK_SHEET=<folder>` (`LookSheetTests`) draws every look and tool on four samples into PNG contact sheets – look at them after
   changing the engine or a look.
-  Tests never touch real data, the Keychain, the registry or LaunchAgents (`TestData`; after a test the token store stays in memory and
+  Tests never touch real data, the Keychain, the registry, LaunchAgents or a MatPixel or MatLauncher of the person (`TestData`, which stands in for both: `MatPixel`, `Orders`; after a test the token store stays in memory and
   `AppPaths` points to a folder of the tests, never back to the real one, so work that ends late writes nothing real). `SamplePhotos` (Core) draws 17 photos in five
   albums with EXIF (dates, cameras, places) and marks/developments: tests, self test and snapshots use it; `withVideo: true` adds `CLIP0001.3GP`
   (the embedded `Resources/Video/sample.3gp`, the same bytes as the fixture `h263-amr.3gp`) to the hike (snapshots, video UI tests).
@@ -407,7 +416,7 @@ src/MatPhoto.Core     (no UI) models, business layer (static classes), library f
                        DevelopPreset, ExportPreset), Query (PhotoQuery – LeavesOutRejected: the rule which views leave rejected photos out, HideRejected –, PhotoScope – Explore with PhotoQuery.Explore, Rejected (the view Abgelehnt), Everything (the whole index, rejected too: thumbnails, the AI texts, tests) –, PhotoFilter, PhotoSort, PhotoCollection),
                        Explore (ExploreScope: MatPhoto's scope texts, Parse/ToString; ExploreCard, ExploreModel), PhotoTraits (what only the file tells:
                        Screenshot, Animated, Undated – PhotoRecord.Traits, PhotoMetadata.IsAnimated), Library,
-                       Import, Trash (RejectedTrash: "Abgelehnte nach … Tagen in den Papierkorb" in Library.cs), People (FaceRegion – the MWG region of PhotoMarks.Faces –, PersonCard, PersonFace, PhotoPerson,
+                       MatPixel (MatPixelState, MatPixelCopy), Import, Trash (RejectedTrash: "Abgelehnte nach … Tagen in den Papierkorb" in Library.cs), People (FaceRegion – the MWG region of PhotoMarks.Faces –, PersonCard, PersonFace, PhotoPerson,
                        FaceStatus), AppSettings (with the main window's WindowX / WindowY / WindowWidth / WindowHeight / WindowMode –
                        MatDesktop's MatWindowPlacement, only SettingsService.Remember writes it), SyncState, InstallerConfig, BusinessException, LibraryClosedException (work on a
                        library closed or switched meanwhile ends with it: CatalogStore throws it once closed; App.OnUnhandledException
@@ -467,14 +476,17 @@ src/MatPhoto.Core     (no UI) models, business layer (static classes), library f
                        reduction: radii for 4000 px of the photo before the crop, small ones exact in ExactBlur, colour noise only above
                        25 – Lightroom's value for RAWs is the zero line, DevelopSettings.ColorNoiseAmount; grain: cells of 1/1600 of the
                        cropped picture, weaker below 1600 px);
-                       Blur pads the photo with its own edge pixels; histogram), ImageEncoder, ThumbnailCache (keyed by the stamp of a
+                       Blur pads the photo with its own edge pixels; histogram), ImageEncoder, PhotoFacts (the EXIF of a photo for a copy another program made: read from the original – a list of tags and
+                       every GPS one, the rest from the index –, put into the bytes of a JPEG (APP1) or PNG (`eXIf`) without encoding it again; whether a file is upright sRGB
+                       already), ThumbnailCache (keyed by the stamp of a
                        development, DevelopSettings.Stamp: a change of the engine adds a revision to the stamps of the tools it changed and
                        raises CatalogStore's schema, which makes the stored stamps again). MatPhoto's
                        server has a port of this engine (../MatPhoto, Services/Library/DevelopEngine.cs): change both together
   Sources/             IPhotoSource (the contract of a library; ReadRejectedTrashAsync/WriteRejectedTrashDaysAsync – a folder library's manifest, MatPhoto's `rejectedTrashDays` of the opening, refused there –; WriteVideoEditAsync (VideoEditChange: only what the view changed onto what the
                        library has), CanEditVideos, MakesVideoPosters, OpenVideoAsync; ImportFileAsync carries the sidecar and the file time, answers
                        ImportedFile.AlreadyThere when MatPhoto had the file; a move, a trash and a restore answer SourceChange – what went, which photo
-                       stayed and why –, never an exception for one photo), FolderSource (folder and SMB share: FolderSource.Moves.cs – a photo with its
+                       stayed and why –, never an exception for one photo; SaveEditedAsync: a picture of
+                       MatPixel as a new photo or in the place of its copy), FolderSource (folder and SMB share: FolderSource.Moves.cs – a photo with its
                        sidecars and its Live video as one step that goes back when a part fails, the journal written whatever happens, lines a
                        share could not take waiting for the next –; scan with sidecar stamps,
                        journals – a poll first works out what its lines mean and asks the disk, then changes the index: a folder counts as
@@ -486,7 +498,8 @@ src/MatPhoto.Core     (no UI) models, business layer (static classes), library f
                        there –, albums (a move makes no missing folder but a year folder, and removes it again when the album then does not
                        move; a new case of a name goes through a name of its own and back when its second step fails; an emptied year folder
                        goes with what a system left in it: MediaFormats.IsSystemLeftover), trash (an album trashed in the second photos of it
-                       were gets a batch of its own, `<stamp> (2)`), import, collections), MatPhotoClient + MatPhotoSource (the app API; MatPhoto's import of its import folders: IServerImports (MatPhotoSource:
+                       were gets a batch of its own, `<stamp> (2)`), import, collections; FolderSource.Edited.cs: the file of a copy replaced – only while it is the one MatPhoto wrote, with a later time
+                       so every thumbnail follows –, another ending moving it with its sidecar), MatPhotoClient + MatPhotoSource (the app API; MatPhoto's import of its import folders: IServerImports (MatPhotoSource:
                        import/waiting of this library, POST import, import/{token}, its thumb and preview, decide – the files whose fate changed since its
                        last answer –, move, merge, cancel, history; an older MatPhoto told only by its missing `canSkip` – a route it does not have
                        answers 401 like an expired sign-in) and MatPhotoImports (the review
@@ -528,8 +541,9 @@ src/MatPhoto.Core     (no UI) models, business layer (static classes), library f
                        marked to be read again (TraitsUnread → FileState.TraitsUnread, the scan wanted: the opening scans then at once);
                        ExploreGroups and the conditions of the scopes of Entdecken – a Live Photo through the SQL function `stem`; schema 9: RejectedAt (Unix ms), only the sidecars of the rejected photos of a folder library read again; State `geo-data`: the towns' GeoPlaces.DataStamp – City and CountryCode found again when the towns change (FindPlacesAgain); NotRejected leaves rejected photos out of Alle Fotos, Favoriten, Entdecken (groups, covers, grids), the search, the people (numbers, cover faces), the covers of albums, and of an album or collection with HideRejected – PhotoQuery.LeavesOutRejected; RejectedBefore for the timer),
                        GeoPlaces (towns offline; the names shown in the language of the program, TownsNamed – CC/City – and CountriesNamed for the search, TownNames for the import's album of the day, DataStamp), AppPaths, AppInfo, SettingsStore,
-                       TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
-  Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, Windows/, Mac/
+                       MatPixelOrders (`<data>/matpixel`: a folder per order – the photo, order.mpedit, MatPixel's result, our matphoto.json), TokenStore (DPAPI / Keychain), CloudClient, AiClient (OpenAI API: models, chat with a picture, embeddings), Log
+  Platform/            NetworkShares (SMB connect on Windows, mount on macOS), StorageException, FileSystemActions, MatPixelProgram (MatPixel Desktop
+                       on this computer: found, its version, started with an order; MatLauncher `--show-app matpixel`), Windows/, Mac/
   Business/            LibraryService (CRUD, open, scan, watch loop: journals every WatchIntervalSeconds, full scan every 15 min and
                        when the index wants one (CatalogStore.ScanWanted; PollAsync scans then at once), the timer of rejected photos at its first round and every RejectedTrashInterval (10 min, at once after its setting changed: LibrarySession.RejectedTrashDue), RejectedTrashOfAsync/SetRejectedTrashDaysAsync (the open library through its source, a folder library not open through its manifest, MatPhoto refused), PollAsync, MatPhoto sign-in, WebUrl/MatPhotoWebUrl ("In MatPhoto öffnen": MatPhoto's `/Albums?storage=<lib>`, docs/MATPHOTO-API.md "Web pages"; null outside MatPhoto and under DisableMatPhoto); the
                        first scan is decided at the opening (FirstScan); the status is set only while its library is the open one
@@ -572,7 +586,8 @@ src/MatPhoto.Core     (no UI) models, business layer (static classes), library f
                        (edits sent with decide start false before a move or merge; a run waits for its photos in the change feed: WaitForArrivalsAsync,
                        ServerImport.ImportedHere, ServerArrivalPatience 60 s), HistoryAsync, ThumbnailAsync(plan, …)/PreviewAsync (MatPhoto's pictures,
                        PreviewEdge for a file of this computer); ImportPlan.Token/CanSkip/ServerEdits/ServerAlbums), ExportService, SettingsService, AccessPolicy, CloudSyncService + CloudSyncItems,
-                       UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database,
+                       MatPixelService ("In MatPixel öffnen": OpenAsync makes the orders – rendered by the export –, Start/Stop the watching of all of them, also of a run before; a result waits
+                       until its library is the open one, Ready and writable; CopyTaken/CopyRefused for the window), UpdateService, AutostartService, InstallService, InstallerOptions, MacAppBundle, SamplePhotos, Database,
                        LookService (the 22 looks in six groups, Apply with a strength via DevelopSettings.Blend, ApplyAsync for many
                        photos, Recommend by words and ImageStatistics, RenderPreviewsAsync), ExportService.SaveCopyAsync ("Kopie
                        speichern": a developed JPEG beside the original), DevelopService.RenderFullAsync (100 % zoom), DevelopService.GetAsync (the
@@ -626,7 +641,8 @@ src/MatPhoto          the app (Avalonia): App (start, single instance, setup, tr
                        PersonPage: the name, the faces to tick, Fotos zeigen, Dieselbe Person wie, Verschieben zu, Nicht diese Person, Als Bild der
                        Person, Vergessen), DevelopPage, AlbumPages ("Liegt in" of the form,
                        the albums' actions in MainWindow.Albums.cs – AlbumMenu for the sidebar and "…" beside the title, ChangeAlbumsAsync: one change at a time with its
-                       progress and "Abbrechen", then a message with "Rückgängig" –), CollectionPages,
+                       progress and "Abbrechen", then a message with "Rückgängig" –; "In MatPixel öffnen" of the grid and the photo view and the message of a copy that came back in
+                       MainWindow.MatPixel.cs), CollectionPages,
                        LibraryPages (the list: Öffnen, In MatPhoto öffnen, Neue Bibliothek, Bearbeiten, Neu einlesen, Entfernen; the form: "In MatPhoto öffnen" beside "Im Browser anmelden" once there is an address; "Abgelehnte Fotos" on Allgemein – the timer, shown when the library can tell it, MatPhoto's read only "In MatPhoto eingestellt", written by Speichern only when changed), PresetPages (PresetsPage: the tab Vorgaben of the settings – Entwicklung with a search, below it Export –, its messages on the settings: MessageTarget), ImportPage ("Wartet auf dich" + sources + "Zuletzt importiert"; the review in
                        ImportPage.Review.cs: a card per group keyed by its key and headed by its name – thumbnail strip, places, Datum, Titel, Album,
                        Aktion, a menu (Zusammenführen mit, Überspringen) –, a photo's menu (… Überspringen, Verschieben nach ›), Ctrl/Shift choice with a
@@ -677,6 +693,8 @@ docs/                  FORMAT.md (the library format), MATPHOTO-API.md (what Mat
 
 ## Rules
 
+- **The contract with MatPixel** is MatPixel's `docs/EDIT.md`, "On one computer: an order file" (repository MatPixel; the other side is MatPixelDesktop): never change an
+  order, a result or the way MatPixel is started on one side alone.
 - **Video engine:** UI tests never open a sound device (`NullAudioOutput`, `FakeVideoPlayer`); every FFmpeg/OpenAL call runs on a thread MatPhoto owns (the player's thread, a VideoWork thread), never on the UI thread and
   never in a callback the UI waits for; whatever native an engine object allocates is freed by the thread that uses it (a thread given up on leaks,
   it never frees under another one). Change the video format and the poster rule together with MatPhoto, like `DevelopEngine`.

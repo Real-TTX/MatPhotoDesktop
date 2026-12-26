@@ -957,6 +957,64 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
         return new ImportedFile(record.Photo.Path);
     }
 
+    public async Task<EditedSaved> SaveEditedAsync(CatalogStore store, EditedPicture picture, CancellationToken cancellationToken)
+    {
+        EnsureWritable();
+        if (picture.Original?.RemoteId is { } original && await SendEditedAsync(original, picture, cancellationToken) is { } media)
+        {
+            // the copy may have the size it had: a download of before must not stand in for it
+            ForgetDownloads(media.Id);
+            var record = ToRecord(media);
+            store.ApplyRemoteChanges([], [record]);
+            store.AddFolder(record.Photo.AlbumPath);
+            return new EditedSaved(record.Photo.Path, IsNew: media.Id != picture.Copy?.RemoteId);
+        }
+
+        // an older MatPhoto, or the original is gone there: an upload, which cannot take the place of a photo – so it takes over the marks of the copy before, which goes
+        // into the trash after it (where that is not allowed, both stay)
+        if (picture.Copy is { } before)
+        {
+            XmpSidecar.Write(picture.File, before.Marks with { Faces = [] }, store.DevelopOf(before.Id));
+        }
+
+        var saved = await ImportFileAsync(store, picture.File, picture.AlbumPath, move: false, keepDuplicate: true, cancellationToken);
+        if (picture is { Copy: { } old, MayTrash: true } && (await TrashPhotosAsync(store, [old], cancellationToken)).Failed is [var failure, ..])
+        {
+            Log.Warning($"The copy {old.RemoteId} of before stays in MatPhoto: {failure.Text}");
+        }
+
+        return new EditedSaved(saved.Path, IsNew: picture.Copy is null);
+    }
+
+    /// <summary>The copy as MatPhoto has it now – made anew where the one of before is gone or somebody else wrote it –; null when it does not know the call or no longer has the original.</summary>
+    private async Task<MatPhotoMediaDto?> SendEditedAsync(string original, EditedPicture picture, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await _client.PostEditedAsync(RemoteId, original, picture.Copy?.RemoteId, picture.Bare, isPng: picture.File.EndsWith(".png", StringComparison.Ordinal), cancellationToken);
+        }
+        catch (StorageException exception) when (exception.IsNotFound && exception.IsAnswered)
+        {
+            Log.Info("MatPhoto no longer has the original of an edited picture");
+            return null;
+        }
+    }
+
+    private void ForgetDownloads(string mediaId)
+    {
+        try
+        {
+            foreach (var file in Directory.Exists(_downloads) ? Directory.GetFiles(_downloads, mediaId + "-*") : [])
+            {
+                File.Delete(file);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning($"A download of before stays: {exception.Message}");
+        }
+    }
+
     public async Task<IReadOnlyList<PhotoCollection>> LoadCollectionsAsync(CancellationToken cancellationToken)
     {
         var collections = await _client.GetCollectionsAsync(RemoteId, cancellationToken);

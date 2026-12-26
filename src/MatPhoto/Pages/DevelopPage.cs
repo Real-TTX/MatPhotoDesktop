@@ -79,7 +79,8 @@ public sealed class DevelopPage : UserControl
     private readonly ToggleButton _compare = IconToggle("split-cells", T("Vergleichen (Y): vorher | nachher – nur vorher, solange V gedrückt ist", "Compare (Y): before | after – only before while V is held"));
     private readonly Button _copy = Ui.Button("save-as", T("Kopie speichern", "Save a copy"));
     private readonly Button _openInMatPhoto = IconButton("external", T("In MatPhoto öffnen", "Open in MatPhoto"));
-    private readonly StackPanel _matPhotoGroup = new() { Orientation = Orientation.Horizontal, Spacing = 4, IsVisible = false };
+    private readonly Button _openInMatPixel = IconButton("palette", T("In MatPixel öffnen", "Open in MatPixel"));
+    private readonly StackPanel _openInGroup = new() { Orientation = Orientation.Horizontal, Spacing = 4, IsVisible = false };
     private readonly ToggleButton _panelToggle = new() { Content = new IconLabel { Icon = "sliders", Text = T("Bearbeiten", "Edit") } };
     private readonly ToggleButton _filmstripToggle = IconToggle("footer", T("Filmstreifen zeigen oder ausblenden", "Show or hide the filmstrip"));
     private readonly Button _zoomText = new() { MinWidth = 86 };
@@ -529,8 +530,10 @@ public sealed class DevelopPage : UserControl
                 Ui.OpenExternal(url);
             }
         };
-        _matPhotoGroup.Children.Add(_openInMatPhoto);
-        _matPhotoGroup.Children.Add(Separator());
+        _openInMatPixel.Click += async (_, _) => await OpenInMatPixelAsync();
+        _openInGroup.Children.Add(_openInMatPixel);
+        _openInGroup.Children.Add(_openInMatPhoto);
+        _openInGroup.Children.Add(Separator());
         _saveChip.Child = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { _saveIcon, _saveText } };
         AutomationProperties.SetName(_saveChip, T("Gespeichert", "Saved"));
 
@@ -541,7 +544,7 @@ public sealed class DevelopPage : UserControl
             Orientation = Orientation.Horizontal,
             Spacing = 4,
             VerticalAlignment = VerticalAlignment.Center,
-            Children = { _undo, _redo, Separator(), _rotateLeft, _rotateRight, _flip, _crop, Separator(), _compare, Separator(), _matPhotoGroup, _saveChip, Spacer(4), _panelToggle },
+            Children = { _undo, _redo, Separator(), _rotateLeft, _rotateRight, _flip, _crop, Separator(), _compare, Separator(), _openInGroup, _saveChip, Spacer(4), _panelToggle },
         }, Dock.Right));
         top.Children.Add(new StackPanel { Margin = new Thickness(12, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center, Children = { _name, _detail } });
 
@@ -944,7 +947,7 @@ public sealed class DevelopPage : UserControl
         ShowSaveState();
         ShowEditing();
         ShowPresetState();
-        ShowOpenInMatPhoto();
+        ShowOpenIn();
         if (_doubt is not null)
         {
             ToastDoubt();
@@ -1091,20 +1094,30 @@ public sealed class DevelopPage : UserControl
         _lookStrip.IsEnabled = canWrite && !cropping;
         _reset.IsEnabled = canWrite;
         _copy.IsEnabled = canWrite && !cropping && !_isCopying && _photo?.Kind == MediaKind.Photo;
-        _rotateLeft.IsEnabled = _rotateRight.IsEnabled = _flip.IsEnabled = _crop.IsEnabled = canWrite && !cropping;
+        _rotateLeft.IsEnabled = _rotateRight.IsEnabled = _flip.IsEnabled = _crop.IsEnabled = _openInMatPixel.IsEnabled = canWrite && !cropping;
         _undo.IsEnabled = canWrite && !cropping && _historyIndex > 0;
         _redo.IsEnabled = canWrite && !cropping && _historyIndex < _history.Count - 1;
         _compare.IsEnabled = !cropping;
         _previous.IsEnabled = _next.IsEnabled = _filmstripHost.IsEnabled = !cropping;
     }
 
-    /// <summary>"In MatPhoto öffnen" shows only for a photo of a MatPhoto library (the business layer gives it an address there).</summary>
-    private void ShowOpenInMatPhoto() => _matPhotoGroup.IsVisible = _photo is { } photo && IsOwnLibrary && CatalogService.WebUrl(photo) is not null;
+    /// <summary>
+    /// "In MatPixel öffnen" shows in a library that can be changed (the copy goes there), "In MatPhoto öffnen" only for a photo of a MatPhoto library (the business layer
+    /// gives it an address there).
+    /// </summary>
+    private void ShowOpenIn()
+    {
+        _openInMatPixel.IsVisible = IsOwnLibrary && MatPixelService.CanOpen(_photo);
+        _openInMatPhoto.IsVisible = _photo is { } photo && IsOwnLibrary && CatalogService.WebUrl(photo) is not null;
+        _openInGroup.IsVisible = _openInMatPixel.IsVisible || _openInMatPhoto.IsVisible;
+    }
+
+    internal Button OpenInMatPixelButton => _openInMatPixel;
 
     internal Button OpenInMatPhotoButton => _openInMatPhoto;
 
-    /// <summary>"In MatPhoto öffnen" is in the bar (with its separator).</summary>
-    internal bool IsOpenInMatPhotoShown => _matPhotoGroup.IsVisible;
+    /// <summary>"In MatPhoto öffnen" is in the bar.</summary>
+    internal bool IsOpenInMatPhotoShown => _openInMatPhoto.IsVisible;
 
     /// <summary>The mirror button says whether the photo is mirrored.</summary>
     private void ShowFlip()
@@ -1996,15 +2009,7 @@ public sealed class DevelopPage : UserControl
             Toast(T("Die Kopie wird gerechnet …", "Rendering the copy …"), InfoSeverity.Info);
             var copy = await ExportService.SaveCopyAsync(photo.Id);
             Toast(F("„{0}“ liegt jetzt im Album neben dem Original.", "“{0}” is now in the album beside the original.", copy.FileName), InfoSeverity.Success);
-            var index = _photos.ToList().FindIndex(each => each.Id == photo.Id);
-            if (index >= 0 && IsOwnLibrary)
-            {
-                _photos = [.. _photos.Take(index + 1), copy, .. _photos.Skip(index + 1)];
-                _isSelecting = true;
-                _filmstrip.ItemsSource = _photos;
-                _filmstrip.SelectedItem = _photos.FirstOrDefault(each => each.Id == _photo?.Id);
-                _isSelecting = false;
-            }
+            ShowInFilmstrip(copy, photo.Id);
         }
         catch (Exception exception) when (exception is BusinessException or IOException or UnauthorizedAccessException or Core.Platform.StorageException
                                               or Core.Imaging.ImageDecodeException)
@@ -2015,6 +2020,63 @@ public sealed class DevelopPage : UserControl
         {
             _isCopying = false;
             ShowEditing();
+        }
+    }
+
+    /// <summary>A copy that is new or changed in the filmstrip: at its place, else beside its original.</summary>
+    private void ShowInFilmstrip(PhotoRecord copy, long? original)
+    {
+        var photos = _photos.ToList();
+        var known = photos.FindIndex(each => each.Id == copy.Id);
+        var beside = photos.FindIndex(each => each.Id == original);
+        if (!IsOwnLibrary || (known < 0 && beside < 0))
+        {
+            return;
+        }
+
+        if (known >= 0)
+        {
+            photos[known] = copy;
+        }
+        else
+        {
+            photos.Insert(beside + 1, copy);
+        }
+
+        _photos = photos;
+        _isSelecting = true;
+        _filmstrip.ItemsSource = _photos;
+        _filmstrip.SelectedItem = _photos.FirstOrDefault(each => each.Id == _photo?.Id);
+        _isSelecting = false;
+    }
+
+    /// <summary>The photo as it is developed now, in MatPixel: what the view changed is written first.</summary>
+    private async Task OpenInMatPixelAsync()
+    {
+        if (_photo is not { } photo || !IsOwnLibrary || _photoLibrary is not { } library || _stage.IsCropping || Ui.MainOf(this) is not { } main)
+        {
+            return;
+        }
+
+        await FlushAsync();
+        if (_saveError is null)
+        {
+            await main.OpenInMatPixelAsync(library, [photo.Id]);
+        }
+    }
+
+    /// <summary>A copy came back from MatPixel: it shows in the filmstrip, and anew when it is the photo shown.</summary>
+    internal void ShowCopy(MatPixelCopy taken)
+    {
+        if (!IsOwnLibrary || CatalogService.Find(taken.PhotoId) is not { } copy)
+        {
+            return;
+        }
+
+        ShowInFilmstrip(copy, taken.OriginalId);
+        if (_photo?.Id == copy.Id && !_stage.IsCropping)
+        {
+            Showing = ShowPhotoAsync(copy);
         }
     }
 

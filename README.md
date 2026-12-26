@@ -66,6 +66,7 @@ der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** –
 - **Wartet auf dich** (die Zahl steht über Alle Fotos)**:** der Importordner `Imports` der Bibliothek (etwa die NAS-Sicherung des iPhones) – Einsortieren verschiebt die
   Dateien innerhalb der Bibliothek in Alben; Übersprungenes wartet weiter. In einer MatPhoto-Bibliothek sortiert MatPhoto selbst ein:
   dieselbe Prüfung hier, offene Prüfungen mit „Weiter prüfen“, „Für später speichern“ und „Import abbrechen“.
+- **In MatPixel öffnen** (Rechtsklick im Raster, Fotoansicht): malen, retuschieren, freistellen in MatPixel – was dort gespeichert wird, liegt als „… (bearbeitet)“ neben dem Original im Album.
 - **Exportieren** als JPEG, PNG oder WebP mit Größe, Qualität, Dateinamen aus Platzhaltern und Wasserzeichen – Datum, Kamera und Ort
   gehen mit.
 - **Alben** (anlegen, umbenennen, löschen), **Sammlungen** (von Hand oder intelligent nach Regeln), **Papierkorb** der Bibliothek (Alle Fotos › „…“).

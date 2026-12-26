@@ -163,6 +163,18 @@ internal sealed partial class FakeMatPhoto : HttpMessageHandler
     /// <summary>False: a MatPhoto that knows no <c>sidecar</c> in an upload (it skips it as a second file) and writes every file again (no duplicate check).</summary>
     public bool KnowsUploadExtras { get; set; } = true;
 
+    /// <summary>
+    /// Null: <c>POST …/media/{id}/edited</c> takes the picture of an editor. Else a MatPhoto older than that call, which answers this status without JSON (404, or
+    /// 401 from the sign-in of its pages).
+    /// </summary>
+    public HttpStatusCode? WithoutEdited { get; set; }
+
+    /// <summary>The pictures that came through <c>…/edited</c>: the photo, the copy that was named, the type and the bytes.</summary>
+    public List<(string Id, string? Copy, string? Type, byte[] Picture)> Edited { get; } = [];
+
+    /// <summary>The copies <c>…/edited</c> made (their original), for the next picture of the same photo.</summary>
+    private readonly Dictionary<string, string> _copyOf = [];
+
     /// <summary>The rules of the inbox of the library as MatPhoto keeps them (null: none of its own – the default is answered).</summary>
     public IReadOnlyList<InboxRule>? InboxRules { get; set; }
 
@@ -472,6 +484,13 @@ internal sealed partial class FakeMatPhoto : HttpMessageHandler
         if (parts[2..] is ["media"] && request.Method == HttpMethod.Post && request.Content is MultipartFormDataContent upload)
         {
             return await UploadAsync(upload, cancellationToken);
+        }
+
+        if (parts[2..] is ["media", var edited, "edited"] && request.Method == HttpMethod.Post)
+        {
+            return WithoutEdited is { } unknown
+                ? new HttpResponseMessage(unknown) { Content = new StringContent("<html><body>Error</body></html>", System.Text.Encoding.UTF8, "text/html") }
+                : TakeEdited(edited, query["copy"], request.Content!.Headers.ContentType?.MediaType, await request.Content.ReadAsByteArrayAsync(cancellationToken));
         }
 
         var body = request.Content is null ? null : await request.Content.ReadAsStringAsync(cancellationToken);
@@ -1088,6 +1107,58 @@ internal sealed partial class FakeMatPhoto : HttpMessageHandler
                 Develop = Answer(develop),
                 Version = Guid.NewGuid().ToString("N"),
                 ContentHash = hash,
+            }));
+        }
+    }
+
+    /// <summary>
+    /// <c>POST …/media/{id}/edited</c> as MatPhoto's <c>EditedCopies</c>: the picture becomes a photo beside the original, named "… (bearbeitet)" in the language asked for, with the title, the
+    /// caption, the keywords, the creator and the copyright of the original – or the new file of the copy that is named, which keeps its marks. A copy that is gone is made anew; an
+    /// original that is gone is a 404 in MatPhoto's words.
+    /// </summary>
+    private HttpResponseMessage TakeEdited(string id, string? copy, string? type, byte[] picture)
+    {
+        lock (_gate)
+        {
+            if (!CanWrite)
+            {
+                return new HttpResponseMessage(HttpStatusCode.Forbidden) { Content = JsonContent.Create(new { message = "Du darfst diese Bibliothek nur ansehen.", field = (string?)null }, options: Json) };
+            }
+
+            if (!_media.TryGetValue(id, out var original))
+            {
+                return new HttpResponseMessage(HttpStatusCode.NotFound)
+                {
+                    Content = JsonContent.Create(new { message = "Nicht gefunden (oder du darfst es nicht sehen).", field = (string?)null }, options: Json),
+                };
+            }
+
+            Edited.Add((id, copy, type, picture));
+            using var bitmap = SKBitmap.Decode(picture);
+            var extension = picture[0] == 0x89 ? ".png" : ".jpg";
+            var hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(picture));
+            if (copy is not null && _copyOf.GetValueOrDefault(copy) == id && _media.TryGetValue(copy, out var before))
+            {
+                return Ok(Store(before with
+                {
+                    FileName = Path.ChangeExtension(before.FileName, extension), Size = picture.Length, Modified = DateTimeOffset.UtcNow, Width = bitmap.Width, Height = bitmap.Height,
+                    Version = Guid.NewGuid().ToString("N"), ContentHash = hash,
+                }));
+            }
+
+            var stem = Path.GetFileNameWithoutExtension(original.FileName) + (Languages.Any(language => language.StartsWith("en", StringComparison.Ordinal)) ? " (edited)" : " (bearbeitet)");
+            var name = stem + extension;
+            for (var number = 2; _media.Values.Any(media => media.AlbumPath == original.AlbumPath && media.FileName.Equals(name, StringComparison.OrdinalIgnoreCase)); number++)
+            {
+                name = $"{stem} ({number}){extension}";
+            }
+
+            var made = (_media.Keys.Concat(_trash.Keys).Select(int.Parse).Max() + 1).ToString(System.Globalization.CultureInfo.InvariantCulture);
+            _copyOf[made] = id;
+            return Ok(Store(original with
+            {
+                Id = made, FileName = name, Size = picture.Length, Modified = DateTimeOffset.UtcNow, Width = bitmap.Width, Height = bitmap.Height, Develop = null,
+                Marks = (original.Marks ?? Marks(0)) with { Rating = 0, Flag = "none", Label = "none", Faces = null, RejectedAt = null }, Version = Guid.NewGuid().ToString("N"), ContentHash = hash,
             }));
         }
     }

@@ -143,7 +143,8 @@ public static class ExportService
         return name.Length == 0 ? Path.GetFileNameWithoutExtension(photo.FileName) : name;
     }
 
-    private static byte[] Render(string original, DevelopSettings develop, ExportPreset preset)
+    /// <summary>The photo developed as <paramref name="preset"/> says (also the photo of an order for MatPixel).</summary>
+    internal static byte[] Render(string original, DevelopSettings develop, ExportPreset preset)
     {
         using var decoded = ImageDecoder.Decode(original, 0);
         var developed = develop.IsDefault ? decoded.Copy() : DevelopEngine.Render(decoded, develop);

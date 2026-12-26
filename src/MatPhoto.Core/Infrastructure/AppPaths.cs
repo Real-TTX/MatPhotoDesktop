@@ -31,6 +31,9 @@ public static class AppPaths
     /// <summary>The index of a library (<c>libraries/&lt;id&gt;/index.db</c>) and its local caches.</summary>
     public static string LibraryDirectory(Guid libraryId) => Path.Combine(DataDirectory, "libraries", libraryId.ToString("N"));
 
+    /// <summary>The photos opened in MatPixel: a folder per order (<see cref="MatPixelOrders"/>), never in the library.</summary>
+    public static string MatPixelDirectory => Path.Combine(DataDirectory, "matpixel");
+
     /// <summary>True when a developer or a test pointed MatPhoto to its own folder: it is then its own instance.</summary>
     public static bool HasOverride => _dataDirectoryOverride is not null;
 
