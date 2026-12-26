@@ -752,11 +752,15 @@ public partial class MainWindow : MatWindow
         MessageLine?.HideIfActing();
     });
 
+    /// <summary>The person closes the window. Not so when MatPhoto ends, and when the system logs off or restarts: a window that stays open would refuse that for the whole computer.</summary>
+    internal static bool HidesInsteadOfClosing(WindowCloseReason reason, bool isExiting) =>
+        !isExiting && reason is not (WindowCloseReason.ApplicationShutdown or WindowCloseReason.OSShutdown);
+
     protected override void OnClosing(WindowClosingEventArgs e)
     {
         // The X (and Alt+F4) only hides: MatPhoto keeps running in the tray / menu bar – unless "Anwendung ins Tray minimieren" is off (the
         // default): then it ends.
-        if (!IsExiting)
+        if (HidesInsteadOfClosing(e.CloseReason, IsExiting))
         {
             e.Cancel = true;
             CloseToTrayOrExit();
