@@ -512,7 +512,7 @@ public sealed class MatPixelTests : IDisposable
         Assert.Single(_copies);
     }
 
-    [Fact]
+    [FactNotOnLinux("the time a folder was made cannot be set on Linux")]
     public async Task Orders_go_after_thirty_days_but_never_a_picture_that_waits()
     {
         var folder = _data.Samples();
