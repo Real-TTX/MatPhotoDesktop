@@ -4,7 +4,7 @@ Guidance for working in this repository. Keep it in sync with the code: update i
 
 ## What MatPhoto is
 
-A **photo library and editor** for **Windows and macOS** (desktop app with a window; a tray / menu bar icon with "Anwendung ins Tray minimieren") – an alternative to
+A **photo library and editor** for **Windows, macOS and Linux** (desktop app with a window; a tray / menu bar icon with "Anwendung ins Tray minimieren") – an alternative to
 Adobe Lightroom without a catalog only one computer can read. A **library** is a folder of human-readable album folders
 (`2024/2024.07.14 Sommer am See`) with an **XMP sidecar** beside each photo (rating, flag, colour label, keywords, title, caption,
 non-destructive development) and `.thixphoto/` (manifest, collections, per-device journals, shared thumbnails, trash) –
@@ -405,6 +405,11 @@ the value reads it as off, an autostart already set up stays).
   `paths: [.github/workflows/video-natives.yml]`), pushed once and removed again (as commits 153cfda / e8a2ff5 did).
 - `MATPHOTO_DATA_DIR=<folder>` runs an own instance with its own data (and its own device id: a second "computer").
 - `scripts/package-macos.sh` builds `MatPhoto.app`, the update zip and the dmg.
+- **Linux** (x86-64): `scripts/package-linux.sh` builds `MatPhoto-linux-x64.tar.gz` with its `install.sh` (no root,
+  `~/.local/opt/MatPhoto`; the app's own values in `scripts/linux-app.conf`), `scripts/smoke-linux.sh` installs and starts it on
+  an empty desktop in the CI job `linux`. Videos show only their preview picture: the video libraries are built for Windows and
+  macOS. The three scripts and `LinuxApp.cs`, `LinuxShares.cs` are COPIES from MatLauncher (`tools/linux`; package, places and
+  limits: its docs/LINUX.md): never edit them here, change them there and run `node tools/linux/copy.mjs ../MatPhotoDesktop`.
 
 ## Map
 
