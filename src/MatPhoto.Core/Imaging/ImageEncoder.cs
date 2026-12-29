@@ -34,7 +34,7 @@ public static class ImageEncoder
 
         var size = Math.Max(12f, Math.Max(bitmap.Width, bitmap.Height) * 0.025f);
         using var canvas = new SKCanvas(bitmap);
-        using var typeface = SKTypeface.FromFamilyName(null, SKFontStyle.Bold);
+        using var typeface = BoldFace();
         using var shadow = new SKPaint { Color = new SKColor(0, 0, 0, 110), IsAntialias = true, Typeface = typeface, TextSize = size,
             MaskFilter = SKMaskFilter.CreateBlur(SKBlurStyle.Normal, size / 8) };
         using var paint = new SKPaint { Color = new SKColor(255, 255, 255, 220), IsAntialias = true, Typeface = typeface, TextSize = size };
@@ -43,6 +43,13 @@ public static class ImageEncoder
         var y = bitmap.Height - size;
         canvas.DrawText(text, x + size / 12, y + size / 12, shadow);
         canvas.DrawText(text, x, y, paint);
+    }
+
+    /// <summary>The system's font in bold. On Linux SkiaSharp may know no default font (an empty one without a letter): there it is the font that can draw one.</summary>
+    private static SKTypeface BoldFace()
+    {
+        var face = SKTypeface.FromFamilyName(null, SKFontStyle.Bold);
+        return face is { GlyphCount: > 0 } ? face : SKFontManager.Default.MatchCharacter(null, SKFontStyle.Bold, null, 'a') ?? SKTypeface.Default;
     }
 }
 
