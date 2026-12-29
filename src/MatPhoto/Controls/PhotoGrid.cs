@@ -3,6 +3,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
 using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
@@ -48,6 +49,9 @@ public sealed class PhotoGrid : UserControl
         AutomationProperties.SetName(this, T("Fotos", "Photos"));
         SizeChanged += (_, _) => Layout();
         KeyDown += OnKeyDown;
+
+        // here, not at the tile: a grid built anew between press and release has other tiles
+        AddHandler(PointerReleasedEvent, (_, _) => EndPress(), RoutingStrategies.Bubble, handledEventsToo: true);
     }
 
     /// <summary>The chosen photos changed (or the current one).</summary>
@@ -249,7 +253,6 @@ public sealed class PhotoGrid : UserControl
             tile.AttachedToVisualTree += (_, _) => _tiles.Add(tile);
             tile.DetachedFromVisualTree += (_, _) => _tiles.Remove(tile);
             tile.PointerPressed += OnTilePressed;
-            tile.PointerReleased += (_, _) => EndPress(tile);
             tile.DoubleTapped += (_, _) => Activated?.Invoke(this, tile.Photo);
             panel.Children.Add(tile);
         }
@@ -262,12 +265,12 @@ public sealed class PhotoGrid : UserControl
     /// <summary>A drag of the chosen photos starts: letting go of it chooses nothing.</summary>
     internal void KeepSelection() => _pressed = null;
 
-    private void EndPress(PhotoTile tile)
+    private void EndPress()
     {
-        if (_pressed == tile.Photo.Id && _indexOf.TryGetValue(tile.Photo.Id, out var index))
+        if (_pressed is { } photo && _indexOf.TryGetValue(photo, out var index))
         {
             _selected.Clear();
-            _selected.Add(tile.Photo.Id);
+            _selected.Add(photo);
             _current = _anchor = index;
             Changed();
         }

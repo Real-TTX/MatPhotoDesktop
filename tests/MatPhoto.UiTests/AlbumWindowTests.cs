@@ -47,11 +47,30 @@ public sealed class AlbumWindowTests : IDisposable
         Assert.Equal(4, photos.Grid.SelectedIds.Count);
 
         // a click without a drag: only this one (another photo, the same one again would be a double click)
-        var other = photos.Grid.TilesShown.First(shown => shown != tile);
+        // (by its photo: the grid may have built its tiles anew meanwhile)
+        var other = photos.Grid.TilesShown.First(shown => shown.Photo.Id != tile.Photo.Id);
         at = other.TranslatePoint(new Point(40, 40), window)!.Value;
         window.MouseDown(at, MouseButton.Left);
         window.MouseUp(at, MouseButton.Left);
         Assert.Equal([other.Photo.Id], photos.Grid.SelectedIds);
+        Close(window);
+    }
+
+    [AvaloniaFact]
+    public async Task A_click_chooses_its_photo_even_when_the_grid_is_built_anew_under_it()
+    {
+        await _data.OpenSamplesAsync();
+        var (window, photos) = await AlbumAsync(Summer, 4);
+        photos.Grid.SelectAll();
+        await TestData.UntilAsync(() => photos.Grid.TilesShown.Count == 4 && photos.Grid.TilesShown.All(tile => tile.Bounds.Width > 0), "the tiles");
+        var tile = photos.Grid.TilesShown.First();
+        var at = tile.TranslatePoint(new Point(40, 40), window)!.Value;
+
+        window.MouseDown(at, MouseButton.Left);
+        photos.Grid.SetPhotos(photos.Grid.Photos);
+        window.MouseUp(at, MouseButton.Left);
+        Assert.DoesNotContain(tile, photos.Grid.TilesShown);
+        Assert.Equal([tile.Photo.Id], photos.Grid.SelectedIds);
         Close(window);
     }
 
