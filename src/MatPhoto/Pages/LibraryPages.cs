@@ -314,7 +314,7 @@ public sealed class LibraryForm : UserControl
             T("Die Freigabe auf der NAS. Jeder Computer mit derselben Freigabe sieht dieselbe Bibliothek; Bewertungen und Entwicklungen stehen in XMP-Dateien neben den Fotos.",
                 "The share on the NAS. Every computer with the same share sees the same library; ratings and developments are in XMP files beside the photos."), _connectionTab));
         _sharePart.Children.Add(FormFields.Pair(
-            _fields.Add(nameof(LibraryInput.UserName), T("Benutzername", "User name"), _userName, T("Leer: die Anmeldung von Windows bzw. macOS.", "Empty: the sign-in of Windows or macOS."), _connectionTab),
+            _fields.Add(nameof(LibraryInput.UserName), T("Benutzername", "User name"), _userName, T("Leer: die Anmeldung an diesem Computer.", "Empty: the sign-in of this computer."), _connectionTab),
             _fields.Add(nameof(LibraryInput.Password), T("Passwort", "Password"), _password, T("Bleibt auf diesem Computer (verschlüsselt), nie in der Cloud.", "Stays on this computer (encrypted), never in the cloud."), _connectionTab)));
 
         var codeHint = new TextBlock { Text = T("Bestätige diesen Code im Browser. Die App verbindet sich, sobald du dort zugestimmt hast.", "Confirm this code in the browser. The app connects as soon as you have agreed there."), TextWrapping = TextWrapping.Wrap }.Themed("MatText.Muted");

@@ -18,7 +18,7 @@
                 <TextBlock FontSize="{DynamicResource Mat.FontSize2xl}" FontWeight="SemiBold">
                   <Run Text="Mat" /><Run Text="Photo" Foreground="{DynamicResource Mat.AccentText}" />
                 </TextBlock>
-                <TextBlock Text="{mat:T 'MatPhoto Desktop – für Windows und macOS', 'MatPhoto Desktop – for Windows and macOS'}" FontWeight="SemiBold" />
+                <TextBlock Text="{mat:T 'MatPhoto Desktop – für Windows, macOS und Linux', 'MatPhoto Desktop – for Windows, macOS and Linux'}" FontWeight="SemiBold" />
                 <TextBlock Text="{mat:T 'Fotos verwalten und entwickeln', 'Organize and develop photos'}" Theme="{StaticResource MatText.Muted}" />
                 <SelectableTextBlock x:Name="VersionText" FontSize="{DynamicResource Mat.FontSizeSm}" />
               </StackPanel>
@@ -37,7 +37,7 @@
               </Grid>
             </Border>
             <TextBlock TextWrapping="Wrap" LineHeight="21"
-                       Text="{mat:T 'MatPhoto Desktop ist MatPhoto für Windows und macOS: Es verwaltet deine Fotos wie ein Fotoarchiv und entwickelt sie wie Lightroom – ohne Katalog, den nur ein Computer lesen kann: Die Fotos liegen in lesbaren Album-Ordnern (Jahr/Datum Name), Bewertungen, Markierungen, Stichwörter und Entwicklungen stehen in XMP-Dateien daneben. Eine Bibliothek kann ein Ordner auf diesem Computer sein, eine Freigabe auf der NAS (mehrere Computer sehen dieselbe Bibliothek) oder ein MatPhoto-Server. Mit der MatCloud haben alle deine Computer dieselben Bibliotheken und Vorgaben.', 'MatPhoto Desktop is MatPhoto for Windows and macOS: it organizes your photos like a photo archive and develops them like Lightroom – without a catalog only one computer can read: the photos are in readable album folders (Year/Date Name), ratings, flags, keywords and developments are in XMP files beside them. A library can be a folder on this computer, a share on the NAS (several computers see the same library) or a MatPhoto server. With MatCloud all your computers have the same libraries and presets.'}" />
+                       Text="{mat:T 'MatPhoto Desktop ist MatPhoto für Windows, macOS und Linux: Es verwaltet deine Fotos wie ein Fotoarchiv und entwickelt sie wie Lightroom – ohne Katalog, den nur ein Computer lesen kann: Die Fotos liegen in lesbaren Album-Ordnern (Jahr/Datum Name), Bewertungen, Markierungen, Stichwörter und Entwicklungen stehen in XMP-Dateien daneben. Eine Bibliothek kann ein Ordner auf diesem Computer sein, eine Freigabe auf der NAS (mehrere Computer sehen dieselbe Bibliothek) oder ein MatPhoto-Server. Mit der MatCloud haben alle deine Computer dieselben Bibliotheken und Vorgaben.', 'MatPhoto Desktop is MatPhoto for Windows, macOS and Linux: it organizes your photos like a photo archive and develops them like Lightroom – without a catalog only one computer can read: the photos are in readable album folders (Year/Date Name), ratings, flags, keywords and developments are in XMP files beside them. A library can be a folder on this computer, a share on the NAS (several computers see the same library) or a MatPhoto server. With MatCloud all your computers have the same libraries and presets.'}" />
             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto,Auto,Auto">
               <TextBlock Text="{mat:T Kanal, Channel}" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Column="1" x:Name="ChannelText" Margin="0,3" />
