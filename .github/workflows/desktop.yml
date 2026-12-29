@@ -301,6 +301,8 @@ jobs:
       MATPHOTO_REQUIRE_VIDEO: '0' # our video natives are built for Windows and macOS: here a video shows its picture
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-dotnet@v4
         with:
