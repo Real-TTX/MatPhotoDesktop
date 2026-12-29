@@ -347,8 +347,8 @@ public sealed class VideoWindowTests : IDisposable
 
         Press(page, Key.Space);
 
-        // the clock moves only after the player's thread turned on its last time: a busy machine makes it slower, never different
-        var deadline = DateTime.UtcNow.AddSeconds(30);
+        // the clock moves only after the player's thread turned on its last time: a busy machine makes it slower, never different (GitHub's Intel Mac was at 933 ms after 30 s)
+        var deadline = DateTime.UtcNow.AddMinutes(3);
         while (page.View.FrameTimeMs < 1000 && DateTime.UtcNow < deadline)
         {
             clock.Advance(40);
