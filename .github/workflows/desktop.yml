@@ -352,6 +352,15 @@ jobs:
           path: artifacts/
           retention-days: 2
 
+      # what it looked like on the virtual screen
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: start-linux
+          path: screenshots/start/
+          retention-days: 5
+          if-no-files-found: ignore
+
   # The arm64 app on Apple Silicon (the macOS job builds it on Intel): its signature and its self test – the video natives of arm64 run only here.
   # Always for a release; otherwise when a manual run asks for it (Apple-Silicon runners are often busy).
   macos-arm64:
@@ -363,11 +372,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: macos
-          path: artifacts
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: linux
           path: artifacts
 
       - name: Unpack and verify the arm64 app
@@ -392,7 +396,7 @@ jobs:
   publish:
     needs: [version, windows, macos, macos-arm64, linux]
     # macos-arm64 is skipped outside a release unless asked for; a release needs it
-    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.macos.result == 'success' && (needs.macos-arm64.result == 'success' || needs.version.outputs.channel != 'release') }}
+    if: ${{ !cancelled() && needs.windows.result == 'success' && needs.macos.result == 'success' && needs.linux.result == 'success' && (needs.macos-arm64.result == 'success' || needs.version.outputs.channel != 'release') }}
     runs-on: ubuntu-latest
     steps:
       # installer.json: the install options (SETUP-08) go into the manifest as "installer" (MatLauncher, ThixInstall)
@@ -410,6 +414,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: macos
+          path: artifacts
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
           path: artifacts
 
       # The manifest the installed application reads for its update check (UpdateService) and MatLauncher for installing:
