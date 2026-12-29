@@ -69,7 +69,8 @@ public static class UpdateService
 
     /// <summary>A Mac app only updates itself as an app bundle (not when started with "dotnet run").</summary>
     public static bool CanUpdate => !AppInfo.IsLocalBuild && !AccessPolicy.AreUpdatesDisabled && !LauncherLink.IsManaged &&
-                                    (OperatingSystem.IsWindows() || (OperatingSystem.IsMacOS() && MacAppBundle.Current is not null));
+                                    (OperatingSystem.IsWindows() || (OperatingSystem.IsMacOS() && MacAppBundle.Current is not null) ||
+                                     (OperatingSystem.IsLinux() && LinuxApp.Current is not null));
 
     public static async Task<UpdateCheckResult> CheckAsync(CancellationToken cancellationToken = default)
     {
@@ -177,6 +178,18 @@ public static class UpdateService
         }
 
         Log.Info($"Starting update to {manifest.Version}");
+        if (OperatingSystem.IsLinux())
+        {
+            await Task.Run(() =>
+            {
+                if (OperatingSystem.IsLinux())
+                {
+                    LinuxApp.StartReplacement(packagePath, AppPaths.UpdateDirectory, Path.Combine(AppPaths.LogDirectory, "update.log"), "--tray");
+                }
+            }, cancellationToken);
+            return;
+        }
+
         if (OperatingSystem.IsMacOS())
         {
             await Task.Run(() =>

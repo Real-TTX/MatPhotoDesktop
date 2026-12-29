@@ -286,6 +286,72 @@ jobs:
           path: artifacts/
           retention-days: 2
 
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    env:
+      MATPHOTO_REQUIRE_VIDEO: '0' # our video natives are built for Windows and macOS: here a video shows its picture
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restore
+        run: dotnet restore MatPhoto.slnx
+
+      - name: Build
+        run: dotnet build MatPhoto.slnx -c Release --no-restore ${{ needs.version.outputs.props }}
+
+      # The same tests as on Windows, here on Linux.
+      - name: Test
+        timeout-minutes: 30
+        env:
+          ALSOFT_DRIVERS: 'null'
+        run: dotnet test MatPhoto.slnx -c Release --no-build --logger GitHubActions --logger "console;verbosity=normal" --blame-hang-timeout 10m --blame-hang-dump-type full --results-directory TestResults
+
+      - name: Stacks of a hanging test
+        if: failure()
+        shell: bash
+        run: scripts/test-hang-stacks.sh TestResults
+
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: test-results-linux
+          path: |
+            TestResults/**/*.xml
+            TestResults/**/*.txt
+          retention-days: 7
+          if-no-files-found: ignore
+
+      # Per architecture: the app, MatPhoto.app with dmg and zip (scripts/package-macos.sh).
+      - name: Publish and package (x64)
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          dotnet publish src/MatPhoto/MatPhoto.csproj -c Release -r linux-x64 --self-contained -o publish/linux-x64 ${{ needs.version.outputs.props }}
+          bash scripts/package-linux.sh publish/linux-x64 linux-x64 "${{ needs.version.outputs.version }}" artifacts
+
+      # installs the package in an empty home folder, starts the app on a virtual screen and removes it again
+      - name: Install, start and remove
+        if: ${{ !cancelled() }}
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq xvfb dbus-x11 x11-utils imagemagick desktop-file-utils libsecret-1-0 > /dev/null
+          bash scripts/smoke-linux.sh "$(ls artifacts/*-linux-x64.tar.gz)" screenshots/start
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: artifacts/
+          retention-days: 2
+
   # The arm64 app on Apple Silicon (the macOS job builds it on Intel): its signature and its self test – the video natives of arm64 run only here.
   # Always for a release; otherwise when a manual run asks for it (Apple-Silicon runners are often busy).
   macos-arm64:
@@ -297,6 +363,11 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: macos
+          path: artifacts
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux
           path: artifacts
 
       - name: Unpack and verify the arm64 app
@@ -319,7 +390,7 @@ jobs:
           exit $code
 
   publish:
-    needs: [version, windows, macos, macos-arm64]
+    needs: [version, windows, macos, macos-arm64, linux]
     # macos-arm64 is skipped outside a release unless asked for; a release needs it
     if: ${{ !cancelled() && needs.windows.result == 'success' && needs.macos.result == 'success' && (needs.macos-arm64.result == 'success' || needs.version.outputs.channel != 'release') }}
     runs-on: ubuntu-latest
@@ -372,6 +443,17 @@ jobs:
           cp matphoto-update.json thixphoto-update.json
           ls -l
 
+      - name: Add the Linux package to the manifest
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd artifacts
+          package=$(ls *-linux-x64.tar.gz)
+          for manifest in *-update.json; do
+            jq --arg file "$package" --arg sha "$(sha256sum "$package" | cut -d' ' -f1)" '.packages["linux-x64"] = { file: $file, sha256: $sha }' "$manifest" > manifest.tmp
+            mv manifest.tmp "$manifest"
+          done
+
       - uses: actions/upload-artifact@v4
         with:
           name: MatPhoto-${{ needs.version.outputs.version }}
@@ -396,7 +478,7 @@ jobs:
             gh release create "$tag" --target "$GITHUB_SHA" --title "$title" $prerelease \
               --notes "Neuester Build des Kanals ${channel}. Windows: MatPhotoSetup.exe installiert oder aktualisiert MatPhoto. macOS: MatPhoto-macOS-arm64.dmg (Apple Silicon) bzw. -x64.dmg (Intel) öffnen und MatPhoto in „Programme“ ziehen. Installierte Versionen aktualisieren sich von hier aus selbst."
           fi
-          gh release upload "$tag" artifacts/MatPhotoSetup.exe artifacts/MatPhoto-macOS-*.zip artifacts/MatPhoto-macOS-*.dmg --clobber
+          gh release upload "$tag" artifacts/MatPhotoSetup.exe artifacts/MatPhoto-macOS-*.zip artifacts/MatPhoto-macOS-*.dmg artifacts/*-linux-x64.tar.gz --clobber
           gh release upload "$tag" artifacts/matphoto-update.json artifacts/thixphoto-update.json --clobber
           gh release edit "$tag" --title "$title – $version"
           echo "Published $version to $tag"

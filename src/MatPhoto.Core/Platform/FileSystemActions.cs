@@ -71,7 +71,7 @@ internal static partial class FileSystemActions
             return !File.Exists(path) && !Directory.Exists(path);
         }
 
-        if (useTrash && OperatingSystem.IsMacOS() && MacTrash.MoveToTrash(path))
+        if (useTrash && ((OperatingSystem.IsMacOS() && MacTrash.MoveToTrash(path)) || (OperatingSystem.IsLinux() && MatPhoto.Core.Business.LinuxApp.MoveToTrash(path))))
         {
             return true;
         }
@@ -111,7 +111,7 @@ internal static partial class FileSystemActions
             return RecycleWindows(path) && !File.Exists(path) && !Directory.Exists(path);
         }
 
-        return OperatingSystem.IsMacOS() && MacTrash.MoveToTrash(path);
+        return ((OperatingSystem.IsMacOS() && MacTrash.MoveToTrash(path)) || (OperatingSystem.IsLinux() && MatPhoto.Core.Business.LinuxApp.MoveToTrash(path)));
     }
 
     /// <summary>

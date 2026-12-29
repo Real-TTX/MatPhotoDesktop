@@ -101,7 +101,7 @@ internal static class MatPixelProgram
             return FromFolder(InstallLocation("MatPixel"));
         }
 
-        return OperatingSystem.IsMacOS() ? FromBundle(FindBundle()) : null;
+        return OperatingSystem.IsMacOS() ? FromBundle(FindBundle()) : OperatingSystem.IsLinux() ? FromLinux(LinuxProgram("MatPixel")) : null;
     }
 
     /// <summary>Windows: MatPixel.exe in the folder its setup wrote into the uninstall entry.</summary>
@@ -116,6 +116,12 @@ internal static class MatPixelProgram
         var version = FileVersionInfo.GetVersionInfo(program);
         return new Installed(program, version.FileVersion is null ? null : new Version(version.FileMajorPart, version.FileMinorPart, version.FileBuildPart));
     }
+
+    /// <summary>Linux: where the install script of every app puts it.</summary>
+    private static string LinuxProgram(string name) => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".local", "opt", name, name);
+
+    private static Installed? FromLinux(string program) => !File.Exists(program) ? null
+        : new Installed(program, LinuxApp.ReadInfo(Path.GetDirectoryName(program)!) is { } info && Version.TryParse(info.Version.Split('-')[0], out var version) ? new Version(version.Major, version.Minor, Math.Max(0, version.Build)) : null);
 
     /// <summary>macOS: the bundle and the version of its Info.plist.</summary>
     internal static Installed? FromBundle(string? bundle)
@@ -186,7 +192,7 @@ internal static class MatPixelProgram
         }
 
         const string onMac = "/Applications/MatLauncher.app/Contents/MacOS/MatLauncher";
-        return OperatingSystem.IsMacOS() && File.Exists(onMac) ? onMac : null;
+        return OperatingSystem.IsMacOS() && File.Exists(onMac) ? onMac : OperatingSystem.IsLinux() && File.Exists(LinuxProgram("MatLauncher")) ? LinuxProgram("MatLauncher") : null;
     }
 
     private static string? LauncherOf(string file)
