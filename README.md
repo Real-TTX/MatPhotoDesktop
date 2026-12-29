@@ -2,7 +2,7 @@
 
 # MatPhoto
 
-**Fotos verwalten und entwickeln – für Windows und macOS.** Eine Alternative zu Adobe Lightroom ohne Katalog, den nur ein Computer
+**Fotos verwalten und entwickeln – für Windows, macOS und Linux.** Eine Alternative zu Adobe Lightroom ohne Katalog, den nur ein Computer
 lesen kann: Deine Fotos liegen in lesbaren Album-Ordnern (`2024/2024.07.14 Sommer am See`), Bewertungen, Markierungen, Stichwörter
 und Entwicklungen stehen in XMP-Dateien neben den Fotos. Eine Bibliothek kann ein Ordner auf diesem Computer sein, eine Freigabe auf
 der **NAS** – dann sehen **mehrere Computer zugleich dieselbe Bibliothek** – oder eine Bibliothek in **MatPhoto**.
@@ -123,6 +123,7 @@ Die neueste Version steht unter [Releases](https://github.com/Real-TTX/MatPhotoD
 - **Windows**: `MatPhotoSetup.exe` herunterladen und starten – installiert für dein Benutzerkonto, ohne Administratorrechte.
 - **macOS**: `MatPhoto-macOS-arm64.dmg` (Apple Silicon) bzw. `-x64.dmg` (Intel) öffnen und MatPhoto in „Programme“ ziehen. Ohne
   Apple-Signatur fragt macOS beim ersten Start einmal nach (Rechtsklick › Öffnen).
+- **Linux** (x64): `MatPhoto-linux-x64.tar.gz` entpacken und `./install.sh` starten – ohne Root-Rechte; `./install.sh --remove` entfernt es wieder. Videos spielt diese Fassung nicht ab.
 
 Kanäle: **Release** (Branch `main`, Version `0.1.<build>-<datum>`) und **Nightly** (Branch `dev`, `nightly-<build>-<datum>`); lokale
 Builds heißen `local-<datum>`. Die Version steht unten links im Menü – ein Klick öffnet „Über MatPhoto“.
