@@ -36,7 +36,7 @@ internal sealed class MatPhotoSource(Library library, string? token) : IPhotoSou
     private static string VideoUpdateMessage => T("Zum Bearbeiten von Videos braucht MatPhoto ein Update.", "MatPhoto needs an update to edit videos.");
 
     private readonly MatPhotoClient _client = MatPhotoClient.Create(library.ServerUrl, token);
-    private readonly string _downloads = Path.Combine(Path.GetTempPath(), "MatPhoto", library.Id.ToString("N"));
+    private readonly string _downloads = Path.Combine(Business.LinuxFiles.TemporaryFolder("MatPhoto"), library.Id.ToString("N"));
 
     /// <summary>One download of a file at a time (the tile, the player and an export may want the same original at once).</summary>
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _downloading = new(StringComparer.OrdinalIgnoreCase);

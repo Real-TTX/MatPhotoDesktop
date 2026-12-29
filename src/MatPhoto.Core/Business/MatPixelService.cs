@@ -388,7 +388,7 @@ public static class MatPixelService
 
         // what the original says now, not when it was opened
         var marks = original is null ? order.Marks : TakenOver((await session.FindToChangeAsync([original.Id], cancellationToken)).FirstOrDefault()?.Marks ?? original.Marks);
-        var temporary = Path.Combine(Path.GetTempPath(), "matphoto-copy", Guid.NewGuid().ToString("N"));
+        var temporary = Path.Combine(LinuxFiles.TemporaryFolder("matphoto-copy"), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(temporary);
         try
         {

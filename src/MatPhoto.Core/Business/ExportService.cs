@@ -103,7 +103,7 @@ public static class ExportService
         var develop = await DevelopService.GetAsync(id, cancellationToken);
         var preset = new ExportPreset { Format = ExportFormat.Jpeg, Quality = 92, LongEdge = 0 };
         var bytes = await Task.Run(() => Render(original, develop, preset), cancellationToken);
-        var folder = Path.Combine(Path.GetTempPath(), "matphoto-copy", Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(LinuxFiles.TemporaryFolder("matphoto-copy"), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         var file = Path.Combine(folder, $"{Path.GetFileNameWithoutExtension(photo.FileName)} (bearbeitet).jpg");
         try

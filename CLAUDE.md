@@ -408,7 +408,7 @@ the value reads it as off, an autostart already set up stays).
 - **Linux** (x86-64): `scripts/package-linux.sh` builds `MatPhoto-linux-x64.tar.gz` with its `install.sh` (no root,
   `~/.local/opt/MatPhoto`; the app's own values in `scripts/linux-app.conf`), `scripts/smoke-linux.sh` installs and starts it on
   an empty desktop in the CI job `linux`. Videos show only their preview picture: the video libraries are built for Windows and
-  macOS. The three scripts and `LinuxApp.cs`, `LinuxShares.cs` are COPIES from MatLauncher (`tools/linux`; package, places and
+  macOS. The three scripts and `LinuxApp.cs`, `LinuxShares.cs`, `LinuxFiles.cs` (temporary files belong to one user; files and mails handed to other programs: one from the Snap Store sees neither /tmp nor a hidden folder) are COPIES from MatLauncher (`tools/linux`; package, places and
   limits: its docs/LINUX.md): never edit them here, change them there and run `node tools/linux/copy.mjs ../MatPhotoDesktop`.
 
 ## Map

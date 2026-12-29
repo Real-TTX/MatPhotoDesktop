@@ -284,7 +284,7 @@ public static class VideoService
         session.EnsureWritable();
         var video = session.Store.Find(id) is { Kind: MediaKind.Video } found ? found : throw new BusinessException(T("Dieses Video gibt es nicht mehr.", "This video no longer exists."));
         var original = await session.Source.GetOriginalAsync(video, cancellationToken);
-        var folder = Path.Combine(Path.GetTempPath(), "matphoto-copy", Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(LinuxFiles.TemporaryFolder("matphoto-copy"), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
@@ -326,7 +326,7 @@ public static class VideoService
         jpeg = Imaging.StillMetadata.WithDateAndPlace(jpeg, taken, video.Latitude, video.Longitude);
         var seconds = Math.Max(0, atMs / 1000);
         var at = seconds >= 3600 ? $"{seconds / 3600}-{seconds / 60 % 60:00}-{seconds % 60:00}" : $"{seconds / 60:00}-{seconds % 60:00}";
-        var folder = Path.Combine(Path.GetTempPath(), "matphoto-still", Guid.NewGuid().ToString("N"));
+        var folder = Path.Combine(LinuxFiles.TemporaryFolder("matphoto-still"), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try
         {
