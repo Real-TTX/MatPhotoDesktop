@@ -61,7 +61,7 @@ internal static class UpdateCoordinator
         {
             var result = await CheckAsync();
             if (result is { IsUpdateAvailable: true, Manifest: { } manifest } && settings.InstallUpdatesAutomatically
-                && App.Instance.MainWindow?.IsAtWork != true)
+                && UpdateService.MayInstallAutomatically(manifest) && App.Instance.MainWindow?.IsAtWork != true)
             {
                 Log.Info($"Full auto update: installing {manifest.Version}");
                 await InstallAsync(manifest);
