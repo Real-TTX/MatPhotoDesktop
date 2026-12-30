@@ -125,7 +125,7 @@ public static partial class AiService
     {
         AccessPolicy.EnsureAiAllowed();
         Validate(settings with { IsEnabled = false });
-        using var client = AiClient.Create(settings.Endpoint, apiKey ?? ApiKey(settings));
+        using var client = AiClient.Create(settings.Endpoint, apiKey ?? await ApiKeyAsync(settings));
         var models = await client.ListModelsAsync(cancellationToken);
         return new AiCheck(models, Offers(models, settings.VisionModel.Trim()), Offers(models, settings.EmbeddingModel.Trim()));
     }
@@ -172,7 +172,7 @@ public static partial class AiService
         LibraryService.BindTo(session);
         session.EnsureWritable();
         var photos = session.Store.FindMany(ids).OrderBy(photo => photo.TakenDate).ToList();
-        using var client = AiClient.Create(settings.Endpoint, ApiKey(settings));
+        using var client = AiClient.Create(settings.Endpoint, await ApiKeyAsync(settings));
         var described = 0;
         var skipped = 0;
         var errors = new List<string>();
@@ -397,7 +397,7 @@ public static partial class AiService
             using var fitted = ImageDecoder.Fit(result.Image, 768);
             return ImageEncoder.Jpeg(fitted, 80);
         }, cancellationToken);
-        using var client = AiClient.Create(settings.Endpoint, ApiKey(settings));
+        using var client = AiClient.Create(settings.Endpoint, await ApiKeyAsync(settings));
         var answer = await client.AskAboutPictureAsync(settings.VisionModel, AdjustPrompt(current, wish, settings.Language), picture, cancellationToken);
         return ParseAdjustment(answer, current);
     }
@@ -673,7 +673,7 @@ public static partial class AiService
         var candidates = CatalogService.Query(query with { Filter = query.Filter with { Search = "" }, Offset = 0, Limit = 0 }).Items;
         var session = LibraryService.RequireSession();
         await IndexAsync(cancellationToken);
-        using var client = AiClient.Create(settings.Endpoint, ApiKey(settings));
+        using var client = AiClient.Create(settings.Endpoint, await ApiKeyAsync(settings));
         var wanted = await QueryVectorAsync(client, settings.EmbeddingModel, EmbeddingPrefixes(settings.EmbeddingModel).Query + text, cancellationToken);
         var vectors = session.Store.Embeddings(settings.EmbeddingModel);
         var words = text.Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -760,7 +760,7 @@ public static partial class AiService
             return 0;
         }
 
-        using var client = AiClient.Create(settings.Endpoint, ApiKey(settings));
+        using var client = AiClient.Create(settings.Endpoint, await ApiKeyAsync(settings));
         foreach (var batch in missing.Chunk(EmbeddingBatch))
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -789,8 +789,9 @@ public static partial class AiService
         return string.Join(". ", parts);
     }
 
-    private static string? ApiKey(AiSettings settings) =>
-        settings.HasApiKey ? TokenStore.Read(KeyAccount, settings.ProtectedApiKey) : null;
+    // beside the thread of the window: on Linux a closed keyring asks for its password first
+    private static async Task<string?> ApiKeyAsync(AiSettings settings) =>
+        settings.HasApiKey ? await Task.Run(() => TokenStore.Read(KeyAccount, settings.ProtectedApiKey)) : null;
 
     private static async Task<byte[]> PictureAsync(PhotoRecord photo, CancellationToken cancellationToken)
     {

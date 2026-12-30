@@ -265,12 +265,18 @@ public static class LibraryService
         }
 
         AccessPolicy.EnsureLibraryKindAllowed(library.Kind);
+        if (library.HasSecret)
+        {
+            await TokenStore.UnlockAsync(SecretAccount(library.Id)); // Linux: a closed keyring asks for its password first, and the window goes on meanwhile
+        }
+
         if (Volatile.Read(ref _session) is { } open && open.Library == library)
         {
             return true;
         }
 
         Close();
+        var isLocked = library.HasSecret && TokenStore.IsLocked(SecretAccount(library.Id)); // nobody opened it: whatever the server says, the password was not read
         var source = CreateSource(library);
         var session = new LibrarySession(library, source);
         LibrarySession? previous;
@@ -299,7 +305,7 @@ public static class LibraryService
         }
         catch (StorageException ex)
         {
-            SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Offline, ex.Message));
+            SetStatusWhileOpen(session, () => new LibraryStatus(LibraryState.Offline, isLocked ? KeyringLocked : ex.Message));
         }
 
         // an index of before that read the import folder as albums: the first scan lets them go at once (its photos wait under "Wartet auf dich" now)
@@ -918,6 +924,8 @@ public static class LibraryService
     }
 
     private static string SecretAccount(Guid id) => $"library:{id:N}";
+
+    private static string KeyringLocked => T("Schlüsselbund gesperrt – zum Entsperren die App neu starten", "Keyring locked – restart the app to unlock it");
 
     /// <summary>The library of this session is still the open one (it was not closed, and no other one was opened).</summary>
     private static bool IsOpen(LibrarySession session) => ReferenceEquals(Volatile.Read(ref _session), session);
